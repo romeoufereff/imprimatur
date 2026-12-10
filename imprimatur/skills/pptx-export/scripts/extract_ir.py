@@ -57,6 +57,11 @@ while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
         break
     _probe = _parent
 sys.path.insert(0, os.path.join(_probe, "scripts"))
+try:
+    from charts_still import still_charts  # noqa: E402  (the engine's scripts/, on the path above)
+except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    def still_charts(target):
+        return target
 from ds_config import load as _load_ds  # noqa: E402
 
 _DS = _load_ds()
@@ -908,6 +913,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         ir = extract(page, args.html, args.assets, name)
         browser.close()
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

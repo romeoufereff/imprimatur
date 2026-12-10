@@ -41,6 +41,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 from check_contrast import BG_STACK_JS, PROBE_ON_JS  # noqa: E402  (one stack walk for both)
 
 COLLECT_JS = """
@@ -227,6 +228,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
             page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
             page.wait_for_timeout(300)

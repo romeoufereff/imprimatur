@@ -1,0 +1,137 @@
+{
+  "$comment": "The model comparison's settings: the only place the comparison names a model or an agent's flags. compare.py reads it; MODEL-COMPARISON.md explains it. `prepare` copies it into the comparison folder, so edit it before preparing.",
+  "runs_per_mix": 3,
+  "effort": "high",
+  "timeout_minutes": 150,
+  "start_warning_minutes": 5,
+  "roles": ["orchestrator", "source-extract", "deck-narrative", "deck-designer", "brand-audit", "design-crit", "blind-crit", "motion-director", "motion-crit"],
+  "roles_used": ["orchestrator", "deck-narrative", "deck-designer", "brand-audit", "design-crit", "blind-crit"],
+  "vision_roles": ["design-crit", "blind-crit", "motion-crit"],
+  "mixes": {
+    "all-haiku": {
+      "title": "Haiku 5.5 everywhere",
+      "all": "claude-haiku-5-5"
+    },
+    "all-sonnet": {
+      "title": "Sonnet 5.5 everywhere",
+      "all": "claude-sonnet-5-5"
+    },
+    "all-opus": {
+      "title": "Opus 5.5 everywhere",
+      "all": "claude-opus-5-5"
+    },
+    "default": {
+      "title": "README default mix",
+      "readme": "Sonnet for the session, Opus for the narrative, bespoke diagrams and directed scenes, Haiku for the audit and the exports",
+      "roles": {
+        "orchestrator": "claude-sonnet-5-5",
+        "source-extract": "claude-sonnet-5-5",
+        "deck-narrative": "claude-opus-5-5",
+        "deck-designer": "claude-sonnet-5-5",
+        "brand-audit": "claude-haiku-5-5",
+        "design-crit": "claude-sonnet-5-5",
+        "blind-crit": "claude-sonnet-5-5",
+        "motion-director": "claude-opus-5-5",
+        "motion-crit": "claude-sonnet-5-5"
+      }
+    },
+    "cheapest": {
+      "title": "README cheapest mix",
+      "readme": "Sonnet for the session, the narrative and the critics, Haiku everywhere else, no bespoke diagrams, auto motion only",
+      "roles": {
+        "orchestrator": "claude-sonnet-5-5",
+        "source-extract": "claude-haiku-5-5",
+        "deck-narrative": "claude-sonnet-5-5",
+        "deck-designer": "claude-haiku-5-5",
+        "brand-audit": "claude-haiku-5-5",
+        "design-crit": "claude-sonnet-5-5",
+        "blind-crit": "claude-sonnet-5-5",
+        "motion-director": "claude-haiku-5-5",
+        "motion-crit": "claude-sonnet-5-5"
+      }
+    }
+  },
+  "prices_as_of": "2026-11-03",
+  "prices_note": "USD per million tokens, first-party API list prices. A tier with up_to_prompt applies to a request whose whole prompt (new, cached and cache-write tokens) is no longer than that. A gateway or a subscription bills differently.",
+  "models": {
+    "claude-haiku-5-5": {
+      "tiers": [
+        {"up_to_prompt": 100000, "input": 0.10, "output": 0.50, "cache_write_5m": 0.125, "cache_write_1h": 0.20, "cache_read": 0.01},
+        {"input": 0.50, "output": 2.50, "cache_write_5m": 0.625, "cache_write_1h": 1.00, "cache_read": 0.05}
+      ]
+    },
+    "claude-sonnet-5-5": {
+      "tiers": [{"input": 2.00, "output": 10.00, "cache_write_5m": 2.50, "cache_write_1h": 4.00, "cache_read": 0.10}]
+    },
+    "claude-opus-5-5": {
+      "tiers": [{"input": 4.00, "output": 20.00, "cache_write_5m": 5.00, "cache_write_1h": 8.00, "cache_read": 0.20}]
+    }
+  },
+  "estimate": {
+    "$comment": "Planning figures for one seven-slide static run, not measurements: per role, the tokens written to the cache, read from it and produced, and a typical prompt length (it picks the price tier). The total, about 12 M, is in line with the 10-11 M the live runs on a small model took. Minutes are a guess from the 7-47 minute spread of past runs. `collect` replaces both with measured numbers.",
+    "roles": {
+      "orchestrator": {"cache_write": 250000, "cache_read": 6000000, "output": 50000, "prompt": 90000},
+      "deck-narrative": {"cache_write": 50000, "cache_read": 200000, "output": 12000, "prompt": 40000},
+      "deck-designer": {"cache_write": 250000, "cache_read": 3500000, "output": 80000, "prompt": 80000},
+      "brand-audit": {"cache_write": 60000, "cache_read": 300000, "output": 7000, "prompt": 50000},
+      "design-crit": {"cache_write": 80000, "cache_read": 800000, "output": 15000, "prompt": 60000},
+      "blind-crit": {"cache_write": 70000, "cache_read": 70000, "output": 8000, "prompt": 35000}
+    },
+    "minutes": {"all-haiku": [15, 40], "all-sonnet": [15, 30], "all-opus": [20, 40], "default": [15, 30], "cheapest": [15, 40]}
+  },
+  "facts": {
+    "$comment": "What sample/request.md says the deck must carry, one regular expression per fact, matched on the slides' visible text (lower case). A script's count, so it is the same ruler for every mix.",
+    "july": "\\bjuly\\b",
+    "one-path": "one (deployment )?path|single (deployment )?path",
+    "retention-124": "124\\s*(%|per ?cent)",
+    "seats": "\\bseats?\\b",
+    "events-1.2b": "1\\.2\\s*(b\\b|bn\\b|billion)",
+    "semantic-model": "semantic (model|layer)",
+    "shadow": "\\bshadow",
+    "reconcile-seven-days": "(seven|7)[ -]days?",
+    "cutover-ten-minutes": "(ten|10)[ -]min",
+    "retire-thirty-days": "(thirty|30)[ -](quiet[ -])?days?",
+    "before-11-days": "\\b(11|eleven)\\b",
+    "weekly": "\\bweekly\\b",
+    "runbooks-340": "\\b340\\b",
+    "multi-region-q4": "multi-?\\s?region[\\s\\S]*\\bq4\\b|\\bq4\\b[\\s\\S]*multi-?\\s?region"
+  },
+  "judge": {
+    "$comment": "One fixed model reads every finished deck's renders blind, after all the runs, so findings are comparable across mixes. The runs' own critics differ by mix and are not.",
+    "model": "claude-opus-5-5",
+    "repeats": 3
+  },
+  "agent": {
+    "name": "Claude Code",
+    "log_format": "claude-code",
+    "log_dir": "~/.claude/projects",
+    "role_prefix": "imprimatur:",
+    "builtin_roles": {"Explore": "source-extract"},
+    "hook_events": {"stop": ["SubagentStop", "Stop"], "before_tool": "PreToolUse"},
+    "role_file": "agents/{role}.md",
+    "version_command": ["claude", "--version"],
+    "base_flags": ["--setting-sources", "project,local", "--strict-mcp-config", "--settings", "{settings}", "--output-format", "stream-json", "--verbose", "--session-id", "{session_id}"],
+    "run_command": ["claude", "-p", "--model", "{model}", "--effort", "{effort}", "--plugin-dir", "{plugin}", "--permission-mode", "acceptEdits", "--allowedTools", "Bash,Read,Write,Edit,Grep,Glob,Agent,Skill,SendMessage,TaskOutput,TaskStop"],
+    "spawn_probe_command": ["claude", "-p", "--model", "{model}", "--plugin-dir", "{plugin}", "--allowedTools", "Agent"],
+    "spawn_probe_prompt": "Preflight check. Call the Agent tool once with subagent_type \"imprimatur:{role}\" and the prompt \"Preflight check, not a task: read no file, run no command, reply with the single word ready.\" Wait for it, then reply with the single word done.",
+    "picture_probe_command": ["claude", "-p", "--model", "{model}", "--allowedTools", "Read"],
+    "picture_probe_prompt": "Read the image at {image}. Reply with only the one large word written in it.",
+    "judge_command": ["claude", "-p", "--model", "{model}", "--effort", "{effort}", "--allowedTools", "Read", "--append-system-prompt", "{system}"],
+    "env": {
+      "DECK_DESIGN_SYSTEM": "{pack}",
+      "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+      "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1",
+      "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0",
+      "BASH_DEFAULT_TIMEOUT_MS": "600000",
+      "BASH_MAX_TIMEOUT_MS": "1800000"
+    },
+    "uniform_env": {"CLAUDE_CODE_SUBAGENT_MODEL": "{model}", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"},
+    "unset_env": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PLUGIN_ROOT", "IMPRIMATUR_ROOT", "DECK"],
+    "settings": {
+      "enabledPlugins": {"imprimatur@imprimatur": false},
+      "autoMemoryEnabled": false,
+      "claudeMdExcludes": ["{home}/CLAUDE.md", "{home}/CLAUDE.local.md", "{home}/.claude/CLAUDE.md", "{home}/.claude/rules/**"]
+    },
+    "limit_pattern": "rate.?limit|usage limit|quota|credit balance|overloaded|limit (reached|will reset)|hit your limit|429"
+  }
+}

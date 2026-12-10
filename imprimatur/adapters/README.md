@@ -16,6 +16,7 @@ generated file by hand.
 | Codex | `codex/` | `.codex-plugin/plugin.json` (names the hook file and `.codex-plugin/mcp.json`), `hooks/codex-hooks.json`, `codex/agents/imprimatur-<role>.toml` | custom agents `imprimatur-<role>`, once copied into `.codex/agents/` or `~/.codex/agents/`; else a default agent told to follow `roles/<role>.md` | shell (batch-write guard, export door, export summary) and patches (static verdict, metadata consistency), through `hooks/codex_hook.py` |
 | oh-my-pi | `omp/` | `.omp-plugin/plugin.json` (the MCP server); uses `package.json` (the Pi extension), the skills, and Claude Code's `agents/*.md`, which it reads as they are | task agents by name (`deck-designer`, …) | shell, read and write: every binding but the role start/stop ones, through `pi/extension.ts` |
 | Pi | `pi/` | `package.json` (a Pi package: the skills and `pi/extension.ts`) | none: the sequential runner, one session plays each role in turn | shell, read and write, through `pi/extension.ts`; the lane checks stand down on a sequential deck |
+| Hermes Agent | `hermes/` | `hermes/plugin/plugin.yaml` and `hermes/config-fragment.yaml`; `hermes/plugin/__init__.py` is the plugin, written by hand | no role files: one `delegate_task` per role, told to read `roles/<role>.md` | shell, file and picture reads, writes, through the plugin, in the main session and in subagents, the lane checks included |
 
 ## Install
 
@@ -33,6 +34,15 @@ generated file by hand.
   update: extensions do not reload.
 - **Pi:** `pi install <path to imprimatur/>` (a local path is loaded in place). Start each deck
   with `imprimatur next --deck-dir D --set-runner sequential`.
+- **Hermes Agent** (v1.0.0): link the plugin folder,
+  `ln -s <path to imprimatur>/adapters/hermes/plugin ~/.hermes/plugins/imprimatur`; merge
+  `adapters/hermes/config-fragment.yaml` into `~/.hermes/config.yaml`, replacing
+  `${IMPRIMATUR_ROOT}` with the path of `imprimatur/` (it adds the skills folder, enables the
+  plugin, makes pictures reach the model as pictures, and lets a one-shot `hermes -z` run start up
+  to 40 subagents instead of 2); then `hermes gateway restart`, since a running gateway keeps the
+  old settings. `hermes plugins list` shows `imprimatur` enabled. If your model endpoint is a
+  proxy on this machine, Hermes takes it for a local model and waits 900 s on a silent request
+  before retrying; `agent.local_stream_stale_timeout: 300` in `config.yaml` shortens that.
 
 Every agent needs Python 3 on its PATH (the engine and the hook runner) and the engine's
 packages (`imprimatur doctor` names what is missing).
@@ -49,9 +59,27 @@ agent. Each adapter's `dispatch` block lists the events its agent can report and
 others cannot run there.
 
 A check marked `needs_caller` (the lane guard) runs only where the agent says whether the main
-session or a role is calling: in oh-my-pi (`ctx.agent`), not in Codex (its tool events carry no
-agent identity). On a deck with the sequential runner the lane guard stands down everywhere:
+session or a role is calling: in oh-my-pi (`ctx.agent`) and in Hermes (`subagent_start` names each
+subagent's session), not in Codex (its tool events carry no agent identity). On a deck with the sequential runner the lane guard stands down everywhere:
 the one session is every role.
+
+## Why Hermes gets a plugin and not shell hooks
+
+Hermes has both. Measured with v1.0.0 on 2026-12-10, with a scripted model standing in for a real
+one (so every request Hermes sent could be read):
+
+- Text added after a tool reaches the model only through a plugin's `transform_tool_result`. A
+  `post_tool_call` return value reached no request, and a shell hook cannot answer
+  `transform_tool_result` (it can only return JSON objects; the hook takes a string). The static
+  verdict on a slide has to reach its writer.
+- A plugin hears `subagent_start` with the subagent's session id and goal, so it knows a role from
+  the main session and the lane checks run.
+- The tool hooks fire inside subagents, and a block there stops the call.
+
+Two limits of the plugin: Hermes blocks a tool whose `pre_tool_call` callback runs longer than
+30 s, so the plugin gives its checks 25 s and then lets the call through; and a subagent cannot be
+given fewer tools, so the blind critic's lane covers `read_file`, `vision_analyze` and
+`write_file`, not a `cat` in the terminal.
 
 ## Contract tests
 
@@ -66,6 +94,7 @@ lists every hook it found and whether it is trusted):
 | `hooks/test_hook_contracts.py` | Claude Code's output shapes |
 | `hooks/test_codex_hook.py` | the Codex manifest as Codex was measured to read it (the hook file with its `./`, no root `plugin.json`, the MCP server by a relative path); its hook config fields, events and matchers; its payloads in (Bash, `apply_patch`), its answers out |
 | `pi/test_extension.py` | the extension under a stand-in Pi and oh-my-pi host (Node type stripping): the events it registers, the inputs it reads, the `{ block, reason }` and `{ content }` it returns, `ctx.agent` |
+| `hermes/test_plugin.py` | the plugin as Hermes calls it (payload and result shapes as v1.0.0 sent them): the events, who is calling, the block shape, the verdict appended to the result, the real checks on a scratch deck, failing open inside the time limit, agent detection |
 | `hooks/test_dispatch.py` | the neutral runner: which binding runs for which event, the real checks on a scratch deck, failing open |
 | `scripts/test_mcp_server.py` | the MCP server over stdio, and every server an adapter declares, started the way its agent starts it |
 | `scripts/test_adapters.py` | the generated files are current; the briefs are carried verbatim; every path an agent's manifest names exists; no root `plugin.json`; every skill's frontmatter keeps the Agent Skills rules |

@@ -31,6 +31,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 import choreograph  # noqa: E402
 
 MARK = 'id="imprimatur-motion"'
@@ -320,6 +321,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in args.files:
             if not applies(f):
                 out[os.path.basename(f)] = {"skipped": "no motion block"}

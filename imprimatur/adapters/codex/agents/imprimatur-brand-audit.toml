@@ -73,7 +73,7 @@ with line numbers; never read a full slide file — the head is identical boiler
 | **Logo / gradient contrast — only when the pack declares no spec** | If `qa.py`'s JSON carries `"logo": null` (pack has no `logo` block) or a `gradient_contrast` entry marked `unsampled`, judge that row from the body reading; render at most **2 slides per deck** (`qa.py --files <slide> --render "$DECK/scratch/brand-audit/NN.png"`) and only where the body reading is genuinely ambiguous | line + expected value |
 
 Plus any **content check the orchestrator named** in your prompt — typically traceability
-(every number on a slide appears in `Input/source-notes.md`) or a client-specific rule.
+(every number on a slide appears in `Input/source-notes.md` or `Input/source-tables.md`) or a client-specific rule.
 Report those under the same table with the check name in the finding.
 
 Things you do **not** check by hand because the script did: palette / raw hex (the census

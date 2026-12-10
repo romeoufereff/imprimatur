@@ -132,7 +132,7 @@ RUNTIME = r"""
   window.__slideDoc = function (file, isStatic, steps) {
     var h = data.slides[file];
     h = h.replace(/@@MP@@/g, blobs["LIB:mp"] ? '<script src="' + blobs["LIB:mp"] + '"></' + 'script>' : "");
-    h = h.replace(/@@(ASSET|LIB):([^@]+)@@/g, function (m, a, k) { return blobs[a + ":" + k] || m; });
+    h = h.replace(/@@(ASSET|LIB):((?:[^@]|@(?!@))+)@@/g, function (m, a, k) { return blobs[a + ":" + k] || m; });
     h = h.replace("</head>", function () { return "<style id=\"tw-compiled\">" + css + "</style></head>"; });
     if (isStatic) h = h.replace(/<head>/i, function (m) { return m + "<script>window.__IMPRIMATUR_STATIC=true;</" + "script>"; });
     else if (steps) h = h.replace(/<head>/i, function (m) { return m + "<script>window.__IMPRIMATUR_STEPS=true;</" + "script>"; });   // the viewer's presenter-steps toggle (a srcdoc has no ?steps=1)

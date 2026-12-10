@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.10.2, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.11.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -202,9 +202,28 @@ All of the December work shipped in 1.9.0.
 
 `check_motion.py` runs inside QA: end state against the static slide, a stale plan, the hero budget, one counter, the step limits, a chart split across steps, mixed directions. `check_gestures.py` lints the gesture catalogue against the runtime and, with `--deck`, a deck's plan against its budgets. `motion_harness.py` is the gate at §7b: every element every 50 ms, with `--cuts` to hold the viewer's cut still and measure near-blank time, double exposure and press-to-title in both directions, `--steps` to judge every settled step, and `--baseline` for frame hashes that do not drift between runs. `verify_offline_deck.py` and `verify_html_export.py` walk the deck with the network blocked, presenter steps included.
 
+## Which agents run it
+
+Since 1.10.0 the engine owns the process, so any coding agent that can read a skill, run a shell command and edit files runs the whole pipeline. `imprimatur next` names the step that is due and who does it, `imprimatur check <gate>` runs that step's gate, and every exporter refuses a deck whose gates have not passed. Hooks only make a check come sooner; nothing is allowed because an agent has none. The adapters in `imprimatur/adapters/` are generated from one manifest, `imprimatur/pipeline.json`, and an agent with no adapter still works from the skills folder and the `imprimatur` command.
+
+Every agent gets the same seven-slide request and pack from the conformance kit (`imprimatur/conformance/`), and the kit verifies the deck folder, not the agent's account of it. A run counts when it went through every step with no human help, either to an export that verifies or to a stop the pipeline asks for: the revision round cap, where a finding only the user can waive is handed to the user.
+
+| Agent | Version | Roles run as | Model in the run | Result |
+|---|---|---|---|---|
+| Claude Code | | subagents | any Claude model | the reference: the pipeline was built in it |
+| Codex | 0.174.0 | subagents | GPT-6.2 Sol | supported, 12 of 12 (2026-12-09) |
+| Pi | 1.8.0 | one after another | Claude Sonnet 5.5 | supported, 12 of 12 (2026-12-08) |
+| Hermes Agent | 1.0.0 | one after another | Claude Sonnet 5.5 | supported, 13 of 13 (2026-12-10) |
+| Hermes Agent | 1.0.0 | subagents | Claude Sonnet 5.5 | supported: stopped correctly at the round cap, a blind-critique finding handed to the user (2026-12-10) |
+| oh-my-pi | 19.4.8 | subagents | Claude Haiku 5.5, subagents on Gemini 3.8 Flash | supported: stopped correctly at the round cap, a blind-critique finding handed to the user (2026-12-09) |
+
+When the roles run one after another in one session, the blind critic has read the brief, so the kit marks that run "not isolated". The two runs that stopped at the round cap did what the pipeline asks: after two revision rounds the blind critic still read something on one slide the brief did not say, and only the user may waive that, so the agent stopped and asked. The oh-my-pi runs went through a gateway with daily token caps and no prompt caching; a run on another provider would show its time and cost fairly.
+
+To try an agent of your own, follow `imprimatur/conformance/CHECKLIST.md`: five checks before the run, the exact request, and `run_conformance.py --deck <deck> --record …` afterwards, which prints the line for this table. Propose it in a merge request with the kit's output in the description; the repository keeps no record of runs beyond this table.
+
 ## Which model for which job
 
-Guidance from use, not a benchmark. Nobody has run the same brief through different models and compared the decks. The December motion work was researched on Sonnet and Opus and built on Fable and Opus; the rest comes from building decks with the pipeline. Gemini and OpenAI columns are untested starting points, mapped by tier from each vendor's model page as of 2026-12-05.
+Guidance from use, not a benchmark yet. The measurement that will back it or change it is ready: `imprimatur/conformance/MODEL-COMPARISON.md` runs the same request and pack through five model mixes (all Haiku, all Sonnet, all Opus, and the default and cheapest mixes below), several runs each, and scores the decks with the pipeline's own checks. Its results table stays empty until those runs are made, and this table will change with them. The December motion work was researched on Sonnet and Opus and built on Fable and Opus; the rest comes from building decks with the pipeline. Gemini and OpenAI columns are untested starting points, mapped by tier from each vendor's model page as of 2026-12-05.
 
 | Job | What it needs | Claude | Gemini (untested) | OpenAI (untested) |
 |---|---|---|---|---|
@@ -223,7 +242,7 @@ Guidance from use, not a benchmark. Nobody has run the same brief through differ
 
 A sensible default is Sonnet for the session, Opus for the narrative, bespoke diagrams and directed scenes, and Haiku for the audit and the exports. The cheapest mix that still clears the gates is Sonnet for the session, the narrative and the critics, Haiku everywhere else, with no bespoke diagrams and auto motion only. Clearing the gates is not the same as a good deck: the checks catch what a rule can name, so a cheap model's slides fail on dullness, not on contrast. The gates do tell you when a model is out of its depth. A designer that cannot get its chunk green is not allowed to stop, and a slide that comes back from a second revision round still failing is the signal to move that chunk up a tier.
 
-Every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Other vendors' models have never run this pipeline. The skills and agents are Markdown instructions and the checks are Python scripts that do not care which model called them, so another coding agent can follow them. The hooks are Claude Code hooks, though, and nothing gates the work there unless you run `qa.py` and the export gate yourself. A real comparison would hold the brief, the pack and the sources fixed, run each model mix end to end, and score the decks with the pipeline's own instruments: `qa.py` and the harness findings, the blind critic's readings against the brief, the critics' scores, and the number of revision rounds and designer refusals it took.
+Every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Two other vendors' models have run it, in the agents above: GPT-6.2 Sol in Codex, and Gemini 3.8 Flash as oh-my-pi's subagents. The checks are Python scripts that do not care which model called them, and since 1.10.0 the engine enforces the gates in every agent. The comparison holds the request, the pack and the sources fixed, runs each mix end to end, and scores it with the pipeline's own instruments: the gates passed, `qa.py` and harness findings, the blind critic's readings against the brief, the critics' scores, revision rounds, designer refusals and interventions, with time, tokens and cost beside them. What it cannot tell is taste: a mix that clears every gate can still make a dull deck.
 
 ## What the checks catch
 

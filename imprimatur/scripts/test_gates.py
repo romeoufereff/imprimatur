@@ -221,10 +221,47 @@ def main():
         open(manifest, "w", encoding="utf-8").write(orig)
         open(os.path.join(pack, "templates", "99-new.html"), "w").write("<html></html>")
         rc, r = cli("export", "--deck-dir", d)
-        check("pack: a template added → refused, named", rc == 1 and any("99-new.html" in p for p in r["problems"]), r)
+        check("pack: a template the deck does not use, added → the door passes, with a warning naming it",
+              rc == 0 and any("99-new.html" in w for w in r.get("warnings", [])), r)
         os.remove(os.path.join(pack, "templates", "99-new.html"))
         rc, r = cli("export", "--deck-dir", d)
-        check("pack: restored → the door passes again", rc == 0, r)
+        check("pack: restored → the door passes again, no warning", rc == 0 and not r.get("warnings"), r)
+        chart = os.path.join(pack, "charts", "bar-chart.html")
+        if os.path.isfile(chart):
+            chart_orig = open(chart, encoding="utf-8").read()
+            open(chart, "w", encoding="utf-8").write(chart_orig + "\n<!-- engine upgrade -->\n")
+            rc, r = cli("export", "--deck-dir", d)
+            check("pack: a changed chart file the deck does not use → the door passes, with a warning",
+                  rc == 0 and any("bar-chart.html" in w for w in r.get("warnings", [])), r)
+            rc, r = cli("plan", "--deck-dir", d)
+            check("pack: ... and the other checks are not blocked by it", r.get("stage") != "pack", r)
+            open(chart, "w", encoding="utf-8").write(chart_orig)
+        tw = os.path.join(pack, "tailwind.config.js")
+        tw_orig = open(tw, encoding="utf-8").read()
+        open(tw, "w", encoding="utf-8").write(tw_orig + "\n// edited\n")
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: a changed tailwind.config.js → the door refuses, naming it",
+              rc == 1 and r.get("stage") == "pack" and any("tailwind.config.js" in p for p in r["problems"]), r)
+        open(tw, "w", encoding="utf-8").write(tw_orig)
+        tpl = os.path.join(pack, "templates", "01-cover.html")
+        tpl_orig = open(tpl, encoding="utf-8").read()
+        open(tpl, "w", encoding="utf-8").write(tpl_orig + "\n<!-- edited -->\n")
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: a changed template the deck's slide names → the door refuses, naming it",
+              rc == 1 and r.get("stage") == "pack" and any("01-cover.html" in p for p in r["problems"]), r)
+        open(tpl, "w", encoding="utf-8").write(tpl_orig)
+        # a record written by 1.10.2 hashes every file of the pack and has no scope marker
+        rec_path = os.path.join(d, ".imprimatur-record.json")
+        rec = json.load(open(rec_path))
+        rec["pack"] = {"root": os.path.realpath(pack), "at": "2026-12-01T00:00:00Z",
+                       "files": gates_mod.pack_files(os.path.realpath(pack))}
+        json.dump(rec, open(rec_path, "w"))
+        if os.path.isfile(chart):
+            open(chart, "w", encoding="utf-8").write(chart_orig + "\n<!-- 1.10.2 -->\n")
+            rc, r = cli("export", "--deck-dir", d)
+            check("pack: a 1.10.2-style record (every file hashed) is re-scoped on read: an unused chart change "
+                  "only warns", rc == 0 and r.get("warnings"), r)
+            open(chart, "w", encoding="utf-8").write(chart_orig)
         open(manifest, "w", encoding="utf-8").write(orig.replace("{", '{"templateRoles2": {},', 1))
         p = next_cli(d, "--record", "pack-accepted")
         rc, r = cli("export", "--deck-dir", d)

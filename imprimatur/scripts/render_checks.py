@@ -79,6 +79,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 from ds_config import load  # noqa: E402
 import check_contrast  # noqa: E402
 import check_overflow  # noqa: E402
@@ -412,6 +413,7 @@ def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(viewport={"width": cw, "height": ch})
+            still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
             for path, key in pending:
                 entry = _check_one(page, path, ds, visuals, deck_dir, count_contrast,
                                    do_collisions, tol, cb)

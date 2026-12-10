@@ -42,7 +42,7 @@ with the header block and carries paths, not pasted content:
 ```
 PLUGIN=… · PACK=… · DECK=… · DS_NAME=…
 Brief: <deck>/deck-brief.md
-Sources: <deck>/Input/source-notes.md   (if any)
+Sources: <deck>/Input/source-notes.md and <deck>/Input/source-tables.md   (if any)
 Skeleton (approved): 1. COVER … 8. NEXT STEPS …   (the numbered list, ≤ 1 KB)
 Write the outline + one SLIDE BRIEF per slide to <deck>/narrative-outline.md and report
 the path plus any gaps.

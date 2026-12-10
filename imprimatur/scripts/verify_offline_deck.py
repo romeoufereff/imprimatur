@@ -48,6 +48,7 @@ from urllib.parse import unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+from charts_still import still_charts  # noqa: E402
 sys.path.insert(0, os.path.join(PLUGIN, "skills", "html-export", "scripts"))
 import deck_offline  # noqa: E402
 
@@ -107,6 +108,7 @@ def make_twin(deck_dir, files, tmp):
 
 def references(browser, twin, files, twin_errors):
     ctx = browser.new_context(viewport={"width": W, "height": H})
+    still_charts(ctx)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
     page = ctx.new_page()
     page.on("console", lambda m: twin_errors.add(m.text[:300]) if m.type == "error" else None)
     page.on("pageerror", lambda e: twin_errors.add("pageerror: " + str(e)[:300]))
@@ -144,6 +146,7 @@ class Watch:
 
     def context(self, browser, **kw):
         ctx = browser.new_context(viewport={"width": W, "height": H}, **kw)
+        still_charts(ctx)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         ctx.add_init_script(NOT_WEBDRIVER)
 
         def gate(route):

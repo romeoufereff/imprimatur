@@ -3,7 +3,7 @@
   "plugin": {
     "name": "imprimatur",
     "displayName": "Imprimatur",
-    "version": "1.10.2",
+    "version": "1.11.0",
     "description": "Let it be printed. A design-system-agnostic pipeline for branded presentation decks: brief intake, narrative, slide design, brand and design audits, a visual review gate, and PDF/PPTX export. Nothing ships until it passes the pack's rules. Swap the design-system pack to change brand.",
     "author": {
       "name": "Roman Iuferev"
@@ -29,7 +29,7 @@
   "roles": {
     "source-extract": {
       "brief": "roles/source-extract.md",
-      "description": "Reads the user's source materials (PDF, DOCX, PPTX, transcripts) and writes the facts, figures and quotes a deck could use, each with a citation, to Input/source-notes.md (under 6 KB). Started by the imprimatur orchestrator at intake when sources were given, so that no large file enters the orchestrator's context.",
+      "description": "Reads the user's source materials (PDF, DOCX, PPTX, transcripts) and writes the facts, figures and quotes a deck could use, each with a citation, to Input/source-notes.md (under 6 KB), and its tables, copied as tables, to Input/source-tables.md (up to 6 KB, naming any table it left out). Started by the imprimatur orchestrator at intake when sources were given, so that no large file enters the orchestrator's context.",
       "abilities": [
         "read",
         "write",
@@ -38,7 +38,8 @@
       ],
       "step": "1",
       "writes": [
-        "Input/source-notes.md"
+        "Input/source-notes.md",
+        "Input/source-tables.md"
       ]
     },
     "deck-narrative": {
@@ -47,6 +48,7 @@
       "abilities": [
         "read",
         "write",
+        "edit",
         "search"
       ],
       "step": "3",
@@ -141,7 +143,7 @@
       "ref": "skills/imprimatur/references/phase-1-intake.md",
       "inputs": [
         "the user's request",
-        "sources, if any (the source-extract role writes Input/source-notes.md)"
+        "sources, if any (the source-extract role writes Input/source-notes.md and Input/source-tables.md)"
       ],
       "outputs": [
         "deck-brief.md",
@@ -179,6 +181,7 @@
       "inputs": [
         "deck-brief.md",
         "Input/source-notes.md (if any)",
+        "Input/source-tables.md (if any)",
         "the approved skeleton"
       ],
       "outputs": [

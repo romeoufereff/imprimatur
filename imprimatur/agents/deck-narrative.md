@@ -1,7 +1,7 @@
 ---
 name: deck-narrative
 description: "Writes a deck's story arc and one SLIDE BRIEF per slide (message, structure, visual, data, emphasis, density) into narrative-outline.md, using Pyramid, S-curve or SCQA framing. Spawned by the imprimatur orchestrator at phase 3 from an approved skeleton. Produces briefs for the designer, not prose for a reader."
-tools: Read, Write, Grep, Glob
+tools: Read, Write, Edit, Grep, Glob
 model: inherit
 ---
 
@@ -64,6 +64,9 @@ these in the outline; don't leave them for the designer to invent.
    source-extract role pulled from the user's source materials, each with a citation. Use these as
    your `Key data:`. Open a raw source yourself only when a fact you need is missing from
    the notes — and then read only the pages you need, never a whole PDF.
+   **`$DECK/Input/source-tables.md`** (if present) holds the source's tables, copied as tables:
+   take a table for a slide that compares or ranks from there, not from the notes. Its last
+   line names the tables the extract left out; open the source for those if a slide needs one.
 4. **The approved skeleton** in your prompt — slide order and messages are locked; you
    develop them, you do not reorder them (flag it if the arc demands a change).
 

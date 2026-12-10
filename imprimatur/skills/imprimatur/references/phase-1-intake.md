@@ -75,9 +75,12 @@ context for the rest of the session. Instead start the **`source-extract` role**
 file paths; its brief carries this instruction: *extract the facts, figures, quotes and
 named entities a deck could use, with a citation (file + page/slide/timestamp) on every
 line, and write them to `<deck>/Input/source-notes.md`; keep it under 6 KB; do not
-interpret.* `python-pptx` / `python-docx` are installed for it; `markitdown` is not assumed
-— it should check before reaching for it. You read `source-notes.md` (small), the narrative
-agent reads it too and may open the raw sources itself when a fact it needs is missing.
+interpret. Tables go to their own file, `<deck>/Input/source-tables.md`: up to 6 KB, copied
+as tables (never as sentences), and the extract names every table it left out.*
+`python-pptx` / `python-docx` are installed for it; `markitdown` is not assumed
+— it should check before reaching for it. You read `source-notes.md` and the tables file
+(both small); the narrative agent reads them too and may open the raw sources itself when a
+fact or a table it needs is missing.
 
 ## External content vs internal design mechanism — a boundary you hold all pipeline long
 
@@ -104,7 +107,11 @@ Default them, then surface for confirmation (`taste-dials.md` has the full table
 
 One line: *"For an executive pitch I'd set density **sparse**, variance **high** — want it
 denser or more uniform?"* The dials are how this pipeline prevents its #1 failure mode
-(a monotonous wall of card slides); whatever is agreed is the source of truth.
+(a monotonous wall of card slides); whatever is agreed is the source of truth. Record the
+agreed dials in two places: the `Density:` and `Variance:` lines of `deck-brief.md`, and
+`deck-state.json` → `dials` (`{"density": "sparse", "variance": "high"}`). The plan check
+reads the state first and the brief second, prints which one it used, and warns when they
+disagree; with neither it falls back to medium.
 
 ## Write the two files
 

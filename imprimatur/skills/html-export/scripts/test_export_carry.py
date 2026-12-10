@@ -27,6 +27,10 @@ Checks
            (the carry cut played, not the deck's own), the counter moves, and 1.4 s after the
            press the arriving slide holds the element at rest and no stand-in shows on screen
            (one may stay in the hidden stage until that slide is next shown: not on screen).
+A second deck, when the pack has templates that draw a chart at run time (ECharts, vendored at
+`vendor/echarts@5/…`): the first template, two chart templates, the first again, exported and
+verified. Until 1.11.0 the export's placeholder pattern could not match the "@" in that path,
+so the library never loaded in the exported file and every chart was blank.
 Needs node (the Tailwind CLI) and Playwright: prints "skipped" and exits 0 without them.
 """
 import argparse
@@ -196,6 +200,35 @@ def main():
             print("      " + json.dumps(r))
         check("walk: real key presses 1 → 4 → 1 on the export land on every slide; on all four carried cuts the element stays on show in every frame, "
               "a stand-in travels, and it rests on the arriving slide with no stand-in left", not fails and len(rows) == 6, fails)
+
+        chart_stems = [s for s in stems if "echarts.init" in open(os.path.join(ds.templates_dir, s + ".html"), encoding="utf-8").read()]
+        if chart_stems:
+            cdeck = os.path.join(root, "chart-deck")
+            os.makedirs(cdeck)
+            env = dict(os.environ, DECK_DESIGN_SYSTEM=ds.root)
+            seq = [stems[0], chart_stems[0], chart_stems[-1], stems[0]]
+            cfiles = []
+            for n, stem in enumerate(seq, 1):
+                p = run([os.path.join(SCRIPTS, "new_slide.py"), "--deck-dir", cdeck, "--template", stem, "--n", str(n),
+                         "--slug", f"chart-{n}"], env=env)
+                if p.returncode:
+                    raise RuntimeError(f"new_slide: {p.stderr[-300:]}")
+                cfiles.append(f"{n:02d}-chart-{n}.html")
+            json.dump({"deck": "Chart export test", "design_system": ds.root, "motion": {"enabled": True},
+                       "slides": [{"n": n, "file": f, "title": f, "status": "written", "template": s, "visual": "none"}
+                                  for n, (f, s) in enumerate(zip(cfiles, seq), 1)]},
+                      open(os.path.join(cdeck, "deck-state.json"), "w"), indent=2)
+            ca = run([os.path.join(SCRIPTS, "assemble_deck.py"), "--deck-dir", cdeck], env=env)
+            cc = run([os.path.join(SCRIPTS, "choreograph.py"), "--deck-dir", cdeck], env=env)
+            check("chart deck: assemble + choreograph exit 0", ca.returncode == 0 and cc.returncode == 0, (ca.stderr + cc.stderr)[-600:])
+            cout = os.path.join(root, "chart-deck.html")
+            export_html.build(cdeck, cout)                     # (the same test-only path as above)
+            cv = run([os.path.join(HERE, "verify_html_export.py"), "--deck-dir", cdeck, "--html", cout])
+            check(f"chart deck ({', '.join(sorted(set(chart_stems[:1] + chart_stems[-1:])))}): the export loads the vendored chart library "
+                  "(a path with '@'), and verify passes: no console error, charts faithful to the static slides", cv.returncode == 0,
+                  (cv.stdout + cv.stderr)[-900:])
+        else:
+            print("      (no template in this pack draws a chart at run time: the chart export is not exercised)")
     finally:
         if not a.keep:
             shutil.rmtree(root, ignore_errors=True)

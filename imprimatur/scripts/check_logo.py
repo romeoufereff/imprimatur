@@ -39,6 +39,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 from ds_config import load  # noqa: E402
 
 DEFAULT_SELECTOR = "svg.logo, #logo, [data-logo]"
@@ -110,6 +111,7 @@ def _template_metrics(page, ds, stem, selector):
         tpage = None
         try:
             tpage = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
+            still_charts(tpage)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
             tpage.goto("file://" + os.path.abspath(path), wait_until="networkidle")
             tpage.wait_for_timeout(250)
             ref = tpage.evaluate(MEASURE_JS, selector)
@@ -175,6 +177,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
             page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
             page.wait_for_timeout(300)

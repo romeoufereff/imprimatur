@@ -48,7 +48,7 @@ analogy; none of them overrides a brief's `voice` or a pack's house style.
 
 **The world: name things.**
 - "A major client", "leading tools", "significant savings" become the name, the system, the
-  date, the figure. Only from `source-notes.md`, the intake or the transcript. What is not
+  date, the figure. Only from `source-notes.md`, `source-tables.md`, the intake or the transcript. What is not
   known is never invented: leave a slot such as `[which system?]`, at most two or three in a
   deck, and flag each one to the orchestrator as a question.
 

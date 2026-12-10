@@ -40,19 +40,21 @@ ALLOW = {
     "scripts/test_check_skill_docs.py": "a fixture shaped like the generated hook config",
     "scripts/test_portable_root.py": "clears the adapter's root variable to prove the engine needs none",
     "conformance/README.md": "the support table names the agents that were run",
-    "conformance/results.json": "one row per agent run, by name",
+    "conformance/model-comparison.json": "the model comparison's settings: its mixes by model name, one agent's flags and log names",
+    "conformance/MODEL-COMPARISON.md": "the model comparison's method and results, by model name",
+    "conformance/test_compare.py": "fixtures: session logs and settings shaped like the agent in model-comparison.json",
 }
 # telemetry/ (excluded by SKIP_DIRS) reads one agent's session transcripts: adapter tooling.
 
 PATTERNS = [
-    (r"\b(?:Claude|Anthropic|Codex|OpenAI|ChatGPT|Gemini|Copilot|oh-my-pi)\b", "an agent or vendor by name"),
+    (r"\b(?:Claude|Anthropic|Codex|OpenAI|ChatGPT|Gemini|Copilot|Hermes|oh-my-pi)\b", "an agent or vendor by name"),
     (r"\bGPT-?\d", "a model by name"),
     (r"\b(?:Opus|Sonnet|Haiku|Fable)\b|\bclaude-(?:opus|sonnet|haiku|fable)", "a model family by name"),
     (r"`(?:Read|Write|Edit|MultiEdit|Bash|Grep|Glob|NotebookEdit|TodoWrite|WebFetch|WebSearch|Task|Agent)`",
      "an agent's tool name"),
     (r"\b(?:subagent_type|SendMessage|run_in_background|TaskCreate|AskUserQuestion)\b", "an agent's tool parameter"),
     (r"\b(?:PreToolUse|PostToolUse|SubagentStart|SubagentStop|UserPromptSubmit|SessionStart)\b", "a hook event name"),
-    (r"\bCLAUDE\w*|\bCODEX_\w+", "an agent's environment variable"),
+    (r"\bCLAUDE\w*|\bCODEX_\w+|\bHERMES_\w+", "an agent's environment variable"),
     (r"\.claude-plugin\b|\.codex-plugin\b|\.omp-plugin\b|~/\.claude\b|\$HOME/\.claude\b|~/\.codex\b",
      "an agent's install or manifest folder"),
     (r"\bgeneral-purpose (?:sub)?agent|`general-purpose`|`Explore`|\bExplore (?:sub)?agent", "an agent's built-in agent type"),

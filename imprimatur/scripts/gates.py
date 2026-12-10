@@ -33,8 +33,10 @@ Two rules hold this together:
   recorded result (it could still forge one: a known residual, not a guarantee).
 
   The pack is fixed for the deck. The first passing plan check records a hash of every file
-  in the design-system pack; every later check and the door refuse while the pack differs,
-  naming the files. A brand pack is not the deck's to change: restore it, or record the
+  in the design-system pack; every later check and the door refuse while a file the deck
+  depends on differs (the manifest, the Tailwind config, the slide base, fonts and assets,
+  and the templates its slides name), naming the files. A change to any other pack file
+  (the charts, the gallery, a template the deck does not use) is a warning, not a block. A brand pack is not the deck's to change: restore it, or record the
   user's word that the change is theirs (imprimatur next --record pack-accepted).
 
   Hooks call the engine, never the other way round. hooks/export_gate.py parses a shell
@@ -258,26 +260,84 @@ def record_pack(deck):
     return root
 
 
-def pack_problems(deck):
-    """[] while the pack is the one the plan was checked against (or none is recorded yet);
-    otherwise what changed."""
+PACK_CORE = ("design-system.json", "tailwind.config.js", "slide-base.html")
+PACK_ASSET_DIRS = ("fonts", "assets")
+
+
+def _template_stem(name):
+    name = os.path.basename(str(name or "").strip())
+    return name[:-5] if name.endswith(".html") else name
+
+
+def deck_templates(deck, state=None):
+    """The template stems the deck depends on: deck-state.json slides[].template, plus every
+    data-template a slide file carries."""
+    used = set()
+    state = state if state is not None else load_state(deck)
+    for s in (state or {}).get("slides") or []:
+        if isinstance(s, dict) and s.get("template"):
+            used.add(_template_stem(s["template"]))
+    for p in deck_slides(deck):
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        used.update(_template_stem(m) for m in re.findall(r"data-template=[\"']([^\"']+)[\"']", text))
+    used.discard("")
+    return used
+
+
+def pack_in_scope(rel, used):
+    """True for the pack files a deck depends on: the manifest, the Tailwind config, the slide
+    base, the fonts and assets, and the templates the deck names. Anything else (the charts,
+    the gallery, the other templates, the docs) a deck can ignore."""
+    rel = rel.replace(os.sep, "/")
+    if rel in PACK_CORE:
+        return True
+    parts = rel.split("/")
+    if parts[0] in PACK_ASSET_DIRS or (len(parts) > 2 and parts[0] == "templates" and parts[1] in PACK_ASSET_DIRS):
+        return True
+    return len(parts) == 2 and parts[0] == "templates" and _template_stem(parts[1]) in used
+
+
+def pack_check(deck):
+    """(problems, warnings). A change to a file the deck depends on blocks; a change to any
+    other pack file is only listed. Records written by 1.10.0-1.10.2 hold a hash of every
+    pack file, so they are re-scoped here, on read."""
     rec = load_record(deck).get("pack")
     if not rec:
-        return []
+        return [], []
     root = pack_root(deck)
     if not root:
-        return [f"the deck's design-system pack cannot be found (the plan was checked against {rec.get('root')})"]
+        return [f"the deck's design-system pack cannot be found (the plan was checked against {rec.get('root')})"], []
     if root != rec.get("root"):
-        return [f"the deck now uses the pack at {root}; the plan was checked against {rec.get('root')}"]
+        return [f"the deck now uses the pack at {root}; the plan was checked against {rec.get('root')}"], []
     now, then = pack_files(root), rec.get("files") or {}
-    changed = sorted(k for k in now.keys() & then.keys() if now[k] != then[k])
-    added, removed = sorted(now.keys() - then.keys()), sorted(then.keys() - now.keys())
-    if not (changed or added or removed):
-        return []
-    parts = ([f"changed: {', '.join(changed[:6])}{' …' if len(changed) > 6 else ''}"] if changed else []) + \
-            ([f"added: {', '.join(added[:6])}{' …' if len(added) > 6 else ''}"] if added else []) + \
-            ([f"removed: {', '.join(removed[:6])}{' …' if len(removed) > 6 else ''}"] if removed else [])
-    return [f"the design-system pack changed since the plan was checked ({rec.get('at')}) — {'; '.join(parts)}"]
+    used = deck_templates(deck)
+    diff = {"changed": sorted(k for k in now.keys() & then.keys() if now[k] != then[k]),
+            "added": sorted(now.keys() - then.keys()), "removed": sorted(then.keys() - now.keys())}
+
+    def line(d):
+        return [f"{w}: {', '.join(v[:6])}{' …' if len(v) > 6 else ''}" for w, v in d.items() if v]
+
+    hard = {w: [k for k in v if pack_in_scope(k, used)] for w, v in diff.items()}
+    soft = {w: [k for k in v if not pack_in_scope(k, used)] for w, v in diff.items()}
+    problems = ([f"the design-system pack changed since the plan was checked ({rec.get('at')}) — "
+                 f"{'; '.join(line(hard))}"] if any(hard.values()) else [])
+    warnings = ([f"the design-system pack has changes the deck does not depend on — {'; '.join(line(soft))}"]
+                if any(soft.values()) else [])
+    return problems, warnings
+
+
+def pack_problems(deck):
+    """[] while the files of the pack the deck depends on are the ones the plan was checked
+    against (or none is recorded yet); otherwise what changed."""
+    return pack_check(deck)[0]
+
+
+def pack_warnings(deck):
+    return pack_check(deck)[1]
 
 
 def pack_fix(deck):
@@ -612,7 +672,7 @@ def export_gate(deck):
     problems = copy_problems(deck)
     if problems:
         return result("export", False, problems, None, stage="copy")
-    return result("export", True)
+    return result("export", True, warnings=pack_warnings(deck))
 
 
 def require_export(deck_dir, who):
@@ -627,6 +687,8 @@ def require_export(deck_dir, who):
         r = result("export", False, [f"the export check could not run: {e}"],
                    "run imprimatur doctor and fix what it reports", error=True)
     if r["ok"]:
+        for w in r.get("warnings") or []:
+            print(f"{who}: warning: {w}", file=sys.stderr)
         return
     print(f"{who}: BLOCKED before export ({deck_dir})", file=sys.stderr)
     for p in r["problems"]:
@@ -689,6 +751,8 @@ def main(argv=None):
         print(f"{head}  check {r['gate']}" + (f" — {r['note']}" if r.get("note") else ""))
         for p in r["problems"]:
             print(f"  {p}")
+        for w in r.get("warnings") or []:
+            print(f"  warning: {w}")
         if r.get("fix") and not r["ok"]:
             print(f"  fix: {r['fix']}")
     return 0 if r["ok"] else (3 if r["error"] else 1)

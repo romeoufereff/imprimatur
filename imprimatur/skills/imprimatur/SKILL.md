@@ -128,7 +128,8 @@ Detail: `references/phase-1-intake.md`. Ask, in order, only what you do not have
 Do not proceed on a vague brief.
 
 - **Sources** (`.pdf` / `.docx` / `.pptx` / `.vtt`): the `source-extract` role writes
-  `{DECK}/Input/source-notes.md` (facts with citations, ≤ 6 KB). You never read the sources.
+  `{DECK}/Input/source-notes.md` (facts with citations, ≤ 6 KB) and `{DECK}/Input/source-tables.md`
+  (the tables, copied as tables, ≤ 6 KB, naming any it left out). You never read the sources.
 - **Taste dials**: density from audience, variance from outcome (defaults in
   `references/phase-1-intake.md`); state them in one line and invite a change.
 - **Deck idea**: propose the idea, its anchor (the specific fact about this client or
@@ -207,8 +208,8 @@ same turn**, in the background, header block + paths, ≤ 3 KB each:
 - **`design-crit`** — ten frameworks + named tells, ≤ 3 lines per slide, and the deck-level
   verdict from `plan_check.py` output.
 - **`blind-crit`** — renders only: first `blind_crit.py render --deck-dir {DECK}` (exit 1 =
-  RECAPTURE, never spawn on bad renders), then one instance per ≤ 14 PNGs with their paths
-  and nothing else. Save its report to `{DECK}/blind/r1/report.md`, run `blind_crit.py
+  RECAPTURE, never spawn on bad renders), then one instance per ≤ 14 PNGs: paste the paths
+  `render` printed (never a folder) and nothing else. Save its report to `{DECK}/blind/r1/report.md`, run `blind_crit.py
   verdict`, mark readings that miss the brief's claim with `--mismatch` (phase-5-6 § The
   blind pass). The verdict word is the script's — report it verbatim, never soften it.
 

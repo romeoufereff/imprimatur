@@ -44,14 +44,18 @@ series it reports, per slide, the findings a viewer notices:
                         before the scale it is read against. ANNOTATION BEFORE ITS MARKS is the same
                         rule one step on. Read from the DOM at every sample, per part: its PROGRESS is
                         its opacity down the ancestor chain, as a share of its resting opacity, times
-                        the share of its ink it has laid down (a <rect>'s area; a stroke's revealed
-                        length, from the dash array the runtime writes while it draws; 1 for text and
-                        dots). A part is SHOWING from the first sample at which its progress is above
+                        the share of its ink it has laid down (a <rect>'s area, or a drawn bar's — a
+                        <path> the runtime rebuilds as it grows; a stroke's revealed length, from the
+                        dash array the runtime writes while it draws; a drawn donut segment's angle
+                        that its sweep's wedge clip lets through; 1 for text and dots). A part is SHOWING from the first sample at which its progress is above
                         2 %, and has LANDED at the first sample from which it stays at 98 % or more
                         (text and dots also within 0.5 px of their resting place). Per chart the report
                         carries when the frame landed, when the marks were first showing and when the
                         last one landed, when the labels and the annotation landed, and `complete_at`
                         (the last part to land).
+  CHART AS ONE BLOCK    a chart a library drew at run time (ECharts) whose fingerprint did not match the
+                        plan's (another library version, an edit after the plan): the runtime brought it
+                        in as one block instead of frame, marks, labels (motion.js checkCharts).
   TEXT SCALED           a visible text element (opacity ≥ 5 %) whose transform, multiplied down from
                         #slide, differs from the same product on the resting slide by more than 0.4 %
                         in scale or 0.2° in rotation, at any sample. A finding where the deck's
@@ -221,6 +225,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 
 FLAGS = ["--disable-blink-features=AutomationControlled", "--deterministic-mode",
          "--run-all-compositor-stages-before-draw", "--disable-threaded-animation",
@@ -430,7 +435,16 @@ CHART_STATE_JS = _with_els(r"""
       if (!el) return;
       let o = 1; for (let e = el; e && e.id !== 'slide'; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.display === 'none') o = 0; o *= parseFloat(cs.opacity); }
       const tag = el.tagName.toLowerCase(), r = el.getBoundingClientRect(); let ink = 1, fixed = true;
-      if (tag === 'rect' && el.width && el.width.baseVal) { ink = el.width.baseVal.value * el.height.baseVal.value; fixed = false; }
+      const g = Array.isArray(b.geo) ? b.geo[k] : b.geo;
+      if (b.effect === 'grow-bar' && tag === 'path' && el.getBBox) { const bb = el.getBBox(); ink = bb.width * bb.height; fixed = false; }   // a drawn bar: its rebuilt rectangle
+      else if (b.effect === 'sweep' && g && g.t === 'sector') {          // a drawn segment: the share of its angle the wedge clip lets through
+        fixed = false; ink = 1;
+        const cm = /url\(#(imprimatur-sweep-\d+)\)/.exec(el.getAttribute('clip-path') || ''), w = cm && document.getElementById(cm[1]);
+        const pts = w && w.firstElementChild ? ((w.firstElementChild.getAttribute('d') || '').match(/-?[\d.]+/g) || []).map(Number) : [];
+        if (cm) { let span = 0; for (let i = 4; i + 1 < pts.length; i += 2) { let a = Math.atan2(pts[i + 1] - pts[1], pts[i] - pts[0]) - Math.atan2(pts[i - 1] - pts[1], pts[i - 2] - pts[0]);
+            while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; span += a; }
+          ink = Math.min(1, Math.abs(span) / (Math.abs(g.a1 - g.a0) + 0.12)); } }
+      else if (tag === 'rect' && el.width && el.width.baseVal) { ink = el.width.baseVal.value * el.height.baseVal.value; fixed = false; }
       else if (el.getTotalLength && tag !== 'text' && getComputedStyle(el).fill === 'none') { fixed = false;
         if (el.style.strokeDasharray) { const a = el.style.strokeDasharray.split(/[\s,]+/).map(parseFloat); ink = 0; for (let i = 0; i < a.length - 1; i += 2) ink += a[i] || 0; }
         else ink = strokeInk(el); }
@@ -920,6 +934,8 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     url = "file://" + os.path.abspath(path)
     page.goto(url + "?static=1", wait_until="networkidle")
     page.wait_for_timeout(350)
+    # a drawn chart whose fingerprint does not match is played as one block: judge the beats the runtime plays
+    page.evaluate("(() => { const m = window.__imprimaturMotion; if (m && m.checkCharts) m.checkCharts(); })()")
     rest = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
     rest_text = page.evaluate(TEXT_BOXES_JS)
     tg = page.evaluate(TARGETS_JS)          # boxes measured on the RESTING slide (at t = 0 an enter-from sits off-canvas)
@@ -1068,6 +1084,12 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     # a marked chart: frame, then marks, then the annotation; and no text is ever scaled where it may not be
     charts, chart_f = chart_order(rest_chart, chart_series, times[:n_ent])
     findings += chart_f
+    # a chart drawn at run time that is not the one the plan saw arrived as one block (motion.js checkCharts)
+    for c in info.get("charts") or []:
+        if not c.get("ok"):
+            findings.append({"kind": "CHART AS ONE BLOCK", "el": f"chart {int(c.get('chart') or 0) + 1}", "t": 0.0,
+                             "detail": f"its fingerprint does not match the plan — {c.get('why')}; it arrived as one block instead of "
+                                       "frame, marks, labels. Run choreograph.py again on this slide (or pin the chart library's version)"})
     scaled = text_scaling(rest_scale, scale_series, times[:n_ent])
     if not may_scale:
         findings += [{"kind": "TEXT SCALED", "el": x["el"], "t": x["t"],
@@ -1097,7 +1119,7 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     return {"file": os.path.basename(path), "duration": round(duration, 3), "step": step, "targets": len(targets),
             "title_at": title_at, "count_done_at": count_done, "stepped_clock": bool(stepped),
             "steps": st_res["steps"], "presses": st_res["presses"], "step_s": st_res["step_s"],
-            "charts": charts, "text_scaled": len(scaled), "text_hosts": len(rest_scale),
+            "charts": charts, "charts_drawn": info.get("charts") or [], "text_scaled": len(scaled), "text_hosts": len(rest_scale),
             "axis": axis, "axis_planned": f"{pl.get('axis')}/{pl.get('dir')}" if pl else None, "travel": {d: len(v) for d, v in travel.items()},
             "findings": findings, "rows": rows, "pace": {"median_change": round(med, 5), "floor": round(floor, 5), "holds": holds},
             "hashes": hashes, "_frames": frames, "_times": times, "_targets": targets}
@@ -1741,6 +1763,7 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
         if viewport:
             VIEW[0], VIEW[1] = int(viewport[0]), int(viewport[1])
         page = b.new_page(viewport={"width": VIEW[0], "height": VIEW[1]})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         page.goto("file://" + index + ("?steps=1" if steps else ""), wait_until="networkidle")    # ?steps=1: the viewer's presenter-steps toggle, on
         if not page.evaluate("!!(window.__DECK && document.getElementById('stage-a'))"):
             sys.exit("error: this deck has the plain viewer (motion is off) — there is no cut to measure")
@@ -1761,6 +1784,7 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
         lo, hi = (rng[0] - 1, rng[1] - 1) if rng else (0, len(slides) - 1)
         lo, hi = max(0, lo), min(len(slides) - 1, hi)
         solo = b.new_page(viewport={"width": VIEW[0], "height": VIEW[1]})
+        still_charts(solo)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         facts = {slides[i]: slide_facts(solo, os.path.join(deck, slides[i])) for i in range(lo, hi + 1)}
         solo.close()
         page.wait_for_timeout(600)
@@ -1854,6 +1878,7 @@ def main():
     with sync_playwright() as pw:
         b = pw.chromium.launch(args=FLAGS)
         page = b.new_page(viewport={"width": 1920, "height": 1080})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
             r = analyze(page, f, args.step, trace=args.trace, dead_max=args.dead_max, stepped=args.steps)
             png = sheet(r, out_dir) if r.get("findings") else None

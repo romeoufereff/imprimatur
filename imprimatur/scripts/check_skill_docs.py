@@ -77,7 +77,7 @@ EXTS = ("py", "md", "json", "js", "sh", "html")
 # Files a deck folder holds, written by the pipeline's scripts or agents, or by the reviewer.
 DECK_ARTIFACTS = {
     "deck-state.json", "deck-brief.md", "design-decisions.md", "narrative-outline.md",
-    "source-notes.md", "deck-metadata.json", "deck-overrides.html",
+    "source-notes.md", "source-tables.md", "deck-metadata.json", "deck-overrides.html",
     "index.html",                      # assemble_deck.py's viewer
     "slide-review.html",               # deck-review's harness
     "annotations.json", "annotations.md", "edits.json",   # the harness's export

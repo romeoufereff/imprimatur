@@ -360,8 +360,56 @@ order in a plan without a browser (`choreograph.chart_findings`). The harness al
 that is scaled or rotated at any sample (**TEXT SCALED**, a finding in `corporate` and
 `premium`).
 
-Charts a library draws at run time (ECharts in the house pack) are not read this way; they stay
-one `chartBlock`.
+#### Charts a library draws at run time (ECharts)
+
+A chart ECharts draws (the house pack's `42-data-chart`, `16-left-stats-numbered-list`,
+`charts/bar-chart.html`, `charts/donut-chart.html`) has no parts in the slide file: the slide holds
+an empty container and a config, and the `<svg>` exists only once the page has run. Nobody marks
+it. It is read for its parts instead, and then planned exactly like a marked chart:
+
+- **Drawn whole, at once, everywhere.** ECharts plays its own ~1 s entrance on a clock of its own.
+  Every browser the engine drives — the planner, the static checks, the PDF, PPTX and review
+  renderers, the harness, the export verifiers — loads the page with `scripts/charts_still.py`'s
+  init script, which gives every option the slide sets `animation: false`; the runtime does the
+  same for the slides it plays. The chart is then drawn in its final state before the page's
+  scripts return (measured: the same SVG, byte for byte, as the end of the animated entrance), so
+  a static render can no longer catch it mid-entrance (it did: `check_motion` end-state MAE up to
+  0.018 run to run on the house chart slides before; 0.0 in every run since). Nothing else about
+  the chart changes.
+- **Read at plan time, in the planner's own page.** `choreograph.py` asks ECharts' view tree
+  what each drawn element is — axes, gridlines, axis labels and the legend are the **frame**; a
+  bar, a donut segment, a line, the area under it and its dots are **marks** (with the data item
+  each shows); a value label is a **label** of the mark it hangs on (a figure in a donut's hole
+  belongs to the whole chart: it lands with the last segment); a `markLine` / `markPoint` /
+  `markArea` is the **annotation** — and writes the answers on that page's nodes as the marks a
+  hand-marked chart carries. The slide file is never edited. ECharts' view tree is private API:
+  it is read there and nowhere else.
+- **What the marks do.** A bar (a rounded `<path>`, or a `<rect>`) grows from the edge it stands
+  on (`grow-bar`): rebuilt at its grown length the way ECharts builds it, corners kept; a stacked
+  column grows from the axis up. A donut segment is a filled sector: it sweeps round through a
+  wedge clip (`sweep`). A line is traced, its area comes up with it, its dots land as the pen
+  reaches them. Labels fade (over a bar, the last 8 px of its travel). Nothing is scaled.
+- **The focal mark.** `data-chart-focus="<name>"` on the chart's container (a category, a data
+  item or a series name; several with `|`) — the deck-designer writes it when the slide's point is
+  one bar or segment; else the brief's `Emphasis:` line when it names a category, data item or
+  series of the chart; else none. It lands last, after a breath. `--summary` says which:
+  `chart … read (bar, 7 marks) · focus from brief: Q4 25 · Actual`.
+- **A fingerprint, checked before anything plays.** The plan records, per chart, the ECharts
+  version, the element count, a hash of the tag sequence and one of the geometry. The runtime
+  draws the chart, compares, and on any difference — a newer ECharts from a floating CDN range
+  (`echarts@5`), a slide edited after the plan — the chart arrives as **one block** (the pack's
+  `chartBlock` gesture) instead, `__imprimaturMotion.info.charts` says why, and the harness reports
+  **CHART AS ONE BLOCK**. An offline deck vendors a pinned file and never trips it; re-run
+  `choreograph.py` on the slide after any edit.
+- **Held still while it builds.** The chart's pointer events are off until the entrance is over, so
+  a hover cannot make ECharts redraw a mark in the middle of a tween.
+
+Not read (the chart arrives as one `chartBlock`, and `--summary` says why: `one block — …`): a chart
+drawn on a canvas (`renderer: 'svg'` is what gives it nodes), a series other than bar, line and pie,
+bars or lines outside a cartesian grid. `data-motion="none"` on the container and
+`motion.charts: false` hold it still as for any chart. Fixtures for all of this run on ECharts 5.6.0
+vendored under `scripts/testdata/` (`test_echarts_motion.py`), which also fails a pack whose chart
+file draws nothing.
 
 ### Director scenes — motion that tells the slide's story
 

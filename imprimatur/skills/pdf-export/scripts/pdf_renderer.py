@@ -1,6 +1,8 @@
 """HTML → PDF via Playwright element screenshot (bypasses print-media relayout)."""
 
 import io
+import os
+import sys
 import time
 from pathlib import Path
 
@@ -8,6 +10,13 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from server import start_http_server
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts"))
+try:
+    from charts_still import still_charts  # noqa: E402  (the engine's scripts/)
+except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    def still_charts(target):
+        return target
 
 
 def render_pdf(
@@ -78,6 +87,7 @@ def render_png(
                 device_scale_factor=scale,
             )
             page = context.new_page()
+            still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
 
             # Emulate screen media BEFORE loading — Tailwind generates utility classes
             # based on the active media type at render time.

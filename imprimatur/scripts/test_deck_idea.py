@@ -78,6 +78,32 @@ def test_plan_check(tmp):
           rc == 1 and "a style, not an idea" in out, out)
 
 
+def test_variance_source(tmp):
+    import json
+
+    def go(name, brief_var=None, state_var=None):
+        deck = os.path.join(tmp, name)
+        os.makedirs(deck)
+        open(os.path.join(deck, "design-decisions.md"), "w").write(DECISIONS)
+        if brief_var:
+            open(os.path.join(deck, "deck-brief.md"), "w").write(IDEA + f"- **Variance:** {brief_var}    — default\n")
+        if state_var:
+            json.dump({"dials": {"variance": state_var}}, open(os.path.join(deck, "deck-state.json"), "w"))
+        return run("plan_check.py", "--deck-dir", deck, "--breather", "01-cover,03-divider")[1]
+
+    out = go("v-brief", brief_var="high")
+    check("variance: a deck with a brief only reads high, said so", "VARIANCE=high (from deck-brief.md)" in out, out)
+    out = go("v-state", state_var="low")
+    check("variance: the state alone is read", "VARIANCE=low (from deck-state.json)" in out, out)
+    out = go("v-none")
+    check("variance: neither → medium, said so", "VARIANCE=medium (from default" in out, out)
+    out = go("v-both", brief_var="high", state_var="low")
+    check("variance: state and brief disagree → a warning naming both; the state wins",
+          "WARN" in out and "low" in out and "high" in out and "VARIANCE=low (from deck-state.json)" in out, out)
+    out = go("v-agree", brief_var="low", state_var="low")
+    check("variance: state and brief agree → no warning", "WARN" not in out, out)
+
+
 def test_shipped_briefs(tmp):
     tpl = open(os.path.join(PLUGIN, "skills", "imprimatur", "templates", "deck-brief-template.md")).read()
     blocks = re.findall(r"```markdown\n(.*?)```", tpl, re.S)
@@ -122,6 +148,7 @@ Message:    [Two decisions unlock the pilot in January]
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         test_plan_check(tmp)
+        test_variance_source(tmp)
         test_shipped_briefs(tmp)
         test_titles(tmp)
     print(f"\n{results.count(True)}/{len(results)} passed")

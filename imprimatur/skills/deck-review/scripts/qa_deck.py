@@ -32,6 +32,12 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "scripts"))
+try:
+    from charts_still import still_charts  # noqa: E402  (the engine's scripts/)
+except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    def still_charts(target):
+        return target
 QA_JS = os.path.join(HERE, "qa_deck.js")
 
 
@@ -83,6 +89,7 @@ def open_deck(p, args, scale=1):
     w, h = (int(v) for v in args.viewport.lower().split("x"))
     browser = p.chromium.launch()
     page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=scale)
+    still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
     page.goto("file://" + os.path.abspath(args.deck), wait_until="load")
     page.evaluate("document.fonts.ready.then(() => true)")
     page.wait_for_timeout(300)

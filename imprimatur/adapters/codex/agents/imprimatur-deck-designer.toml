@@ -73,6 +73,9 @@ labels, SVG step labels, column headers, chart `data` arrays and axis labels, pa
 `<div>`s, no dropped `<defs>`/`<marker>`/`<filter>`, no added padding, no size the pack scale
 lacks. Delete unused slots (an empty card, a fourth column the brief does not fill) rather
 than inventing filler. Raster images go in as `data:image/png;base64,…` URIs, never paths.
+A chart the pack draws at run time (an `echarts.init` template) whose point is ONE bar, segment or
+series — the brief's `Emphasis:` names it — gets `data-chart-focus="<its category or series name>"`
+on the chart's container `<div>`: it changes nothing on the slide; the motion plan lands that mark last.
 
 **3b · A `Carry:` line in the brief (rare)** — it names one thing this slide shares with the
 slide before it. Mark that element on BOTH slides with the same `data-carry="<short-id>"`

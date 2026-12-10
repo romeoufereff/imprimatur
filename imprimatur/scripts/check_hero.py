@@ -40,6 +40,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 from check_gradient import _lum, _ratio  # noqa: E402  (one luminance and ratio for every sampler)
 
 DEFAULT_MAX_BYTES = 400_000
@@ -225,6 +226,7 @@ def main():
     with sync_playwright() as p:
         b = p.chromium.launch()
         page = b.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
             page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
             page.evaluate("document.fonts.ready || Promise.resolve()")

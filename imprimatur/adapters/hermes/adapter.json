@@ -1,0 +1,34 @@
+{
+  "$comment": "The Hermes Agent adapter (Hermes Agent v1.0.0, github.com/NousResearch/hermes-agent; its source read and its behaviour measured with a scripted model on 2026-12-10). It is a Python plugin, not shell hooks: only a plugin's transform_tool_result can add text to what the model reads after a tool (a post_tool_call return is ignored, and a shell hook cannot answer transform_tool_result with the string it takes), and the static verdict on a slide has to reach its writer. A plugin also hears subagent_start, so it can tell a role from the main session and the lane checks run. build.py writes plugin/plugin.yaml and config-fragment.yaml; plugin/__init__.py is the translator, written by hand. No MCP server: Hermes always has a terminal, and its own runtime ships without the MCP package (`hermes mcp test` fails until `hermes setup` adds it). `detect`: Hermes sets HERMES_AGENT=true for the commands it runs (measured, main session and subagents); the plugin also sets IMPRIMATUR_AGENT=hermes, which wins over a variable inherited from whatever agent's shell started Hermes.",
+  "agent": "Hermes Agent",
+  "detect": {"env_equals": {"IMPRIMATUR_AGENT": "hermes"}, "env": ["HERMES_AGENT"]},
+  "builder": "build.py",
+  "plugin_manifest": "adapters/hermes/plugin/plugin.yaml",
+  "plugin_hooks": ["pre_tool_call", "transform_tool_result", "subagent_start"],
+  "config_file": "adapters/hermes/config-fragment.yaml",
+  "root_placeholder": "${IMPRIMATUR_ROOT}",
+  "config": [
+    {"why": "The skills, read where they are.",
+     "yaml": ["skills:", "  external_dirs:", "    - \"${IMPRIMATUR_ROOT}/skills\""]},
+    {"why": "The early checks (after `plugins/imprimatur` links to adapters/hermes/plugin).",
+     "yaml": ["plugins:", "  enabled:", "    - imprimatur"]},
+    {"why": "The blind critic must see each render itself. `native` hands the model the picture; the default `auto` may hand a model it does not know another model's description of it.",
+     "yaml": ["agent:", "  image_input_mode: native"]},
+    {"why": "A role may look at one render again after fixing it (a subagent is refused the fourth load of a file by default), and a render stays legible.",
+     "yaml": ["vision:", "  max_calls_per_image: 12", "  embed_target_bytes: 1048576"]},
+    {"why": "A deck starts a dozen or more roles. In a one-shot run (`hermes -z`) Hermes stops at 2 subagents unless this says otherwise, and the session then plays every remaining role itself, the blind critic included.",
+     "yaml": ["delegation:", "  oneshot_max_children: 40"]}
+  ],
+  "how": {
+    "subagents": "start each role with `delegate_task`, one entry of `tasks` per role, independent roles in the same call so they run at the same time. Each goal's first line is `imprimatur role: <role>` (the plugin reads it to keep the role in its lane), then what to produce. The context carries the header line and the full path of roles/<role>.md, which the task reads first and follows as its instructions; paths, never content. A role looks at a picture with `vision_analyze` on its path, one call per picture (`read_file` refuses images, and a task's `images` list takes only 8: leave it out). A revision of a role's own work goes to a new task that is told which files are its own; the blind critic is always a new task. Wait for every result before the next step.",
+    "orchestrator": "you (the session running the pipeline) do this step; with the imprimatur plugin enabled it runs the shell, read and write checks as you go"
+  },
+  "dispatch": {
+    "events": ["before-shell", "before-read", "before-write", "after-file-change", "after-shell"],
+    "unsupported": {
+      "role-start": "subagent_start only observes: nothing it returns reaches the role, so the header line is in the task's context",
+      "role-stop": "nothing can refuse a role's report: the designer runs `check chunk` before it reports"
+    }
+  },
+  "knows_caller": true
+}

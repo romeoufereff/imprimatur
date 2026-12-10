@@ -177,8 +177,8 @@
     },
     "grow-bar": {
       "kind": "data", "travels": null, "roles": ["chart-mark", "scene"],
-      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"origin": "bottom | top | left | right — the edge the bar stands on; one for the beat, or one per member"},
-      "endState": "an SVG <rect>'s height and y (width and x for a horizontal bar) are written by the tween's setter from nothing to the static values — geometry, never a scale, so an outlined bar keeps its stroke width; a seek shows what play shows, and at the end the original attributes are back verbatim. Anything that is not an SVG <rect> fades in instead",
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"origin": "bottom | top | left | right — the edge the bar stands on; one for the beat, or one per member", "geo": "a bar a chart library drew (an ECharts rounded <path> or <rect>): {t: rect, r: corner radii} — one for the beat or one per member; the box is read from the element"},
+      "endState": "an SVG <rect>'s height and y (width and x for a horizontal bar) are written by the tween's setter from nothing to the static values — geometry, never a scale, so an outlined bar keeps its stroke width; a seek shows what play shows, and at the end the original attributes are back verbatim. Anything that is not an SVG <rect> fades in instead A bar a chart library drew (`geo`) is rebuilt at its grown length the way zrender builds a rounded rectangle (corners kept, clamped as it gets short), its box read from the element and its `origin` edge held; at the end its path is back verbatim.",
       "scalesText": "never", "paints": ["geometry", "opacity"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
       "note": "a value label is a beat of its own (chart-label): it arrives as its bar lands, and never counts with it"
     },
@@ -191,8 +191,8 @@
     },
     "sweep": {
       "kind": "data", "travels": null, "roles": ["chart-mark", "scene"],
-      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
-      "endState": "as trace, on the arrival ease: a donut segment (a ring or arc whose one dash is the segment) sweeps round from where it starts to the end of its ink, so a 71 % segment lands when the tween does; a native rotate on the ring is left alone",
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"geo": "a filled sector a chart library drew (an ECharts donut segment): {t: sector, cx, cy, r, a0, a1, cw} in the sector's own units — one for the beat or one per member"},
+      "endState": "as trace, on the arrival ease: a donut segment (a ring or arc whose one dash is the segment) sweeps round from where it starts to the end of its ink, so a 71 % segment lands when the tween does; a native rotate on the ring is left alone. A filled sector (`geo`) is cut by a wedge clip whose angle the setter writes, reaching a little past both ends and outside the outer radius so the border is never cut; at the end the clip and its node are gone",
       "scalesText": "never", "paints": ["opacity", "stroke"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
     },
     "enter-from": {

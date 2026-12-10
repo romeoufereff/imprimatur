@@ -12,7 +12,9 @@ Reads (never writes):
   - `<deck-dir>/design-decisions.md`'s `## Slides` table:
     `| # | File | Template | Visual | Focal | Status |`
   - `<deck-dir>/deck-state.json`'s `dials.variance` (low|medium|high), unless
-    `--variance` overrides it.
+    `--variance` overrides it; when the state has none, the `Variance:` line of
+    `deck-brief.md`, then medium. The run prints where the value came from, and warns when
+    the state and the brief disagree.
 
 VARIANCE thresholds (taste-dials.md):
     | Setting | Max same template | Adjacent repeats? | Breather cadence | Min visual (deck >= 8) |
@@ -93,20 +95,55 @@ def parse_slides_table(design_decisions_path):
     return rows
 
 
-def load_variance(deck_dir, override):
-    if override:
-        return override
+BRIEF_VARIANCE_RE = re.compile(r"^[\s>*_-]*(?:\*\*|__)?Variance:?(?:\*\*|__)?:?\s*(low|medium|high)\b", re.I | re.M)
+
+
+def _state_variance(deck_dir):
     path = os.path.join(deck_dir, "deck-state.json")
     if os.path.isfile(path):
         try:
             with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            v = (data.get("dials", {}) or {}).get("variance")
+                v = ((json.load(f).get("dials") or {}).get("variance") or "").lower()
             if v in THRESHOLDS:
                 return v
         except Exception:
             pass
-    return "medium"  # taste-dials.md's own "system default" framing
+    return None
+
+
+def _brief_variance(deck_dir):
+    path = os.path.join(deck_dir, "deck-brief.md")
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                m = BRIEF_VARIANCE_RE.search(f.read())
+            if m:
+                return m.group(1).lower()
+        except OSError:
+            pass
+    return None
+
+
+def variance_source(deck_dir, override):
+    """(value, source, warning): the --variance flag, else deck-state.json dials.variance,
+    else the Variance: line of deck-brief.md (intake writes the dials there), else medium.
+    The warning is set when state and brief name different values (the state wins)."""
+    if override:
+        return override, "--variance", None
+    st, br = _state_variance(deck_dir), _brief_variance(deck_dir)
+    warn = None
+    if st and br and st != br:
+        warn = (f"deck-state.json says variance {st}, deck-brief.md says {br}; using {st} "
+                "(the state). Make them agree: record the dials the user confirmed in deck-state.json")
+    if st:
+        return st, "deck-state.json", warn
+    if br:
+        return br, "deck-brief.md", None
+    return "medium", "default (no dial recorded in deck-state.json or deck-brief.md)", None  # taste-dials.md's own framing
+
+
+def load_variance(deck_dir, override):
+    return variance_source(deck_dir, override)[0]
 
 
 def breather_set(ds, override):
@@ -261,14 +298,16 @@ def main():
     if not rows:
         sys.exit("error: '## Slides' table has no data rows to check")
 
-    variance = load_variance(deck_dir, args.variance)
+    variance, source, vwarn = variance_source(deck_dir, args.variance)
     breathers = breather_set(ds, args.breather.split(",") if args.breather else None)
     thresholds = THRESHOLDS[variance]
 
     violations = (check(rows, thresholds, breathers) + surface_violations(rows, ds)
                   + check_idea(deck_dir))
 
-    print(f"VARIANCE={variance}  slides={len(rows)}  "
+    if vwarn:
+        print(f"  WARN  {vwarn}")
+    print(f"VARIANCE={variance} (from {source})  slides={len(rows)}  "
           f"breather templates considered: {', '.join(sorted(breathers)) or '(none found)'}")
     if violations:
         for v in violations:

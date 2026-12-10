@@ -35,6 +35,7 @@ import os
 import sys
 
 from playwright.sync_api import sync_playwright
+from charts_still import still_charts  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _targets  # noqa: E402
@@ -136,6 +137,7 @@ def check_files(paths, ds):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in paths:
             name = os.path.basename(path)
             page.goto('file://' + os.path.abspath(path), wait_until='networkidle')
@@ -311,6 +313,7 @@ def check_collisions(paths, ds):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in paths:
             name = os.path.basename(path)
             page.goto('file://' + os.path.abspath(path), wait_until='networkidle')
@@ -448,6 +451,7 @@ def check_svg_sizing(paths, ds):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in paths:
             name = os.path.basename(path)
             page.goto('file://' + os.path.abspath(path), wait_until='networkidle')

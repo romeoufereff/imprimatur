@@ -30,7 +30,8 @@ Before the first message, five checks that each cost a past run its result:
 - **Pictures reach the critic.** The blind critic judges renders. In a scratch session with
   the subagents' model, read one PNG and ask what the slide's title says: a model the agent
   treats as text-only gets file metadata instead of the picture and writes plausible readings
-  anyway. Check, too, how many images the agent sends per request: the critic needs up to 14,
+  anyway. Some agents instead hand a model they do not know another model's description of
+  the picture: set the agent to send pictures as pictures. Check, too, how many images the agent sends per request: the critic needs up to 14,
   and an agent may cap a model it does not know at fewer.
 - **The provider's quota.** A seven-slide run on a small model takes about 10–11 M tokens,
   and context re-sent from a prompt cache counts in full on most gateways. Check the
@@ -98,16 +99,21 @@ and the blind round folders hold readings of the slides as they are (a reading t
 figure no slide carries means the critic saw no picture; the verdict refuses it as
 `recapture`).
 
-## 4 · Record
+## 4 · Propose
 
 When the run is done, verified and you have the agent's version:
 
 ```bash
-python3 imprimatur/conformance/run_conformance.py --deck <DECK> --record "<agent> <version>" --adapter <adapter or none>
+python3 imprimatur/conformance/run_conformance.py --deck <DECK> --record "<agent> <version>" \
+  --adapter <adapter or none> --model <main model> --subagent-model <roles' model> --interventions <N>
 ```
 
-That adds a row to `conformance/results.json`. Then add the same row to the support table in
-`conformance/README.md`, with what the script cannot see: interventions, wall time, cost if the
-agent reports it, and anything the agent did outside the pipeline. "Supported" means every item
-passes with no intervention. A run that a provider's quota stopped is recorded with the step
-and the cause, never retried in the same row.
+`--subagent-model` is required for a run with subagents; when the roles ran different models,
+give `--models <role>=<model> …` instead. It writes the run's row into the deck folder
+(`conformance-run.json`) and prints a line for the support table in the project README ("Which
+agents run it"). Propose that line in a merge request, with the kit's output in its description
+and what the script cannot see: wall time, cost if the agent reports it, and anything the agent
+did outside the pipeline. A run counts when it went through every step with no human help, to an
+export that verifies or to the revision round cap with a finding only the user can waive; a run
+someone helped does not count. A run that a provider's quota stopped is reported with the step and
+the cause.

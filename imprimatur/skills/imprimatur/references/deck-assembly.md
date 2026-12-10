@@ -20,6 +20,7 @@ deck/
 ├── 08-next-steps.html
 ├── fonts/              ← Deck-local font copies (populated by new_slide.py per slide; slides reference fonts/<file>)
 ├── Input/source-notes.md ← Extracted source facts (the source-extract role at intake), if sources were given
+├── Input/source-tables.md ← The source's tables, copied as tables (same role), if the sources had any
 ├── deck-brief.md        ← Written by orchestrator at intake (dials, anti-refs, voice)
 ├── design-decisions.md  ← Design plan (orchestrator, 4a) + per-slide log (log_slide.py)
 ├── narrative-outline.md ← Outline + SLIDE BRIEFs, written by deck-narrative

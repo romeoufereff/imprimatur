@@ -22,6 +22,12 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts"))
+try:
+    from charts_still import still_charts  # noqa: E402  (the engine's scripts/)
+except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    def still_charts(target):
+        return target
 import time
 
 from PIL import Image, ImageChops, ImageStat
@@ -43,6 +49,7 @@ def references(browser, deck_dir, files):
     """Original slides, static: online for a CDN deck, from the folder for an offline one
     (its stylesheet is a <link>, loaded before `load` fires)."""
     ctx = browser.new_context(viewport={"width": W, "height": H})
+    still_charts(ctx)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
     page = ctx.new_page()
     out = []
     for f in files:
@@ -189,6 +196,7 @@ def main():
         refs = references(browser, deck_dir, files)
 
         ctx = browser.new_context(viewport={"width": W, "height": H})
+        still_charts(ctx)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>false})")
         attempts, console_errors, file_reqs = [], [], []
 

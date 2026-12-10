@@ -74,6 +74,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 import _targets  # noqa: E402
 from ds_config import load  # noqa: E402
 
@@ -463,6 +464,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in targets:
             name = os.path.basename(path)
             page.goto("file://" + os.path.abspath(path), wait_until="networkidle")

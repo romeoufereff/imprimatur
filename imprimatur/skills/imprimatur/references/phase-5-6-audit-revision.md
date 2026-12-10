@@ -13,7 +13,7 @@ open `qa.py` FAIL.
 **(b) Judgment — two read-only agents, spawned together.** Several rules have no script:
 logo placement and sizing, eyebrow format, acronym expansion, contrast over gradient
 backgrounds (which `check_contrast.py` defers), any content-traceability check you name
-(a number on a slide must appear in `source-notes.md`). That is `brand-audit`. The ten
+(a number on a slide must appear in `source-notes.md` or `source-tables.md`). That is `brand-audit`. The ten
 design frameworks, the named tells and the deck-level variance verdict are `design-crit`.
 
 ## Spawn both in parallel
@@ -46,9 +46,13 @@ could not have.
 1. **Render and gate the evidence**, in the turn you spawn the other two auditors:
    `blind_crit.py render --deck-dir D` → `D/blind/r1/NN-slug.png` at half the canvas, plus
    the evidence gate (one render per slide, the right size, not blank, no two identical, none
-   older than its slide). Exit 1 = **RECAPTURE**: fix the capture; never spawn on it.
+   older than its slide). Exit 1 = **RECAPTURE**: fix the capture; never spawn on it. On success
+   it prints the PNG paths, one per line, in groups of at most 14 (one group per critic).
+   `render` refuses a round that already has a report; use the next round, or `--force`.
 2. **Spawn** one `blind-crit` per ≤ 14 renders, in the background, prompt =
-   `BLIND · round 1` + the PNG paths. Nothing else: no brief, no messages, no plan.
+   `BLIND · round 1` + the PNG paths **as `render` printed them: paste the paths, never a
+   folder** (the critic can only read files; given a folder it sees no picture and answers
+   `recapture` on every slide). Nothing else: no brief, no messages, no plan.
 3. **Save** its report verbatim to `D/blind/r1/report.md` (several instances: one after the
    other) and run `blind_crit.py verdict --deck-dir D`. It prints each reading (`SAYS`) beside
    the brief's `Message:` (`BRIEF`) and flags, by itself, a reading that carries none of the

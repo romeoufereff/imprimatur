@@ -14,7 +14,7 @@ CLI = os.path.join(PLUGIN, "bin", "imprimatur")
 REFERENCE = os.path.join(HERE, "reference")
 REFERENCE_QA = os.path.join(HERE, "reference-qa.json")
 SAMPLE = os.path.join(HERE, "sample", "request.md")
-RESULTS = os.path.join(HERE, "results.json")
+RUN_FILE = "conformance-run.json"  # written into the deck folder by --record, never into the repo
 SLIDE_RE = re.compile(r"^\d{2}-[\w-]+\.html$")
 PY = sys.executable
 sys.path.insert(0, SCRIPTS)

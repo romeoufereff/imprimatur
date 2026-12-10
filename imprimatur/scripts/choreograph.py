@@ -51,6 +51,7 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charts_still import still_charts  # noqa: E402
 from ds_config import load  # noqa: E402
 from deck_offline import gsap_url as local_gsap_url  # noqa: E402
 try:
@@ -138,7 +139,7 @@ def sel_to_path(sel):
 
 def compact_spec(spec):
     """The inline form: compact paths, no debug text. motion.json keeps the readable form."""
-    out = {k: v for k, v in spec.items() if k not in ("engine", "effects", "step_kind", "carry_refused") and not k.startswith("_")}
+    out = {k: v for k, v in spec.items() if k not in ("engine", "effects", "step_kind", "carry_refused", "charts_read") and not k.startswith("_")}
     beats = []
     for b in spec["beats"]:
         nb = {k: v for k, v in b.items() if k != "text"}
@@ -155,6 +156,8 @@ def compact_spec(spec):
                    for b in spec.get("idle") or []]
     if spec.get("riders"):
         out["riders"] = [[sel_to_path(s), a] for s, a in spec["riders"]]
+    if spec.get("charts"):
+        out["charts"] = [dict(c, sel=sel_to_path(c["sel"]), host=sel_to_path(c["host"])) for c in spec["charts"]]
     return out
 
 
@@ -1178,7 +1181,7 @@ TIER.update({"chart-frame": 3, "chart-mark": 6, "chart-label": 6, "chart-note": 
 ROLE_DUR.update({"chart-frame": "base", "chart-mark": "base", "chart-label": "fast", "chart-note": "base"})
 CINEMATIC_DUR.update({"chart-frame": 0.4, "chart-mark": 0.45, "chart-label": 0.25, "chart-note": 0.4})
 # seconds at the corporate base unit (400 ms); the personality's baseMs scales them
-CHART_S = {"frame": 0.4, "bar": 0.45, "line": 0.6, "segment": 0.7, "point": 0.2, "shape": 0.35,
+CHART_S = {"frame": 0.4, "bar": 0.45, "line": 0.6, "segment": 0.7, "point": 0.2, "shape": 0.35, "area": 0.6,
            "label": 0.25, "note": 0.4, "note-text": 0.3}
 CHART_MARKS_S = 1.0      # from the first mark setting off to the last one landing, the focal mark's pause included
 CHART_FOCUS_PAUSE = 0.5  # of the personality's hold: the beat of stillness before the focal mark sets off
@@ -1213,20 +1216,193 @@ CHART_PARTS_JS = r"""
       if (tag === 'text') { m.text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60); m.fontPx = parseFloat(cs.fontSize) || 0; }
       if (tag === 'path') { const d = el.getAttribute('d') || ''; m.arc = /[Aa]/.test(d) && !/[LlHhVvCcSsQqTt]/.test(d); }
       if (up(el, e => e.hasAttribute('data-chart-focus'))) m.focus = true;
+      // what the run-time chart reader (ECHARTS_READ_JS) wrote on this page: what the mark is and what it is drawn from
+      const kind = el.getAttribute('data-chart-kind');
+      if (kind) { m.kind = kind; try { const g = JSON.parse(el.getAttribute('data-chart-geo') || 'null'); if (g) m.geo = g; } catch (e) {} }
+      ['key', 'of', 'on', 'name'].forEach(a => { const v = el.getAttribute('data-chart-' + a); if (v) m[a === 'of' || a === 'on' ? a + 'Key' : a] = v; });
+      if (el.hasAttribute('data-chart-whole')) m.whole = true;
       members.push(m); els.push(el);
     });
+    const keyed = {}; members.forEach(m => { if (m.key) keyed[m.key] = m.sel; });
+    members.forEach(m => { if (m.ofKey) m.of = keyed[m.ofKey]; if (m.onKey) m.on = keyed[m.onKey]; delete m.ofKey; delete m.onKey; delete m.key; });
     // a dot belongs to the line whose stroke passes through its centre
     const lines = members.map((m, i) => (m.part === 'mark' && m.stroked && !m.filled && /^(line|polyline|path)$/.test(m.tag)) ? i : -1).filter(i => i >= 0);
     members.forEach((m, i) => { if (m.part !== 'mark' || !m.filled || !/^(circle|ellipse)$/.test(m.tag)) return;
       try { const bb = els[i].getBBox(), pt = svg.createSVGPoint(); pt.x = bb.x + bb.width / 2; pt.y = bb.y + bb.height / 2;
         const k = lines.find(j => els[j].isPointInStroke(pt)); if (k !== undefined) m.on = members[k].sel; } catch (e) {} });
     if (!members.some(m => m.part !== 'frame')) return;
-    svgGroups.push({role: 'chart', sel: sp, box: box(svg), chart: ci, members, text: ''});
+    const reg = {role: 'chart', sel: sp, box: box(svg), chart: ci, members, text: ''};
+    if (svg.hasAttribute('data-chart-print')) { try { reg.print = JSON.parse(svg.getAttribute('data-chart-print')); } catch (e) {} reg.host = svg.getAttribute('data-chart-host'); }
+    svgGroups.push(reg);
     members.forEach(m => { if (m.text && m.part !== 'frame') memberText.push({sel: m.sel, text: m.text, role: m.part === 'label' ? 'chart-label' : 'chart-note', fontPx: m.fontPx || 0}); });
     taken.add(svg); inside.forEach(d => taken.add(d));
   });
 """
 CLASSIFY_JS = CLASSIFY_JS.replace("  /*@chart-parts@*/\n", CHART_PARTS_JS.lstrip("\n"))
+
+
+# ── charts a library draws at run time (ECharts) ────────────────────────────────────────────
+# A pack may draw its charts with ECharts (the house pack does): the slide holds an empty
+# container and a config, and the <svg> exists only once the page has run. Such a chart is read
+# here, in the planner's own page and nowhere else, from ECharts' final picture (every static
+# tool draws it with its entrance off: charts_still.py; the runtime does the same before it plays
+# the chart). The reader asks ECharts' view tree what each drawn element IS — an axis, a gridline
+# or a legend (the frame), a bar or a donut segment or a line (a mark, with the data item it
+# shows), a value label (and the mark it labels), a markLine / markPoint / markArea (the
+# annotation) — finds each element's own node through zrender's vnode keys, and writes the answer
+# on those nodes as the attributes a hand-marked chart carries (data-chart-part, data-chart-focus)
+# plus what a mark is drawn from (data-chart-kind, data-chart-geo: a bar's rectangle and corner
+# radii, a segment's centre, radii and angles). CHART_PARTS_JS then plans the chart exactly as it
+# plans a hand-marked one. The slide file is never edited: the stamps live in this page only.
+# ECharts' view tree is private API: it is read only here, never in a deck. What the deck gets is a
+# FINGERPRINT of the drawn <svg> (CHART_PRINT_FN: the ECharts version, the element count, a hash
+# of the tag sequence and one of the geometry); the runtime draws the chart, compares, and on a
+# mismatch (another ECharts from a floating CDN range, a slide edited after the plan) the chart
+# arrives as one block instead, and the motion harness says so.
+# The focal mark: `data-chart-focus="<name>"` on the chart's container (a category, a data item or
+# a series name), else the brief's `Emphasis:` line when it names one, else none.
+# Not read (the chart stays one block, and --summary says why): a canvas chart, a series type
+# other than bar / pie / line, bars or lines outside a cartesian grid.
+CHART_PRINT_FN = r"""
+function chartPrint(svg) {
+  var tags = 2166136261, geo = 2166136261, n = 0, i, k;
+  var mix = function (h, s) { for (var j = 0; j < s.length; j++) { h ^= s.charCodeAt(j); h = Math.imul(h, 16777619) >>> 0; } return h; };
+  var keys = ["d", "transform", "x", "y", "width", "height", "cx", "cy", "r", "points", "x1", "y1", "x2", "y2"];
+  var els = svg.querySelectorAll("*");
+  for (i = 0; i < els.length; i++) {
+    var e = els[i], t = e.tagName.toLowerCase(), g = t;
+    for (k = 0; k < keys.length; k++) g += "|" + (e.getAttribute(keys[k]) || "");
+    if (t === "text" || t === "tspan") g += "|" + e.textContent;
+    tags = mix(tags, t + ";"); geo = mix(geo, g + ";"); n++;
+  }
+  return { v: (window.echarts && window.echarts.version) || "", n: n, tags: tags.toString(36), geo: geo.toString(36) };
+}
+"""
+ECHARTS_READ_JS = r"""
+(params) => {
+  const root = document.getElementById('slide');
+  const out = {charts: [], skipped: []};
+  if (!root || !window.echarts || typeof echarts.getInstanceByDom !== 'function') return out;
+  /*@chart-print@*/
+  const path = el => { const parts = [];
+    while (el && el !== root) { const p = el.parentElement; if (!p) return null;
+      parts.unshift(':nth-child(' + (Array.prototype.indexOf.call(p.children, el) + 1) + ')'); el = p; }
+    return el === root ? '#slide > ' + parts.join(' > ') : null; };
+  const r4 = v => Math.round(v * 10000) / 10000;
+  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/[^\p{L}\p{N}%€$£.]+/gu, ' ').trim();
+  const has = (hay, needle) => { const n = norm(needle); return n.length >= 2 && (' ' + norm(hay) + ' ').indexOf(' ' + n + ' ') >= 0; };
+  const innerKey = o => Object.keys(o).find(k => /^__ec_inner_/.test(k));
+  const ecData = el => { const k = el && innerKey(el); return k ? el[k] : null; };
+  const flat = (g, acc) => { if (!g) return acc; if (g.isGroup) g.children().forEach(ch => flat(ch, acc)); else acc.push(g); return acc; };
+  const hostOf = el => { for (let e = el; e; e = e.parent) if (e.__hostTarget) return e.__hostTarget; return null; };
+  root.querySelectorAll('[_echarts_instance_]').forEach(host => {
+    const hp = path(host);
+    const skip = why => out.skipped.push({host: hp, why});
+    if (host.closest('[data-motion="none"]')) return skip('held still (data-motion="none")');
+    let c = null; try { c = echarts.getInstanceByDom(host); } catch (e) {}
+    if (!c) return skip('no ECharts instance on the container');
+    const svg = host.querySelector('svg');
+    if (!svg) return skip('drawn on a canvas (only the SVG renderer has nodes to move)');
+    let opt = {}; try { opt = c.getOption() || {}; } catch (e) {}
+    if (opt.animation !== false) return skip('ECharts was still playing its own entrance in the planner (charts_still.py missing)');
+    let zr, list, vroot;
+    try { zr = c.getZr(); list = zr.storage.getDisplayList(true); vroot = zr.painter && zr.painter._oldVNode; } catch (e) {}
+    if (!list || !vroot) return skip('this ECharts build has no SVG node tree to read (version ' + (echarts.version || '?') + ')');
+    const nodeOf = new Map();
+    (function walk(v) { if (!v) return; if (v.key != null && v.elm) nodeOf.set(String(v.key), v.elm); (v.children || []).forEach(walk); })(vroot);
+    const views = [];
+    (c._componentsViews || []).forEach(v => views.push({kind: 'component', type: String(v.type || ''), view: v, els: flat(v.group, [])}));
+    (c._chartsViews || []).forEach(v => views.push({kind: 'series', type: String(v.type || ''), view: v, els: flat(v.group, [])}));
+    const owner = new Map();
+    views.forEach((v, i) => v.els.forEach(e => { owner.set(e, i); const tc = e.getTextContent && e.getTextContent(); if (tc) owner.set(tc, i);
+      const gl = e.getTextGuideLine && e.getTextGuideLine(); if (gl) owner.set(gl, i); }));
+    views.forEach((v, i) => { if (v.view.group && !owner.has(v.view.group)) owner.set(v.view.group, i); });   // a label hosted by a group (a markLine's line) finds its view through it
+    const viewOf = el => { for (let e = el; e; e = e.__hostTarget || e.parent) if (owner.has(e)) return views[owner.get(e)]; return null; };
+    const model = c.getModel();
+    const seriesOf = i => { try { return model.getSeriesByIndex(i); } catch (e) { return null; } };
+    // what can be read: bar / line on a cartesian grid, pie
+    const bad = [];
+    try { model.eachSeries(s => { const t = s.subType, cs = s.coordinateSystem && s.coordinateSystem.type;
+      if (!/^(bar|line|pie)$/.test(t)) bad.push('a ' + t + ' series'); else if (t !== 'pie' && cs !== 'cartesian2d') bad.push('a ' + t + ' series on a ' + cs + ' grid'); }); } catch (e) { bad.push('its series could not be read'); }
+    if (bad.length) return skip('not read: ' + bad.join(', '));
+    const items = [], byId = new Map();
+    for (const el of list) {
+      if (el.invisible) continue;
+      const node = nodeOf.get(String(el.id));
+      if (!node) return skip('a drawn element has no node of its own (' + el.type + ')');
+      const v = viewOf(el), lh = hostOf(el), ec = ecData(el);
+      const it = {el, node, part: 'frame', view: v};
+      if (v && v.kind === 'component' && /^mark(Line|Point|Area)$/.test(v.type)) it.part = 'annotation';
+      else if (v && v.kind === 'series') {
+        if (lh && lh !== el) { it.part = 'label'; it.of = lh; }
+        else if (ec && ec.dataIndex != null && ec.dataType !== 'edge') {
+          const s = seriesOf(ec.seriesIndex), t = s && s.subType, sh = el.shape || {};
+          it.part = 'mark'; it.series = ec.seriesIndex; it.data = ec.dataIndex;
+          if (t === 'bar' && el.type === 'rect') {
+            let along = 'h'; try { along = s.getBaseAxis().isHorizontal() ? 'h' : 'w'; } catch (e) {}
+            const r = sh.r == null ? 0 : sh.r;
+            it.kind = 'bar'; it.geo = {t: 'rect', x: r4(sh.x), y: r4(sh.y), w: r4(sh.width), h: r4(sh.height), r: Array.isArray(r) ? r.map(r4) : r4(r), g: along};
+          } else if (t === 'pie' && el.type === 'sector') {
+            it.kind = 'segment'; it.geo = {t: 'sector', cx: r4(sh.cx), cy: r4(sh.cy), r: r4(sh.r), r0: r4(sh.r0 || 0), a0: r4(sh.startAngle), a1: r4(sh.endAngle), cw: sh.clockwise !== false};
+          } else if (t === 'line') it.kind = 'point';
+          else it.kind = 'shape';
+          const sname = s && s.name && !/^series\u0000/.test(s.name) ? s.name : '';          // (ECharts names an unnamed series "series\0<n>")
+          try { it.name = [s.getData().getName(ec.dataIndex) || '', sname].join('|'); } catch (e) { it.name = '|' + sname; }
+        } else if (/polyline$/.test(el.type) || /polygon$/.test(el.type)) {
+          // a line series' stroke (and the area under it): the series is the item
+          let si = null; views.forEach(x => { if (x === v) { try { si = x.view.__model ? x.view.__model.seriesIndex : null; } catch (e) {} } });
+          it.part = 'mark'; it.kind = /polyline$/.test(el.type) ? 'line' : 'area'; it.series = si;
+          const s = si != null ? seriesOf(si) : null; it.name = '|' + (s && s.name && !/^series\u0000/.test(s.name) ? s.name : '');
+        }
+      }
+      items.push(it); byId.set(el, it);
+    }
+    const marks = items.filter(x => x.part === 'mark');
+    if (!marks.length) return skip('no data marks were drawn');
+    // keys: a label names the mark it belongs to; an area its line; a dot its line
+    marks.forEach((m, i) => { m.key = 'm' + i; });
+    const lineOf = {}; marks.forEach(m => { if (m.kind === 'line') lineOf[m.series] = m; });
+    marks.forEach(m => { if ((m.kind === 'area' || m.kind === 'point') && lineOf[m.series]) m.on = lineOf[m.series].key; });
+    const under = (g, el) => { for (let e = el; e; e = e.parent) if (e === g) return true; return false; };
+    items.forEach(x => { if (x.part === 'label') { const host = byId.get(x.of) || marks.find(m => under(x.of, m.el)); x.ofKey = host && host.part === 'mark' ? host.key : null;
+      if (host && host.kind === 'segment' && host.geo) {          // a figure in the hole of a donut is the whole chart's: it lands with the last segment
+        const b = x.node.getBBox ? x.node.getBBox() : null;
+        if (b && Math.hypot(b.x + b.width / 2 - host.geo.cx, b.y + b.height / 2 - host.geo.cy) < Math.max(4, host.geo.r0)) x.whole = true; }
+      if (!x.ofKey && !x.whole) x.part = 'frame'; } });
+    // the focal mark: the container's data-chart-focus, else the brief's Emphasis line
+    let focusFrom = null, focused = [];
+    const named = host.getAttribute('data-chart-focus');
+    const pick = (want, exact) => {
+      const terms = exact ? String(want).split(/[|,;]/).map(s => s.trim()).filter(Boolean) : [want];
+      const hit = (name, which) => terms.some(t => exact ? norm(t) === norm(name.split('|')[which] || '') : has(t, name.split('|')[which] || ''));
+      const items_ = marks.filter(m => m.kind !== 'area' && m.kind !== 'point' && m.name && m.name !== '|');
+      let got = items_.filter(m => hit(m.name, 0));                       // a category / data item
+      if (!got.length) got = items_.filter(m => hit(m.name, 1));         // else a whole series
+      return got.length && got.length < items_.length ? got : [];
+    };
+    if (named != null && named.trim()) { focused = pick(named, true); focusFrom = focused.length ? 'data-chart-focus' : null;
+      if (!focused.length) out.skipped.push({host: hp, why: 'data-chart-focus="' + named + '" names no mark of this chart', soft: true}); }
+    else if (params && params.emphasis) { focused = pick(params.emphasis, false); focusFrom = focused.length ? 'brief' : null; }
+    const print = chartPrint(svg);
+    // stamps, in this page only
+    items.forEach(x => {
+      const n = x.node;
+      if (x.part !== 'frame') n.setAttribute('data-chart-part', x.part);
+      if (x.part === 'mark') { n.setAttribute('data-chart-key', x.key); n.setAttribute('data-chart-kind', x.kind);
+        if (x.geo) n.setAttribute('data-chart-geo', JSON.stringify(x.geo)); if (x.on) n.setAttribute('data-chart-on', x.on);
+        if (x.name) n.setAttribute('data-chart-name', x.name); }
+      if (x.part === 'label') { if (x.whole) n.setAttribute('data-chart-whole', ''); else n.setAttribute('data-chart-of', x.ofKey); }
+    });
+    focused.forEach(m => m.node.setAttribute('data-chart-focus', ''));
+    marks.forEach(m => { if (m.name) m.name = m.name.split('|').filter(Boolean).join(' · '); });
+    svg.setAttribute('data-chart-print', JSON.stringify(print));
+    svg.setAttribute('data-chart-host', hp);
+    out.charts.push({host: hp, sel: path(svg), print, marks: marks.length, kinds: [...new Set(marks.map(m => m.kind))].sort(),
+                     focus: focusFrom, focused: focused.map(m => m.name)});
+  });
+  return out;
+}
+""".replace("  /*@chart-print@*/\n", CHART_PRINT_FN.strip("\n") + "\n")
 
 
 def split_charts(regions):
@@ -1242,8 +1418,15 @@ def _gap(a, b):
     return math.hypot(dx, dy)
 
 
+CHART_KINDS = ("bar", "line", "segment", "point", "shape", "area")
+
+
 def _mark_kind(m):
-    """What a mark is, from what it is drawn with: bar | line | segment | point | shape."""
+    """What a mark is, from what it is drawn with: bar | line | segment | point | shape — or what
+    the run-time chart reader said it is (an ECharts bar is a rounded <path>, a donut segment a
+    filled one; `area` is the fill under a line, which arrives with its line)."""
+    if m.get("kind") in CHART_KINDS:
+        return m["kind"]
     tag, open_stroke = m.get("tag"), bool(m.get("stroked")) and not m.get("filled")
     if tag == "rect":
         return "bar"
@@ -1327,17 +1510,25 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
     if frame:
         beats += _chart_beats(ci, "chart-frame", "fade", [(m["sel"], 0.0) for m in frame], S["frame"])
         t = S["frame"]                                    # no mark sets off before the frame has landed
+    elif chart.get("print"):
+        t = S["frame"]          # a drawn chart with no frame (a donut): its marks still wait while the title is read
     for m in marks:
         m["kind"] = _mark_kind(m)
     bars = [m for m in marks if m["kind"] == "bar"]
     horizontal, origins = _bar_origins(bars, frame) if bars else (False, {})
+    if bars and all((m.get("geo") or {}).get("t") == "rect" for m in bars):     # a drawn chart says which way its bars grow
+        horizontal = all(m["geo"].get("g") == "w" for m in bars)
+        origins = {m["sel"]: (("right" if m["geo"]["w"] < 0 else "left") if horizontal else ("top" if m["geo"]["h"] > 0 else "bottom"))
+                   for m in bars}
     if bars:   # bars in reading order (left to right; a horizontal chart top to bottom), whatever order they were written in
-        ordered = iter(sorted(bars, key=lambda m: (round(m["box"]["y"] / 4), m["box"]["x"]) if horizontal else (round(m["box"]["x"] / 4), m["box"]["y"])))
+        # (in a stack, the segment nearest the edge the column stands on first: nothing grows in mid-air)
+        ordered = iter(sorted(bars, key=lambda m: (round(m["box"]["y"] / 4), m["box"]["x"] if origins.get(m["sel"], "left") != "right" else -m["box"]["x"]) if horizontal
+                              else (round(m["box"]["x"] / 4), -(m["box"]["y"] + m["box"]["h"]) if origins.get(m["sel"], "bottom") == "bottom" else m["box"]["y"])))
         marks = [next(ordered) if m["kind"] == "bar" else m for m in marks]
     by_sel = {m["sel"]: m for m in marks}
     lines = [m for m in marks if m["kind"] == "line"]
-    for m in marks:    # a dot rides with its line: the one its centre sits on, else the only line it touches
-        if m["kind"] != "point":
+    for m in marks:    # a dot (and the fill under a line) rides with its line: the one its centre sits on, else the only line it touches
+        if m["kind"] not in ("point", "area"):
             continue
         host = by_sel.get(m.get("on"))
         if not host or host["kind"] != "line":
@@ -1346,6 +1537,8 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
         m["host"] = host["sel"] if host else None
     # a value label belongs to the nearest compact mark (a bar, a dot, a segment) within reach, else to the nearest line
     for lb in labels:
+        if lb.get("whole") or lb.get("of") in by_sel:   # the reader knows whose label it is (a figure in a donut's hole: the last segment's, below)
+            continue
         compact = [(m, _gap(lb["box"], m["box"])) for m in marks if m["kind"] != "line"]
         compact = [(m, g) for m, g in compact if g <= 80]
         cands = compact or [(m, _gap(lb["box"], m["box"])) for m in marks]
@@ -1354,14 +1547,18 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
             lb["of"] = [m for m, g in cands if g <= best + 0.5][-1]["sel"]      # a tie (a donut's centre figure) goes to the last mark
     units = []         # story units: a bar, a line with its dots, a segment
     for m in marks:
-        if m["kind"] == "point" and m.get("host"):
+        if m["kind"] in ("point", "area") and m.get("host"):
             continue
-        units.append({"mark": m, "kind": m["kind"], "points": [p for p in marks if p.get("host") == m["sel"]]})
+        units.append({"mark": m, "kind": m["kind"], "points": [p for p in marks if p.get("host") == m["sel"] and p["kind"] == "point"],
+                      "areas": [a for a in marks if a.get("host") == m["sel"] and a["kind"] == "area"]})
     for u in units:
         own = {u["mark"]["sel"]} | {p["sel"] for p in u["points"]}
         tagged = [u["mark"]] + u["points"] + [lb for lb in labels if lb.get("of") in own]
         u["focus"] = any(x.get("focus") or x["sel"] in focus for x in tagged)
     units = [u for u in units if not u["focus"]] + [u for u in units if u["focus"]]     # the point lands last
+    for lb in labels:
+        if lb.get("whole") and units:                      # the whole chart's figure arrives as its last mark lands
+            lb["of"] = units[-1]["mark"]["sel"]
     n_bars = sum(1 for u in units if u["kind"] == "bar")
     bar_step = min(0.18 * k, 0.7 * k / max(1, n_bars - 1))
     gaps = [bar_step if (a["kind"] == "bar" and b["kind"] == "bar") else S[a["kind"]] * 0.65 for a, b in zip(units, units[1:])]
@@ -1374,7 +1571,7 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
             gaps = [max(0.02, g * f) for g in gaps]
         if first_focus:
             gaps[first_focus - 1] += pause
-    start, timed = {}, {"bar": [], "line": [], "segment": [], "shape": [], "point": []}
+    start, timed = {}, {"bar": [], "line": [], "segment": [], "shape": [], "point": [], "area": []}
     ends = [t]
     for i, u in enumerate(units):
         at = t + sum(gaps[:i])
@@ -1382,6 +1579,9 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
         start[u["mark"]["sel"]] = (at, S[kind], kind)
         timed[kind].append((u["mark"]["sel"], at))
         ends.append(at + S[kind])
+        for a in u["areas"]:                              # the fill under a line comes up as the line is drawn
+            start[a["sel"]] = (at, S[kind], "area")
+            timed["area"].append((a["sel"], at))
         for p in u["points"]:                             # as the pen arrives
             pa = at + max(0.0, S[kind] - 0.1 * k)
             start[p["sel"]] = (pa, S["point"], "point")
@@ -1391,7 +1591,7 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
         if not group:
             continue
         effect = "grow-bar" if kind == "bar" else ("trace" if kind == "line" else ("sweep" if kind == "segment" else "fade"))
-        for b in _chart_beats(ci, "chart-mark", effect, group, S[kind]):
+        for b in _chart_beats(ci, "chart-mark", effect, group, S["line"] if kind == "area" else S[kind]):
             if kind == "bar":                             # the edge each bar stands on, when it is not the bottom
                 edges = [origins.get(s_, "bottom") for s_ in _sels(b)]
                 if set(edges) != {"bottom"}:
@@ -1422,6 +1622,20 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
             ta = tn + (S["note"] * 0.6 if pen else 0.0)
             beats += _chart_beats(ci, "chart-note", "fade", [(m["sel"], ta) for m in rest], S["note-text"])
             end = max(end, ta + S["note-text"])
+    # what the runtime grows or sweeps a drawn mark from: a bar's corner radii (its box and the edge it
+    # stands on, `origin`, it has already), a segment's centre, radius and angles — one per member,
+    # or one for the beat when the members share it
+    geo = {}
+    for m in marks:
+        g = m.get("geo") or {}
+        if g.get("t") == "rect":
+            geo[m["sel"]] = {"t": "rect", "r": g.get("r", 0)}
+        elif g.get("t") == "sector":
+            geo[m["sel"]] = {"t": "sector", **{k_: round(float(g[k_]), 2 if k_ in ("cx", "cy", "r") else 4) for k_ in ("cx", "cy", "r", "a0", "a1")}, "cw": g.get("cw", True) is not False}
+    for b in beats:
+        if b["role"] == "chart-mark" and b["effect"] in ("grow-bar", "sweep") and any(s_ in geo for s_ in _sels(b)):
+            gs = [geo.get(s_) for s_ in _sels(b)]
+            b["geo"] = gs[0] if all(g_ == gs[0] for g_ in gs) else gs
     texts = {m["sel"]: m.get("text") for m in members if m.get("text")}
     for b in beats:
         tx = " | ".join(texts[s_] for s_ in _sels(b) if texts.get(s_))
@@ -2287,7 +2501,7 @@ def concurrency(beats, slot=0.05):
 
 def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text=None,
                slide_override=None, want_steps=None, slide_n=0, prev_choices=None, variety=None, hero=False,
-               link=None, deck=None, prev=None, canvas=None):
+               link=None, deck=None, prev=None, canvas=None, chart_notes=None):
     """Order, time and name the beats. Returns the per-slide spec dict.
     `prev_choices` ({role: effect} from the previous slide) is updated in place so the
     rotation remembers what the deck just did. `link` is the narrative's connective to the
@@ -2350,6 +2564,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         return deck.get("last") not in hero_map
 
     regions = [r for r in classified.get("regions", []) if r.get("sel")]
+    drawn = []          # charts drawn at run time that are planned by their parts (their fingerprints)
     regions, charts = split_charts(regions)        # a marked chart is planned by its parts, on its own clock (place_charts below)
     if charts:                                     # … and its beats count toward the slide's beat cap
         m = dict(m, maxBeats=max(4, int(m.get("maxBeats", MAX_BEATS)) - sum(len(plan_chart(c)[0]) for c in charts)))
@@ -2808,6 +3023,16 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
     tot = total(beats) if beats else tot
     if charts:
         beats, budget_ms, tot = place_charts(beats, charts, lang, t0, budget_ms, emph_sel, chosen.get("emphasis"), "fade-up" in allowed or not allowed)
+        # a chart ECharts draws at run time: the runtime checks its fingerprint before it plays the
+        # parts, and on a mismatch the chart arrives as one block, the way the pack brings a chart block
+        fb_effect = pick_effect(role_effects, "chartBlock", slide_n, None, "fixed")
+        if allowed and fb_effect not in allowed:
+            fb_effect = "fade"
+        fb_dur = round((CINEMATIC_DUR["chartBlock"] * k_base) if cinematic else d[ROLE_DUR["chartBlock"]], 3)
+        for c in charts:
+            if c.get("print") and c.get("host"):
+                drawn.append({"chart": int(c.get("chart") or 0), "sel": c["sel"], "host": c["host"], "print": c["print"],
+                              "fallback": {"effect": fb_effect, "dur": fb_dur}})
         chart_box = {int(c.get("chart") or 0): c.get("box") for c in charts}
         for cb in beats:                 # for the step plan every beat of a chart sits where the chart sits: it is one figure
             if cb["role"] in CHART_ROLES:
@@ -2901,6 +3126,8 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         "lead": lead, "carry": carry, "axis": axis,
         "effects": chosen,
         "beats": beats, "steps": [], "_steps": step_plan,
+        **({"charts": drawn} if drawn else {}),
+        **({"charts_read": chart_notes} if chart_notes else {}),
     }
 
 # ── file I/O ─────────────────────────────────────────────────────────────────
@@ -3028,6 +3255,18 @@ def slide_number(name):
     return int(m.group(1)) if m else None
 
 
+def chart_notes(read):
+    """What the run-time chart reader found on one slide, for motion.json and --summary:
+    [{host, read: kinds | skipped: why, focus}]."""
+    out = []
+    for c in (read or {}).get("charts") or []:
+        out.append({"host": c.get("host"), "kinds": c.get("kinds"), "marks": c.get("marks"), "focus": c.get("focus"),
+                    **({"focused": c["focused"]} if c.get("focused") else {})})
+    for c in (read or {}).get("skipped") or []:
+        out.append({"host": c.get("host"), "skipped": c.get("why"), **({"soft": True} if c.get("soft") else {})})
+    return out
+
+
 def summary_lines(manifest):
     out = []
     lang = manifest.get("language")
@@ -3055,6 +3294,12 @@ def summary_lines(manifest):
                    f"  in={s.get('transition_in') or 'deck'}{'/' + s['link'] if s.get('link') else ''}"
                    f"  axis={(ax['axis'] + '/' + ax['dir'] + '(' + str(ax.get('from')) + ')') if ax else '-'}"
                    f"  moving={s.get('peak_moving', '-')}/{s.get('moving', '-')}  idle={idle or '-'}  emphasis={e.get('from') or '-'}  [{roles}]")
+        for c in s.get("charts_read") or []:
+            if c.get("skipped"):
+                out.append(f"{'':34s} chart {c.get('host')}: {'note' if c.get('soft') else 'one block'} — {c['skipped']}")
+            else:
+                out.append(f"{'':34s} chart {c.get('host')}: read ({', '.join(c.get('kinds') or [])}, {c.get('marks')} marks)"
+                           f" · focus {('from ' + c['focus'] + ': ' + ', '.join(c.get('focused') or [])) if c.get('focus') else 'none'}")
         for mv in (s.get("carry") or {}).get("move") or []:
             out.append(f"{'':34s} carries `{mv['id']}` in from {s['carry'].get('from')} (Δ {mv['dx']:g}, {mv['dy']:g} px)")
         for r in s.get("carry_refused") or []:
@@ -3219,15 +3464,19 @@ def run():
         pack_m = dict(pack_m, level=dm["level"])
     prev = None        # the slide before the current one in the deck: {"file", "regions"}
     carry_els, regions_of, hash_of, off_files = {}, {}, {}, set()     # per file, for the carried pairs (planned after the loop)
+    charts_read = {}   # per file: what ECHARTS_READ_JS found (charts read, charts left as one block and why)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         failed = watch_requests(page)
 
         def classify(path_):
             open_ready(page, path_, failed)       # raises NotReady: a slide that is not itself yet is never read
-            out_ = page.evaluate(CLASSIFY_JS, params)
             name_ = os.path.basename(path_)
+            # charts ECharts drew: read in this page, the answers stamped on its nodes for CLASSIFY_JS
+            charts_read[name_] = page.evaluate(ECHARTS_READ_JS, {"emphasis": emph.get(slide_number(name_))}) if params["charts"] else {}
+            out_ = page.evaluate(CLASSIFY_JS, params)
             src_ = open(path_, encoding="utf-8").read()
             hash_of[name_] = body_hash(strip_block(src_))
             if carry_on and isinstance(out_, dict) and not out_.get("error"):
@@ -3269,7 +3518,8 @@ def run():
                               want_steps=False if args.no_steps else (override.get("steps") if isinstance(override.get("steps"), bool) else None),
                               canvas=ds.canvas,
                               slide_n=n if n is not None else len(specs) + 1, prev_choices=prev_choices, variety=variety,
-                              hero=hero, link=links.get(n), deck=deck, prev=prev)
+                              hero=hero, link=links.get(n), deck=deck, prev=prev,
+                              chart_notes=chart_notes(charts_read.get(name)))
             prev = {"file": name, "regions": classified.get("regions") or []}
             scene = director.get(name)
             if isinstance(scene, dict) and scene.get("beats"):

@@ -189,7 +189,7 @@ def main():
     check("grow-bar is read through its helper: it writes a rect's geometry, not a scale", run(c), "`grow-bar`: paints ['scale'] ≠ runtime ['geometry', 'opacity']")
     c = copy.deepcopy(base); c["gestures"]["sweep"]["cost"] = "low"
     check("a chart gesture's cost follows from its paints (stroke dashes are medium)", run(c), "`sweep`: cost `low`")
-    src = RUNTIME_SRC.replace("beat.origin, own); break;", "beat.origin, beat.baseline, own); break;", 1)
+    src = RUNTIME_SRC.replace("beat.origin, own, beat.geo); break;", "beat.origin, own, beat.baseline); break;", 1)
     check("grow-bar reading a parameter its entry does not declare", run(src=src), "reads beat.baseline")
     src = RUNTIME_SRC.replace("    var size = el[A].baseVal.value, pos", "    tl.set(el, { scaleY: 0 }); var size = el[A].baseVal.value, pos", 1)
     check("a scale creeping into grow-bar's helper is seen (the paints no longer match)", run(src=src), "`grow-bar`: paints")

@@ -28,6 +28,11 @@ from extract_ir import extract, NOTES_JS  # noqa: E402
 from build_pptx import build, SLIDE_W, SLIDE_H  # noqa: E402
 
 from playwright.sync_api import sync_playwright  # noqa: E402
+try:
+    from charts_still import still_charts  # noqa: E402  (the engine's scripts/, on the path above)
+except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    def still_charts(target):
+        return target
 
 SKIP = {'index.html', 'slide-review.html'}
 
@@ -79,6 +84,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in slides:
             name = os.path.splitext(os.path.basename(path))[0]
             if args.raster_fallback:

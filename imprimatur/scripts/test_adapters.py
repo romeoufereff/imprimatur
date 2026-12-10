@@ -92,6 +92,24 @@ def main():
     check("the steps are the ones next walks, in order",
           [s["id"] for s in pipe["steps"]] == [describe()["id"] for describe, _ in process.steps(process.Deck(PLUGIN))])
 
+    # 1.10.3: tables have their own file, named by the role, the intake reference, the skill and the pipeline
+    for rel in ("roles/source-extract.md", "skills/imprimatur/references/phase-1-intake.md",
+                "skills/imprimatur/SKILL.md", "pipeline.json"):
+        text = open(os.path.join(PLUGIN, rel), encoding="utf-8").read()
+        check(f"{rel}: the source tables have their own file (Input/source-tables.md)", "source-tables.md" in text)
+    role = open(os.path.join(PLUGIN, "roles/source-extract.md"), encoding="utf-8").read()
+    check("source-extract: the tables file has its own 6 KB allowance and names the tables it left out",
+          "up to 6 KB of its own" in role and "Tables left out" in role)
+    check("source-extract writes both files (pipeline.json)",
+          set(pipe["roles"]["source-extract"]["writes"]) == {"Input/source-notes.md", "Input/source-tables.md"})
+
+    # a brief that says it updates a file "in place" needs the ability to edit one
+    for role, r in pipe["roles"].items():
+        text = open(os.path.join(PLUGIN, r["brief"]), encoding="utf-8").read()
+        if re.search(r"\bin place\b", text, re.I):
+            check(f"{role}: its brief says 'in place', so it has the edit ability",
+                  "edit" in r["abilities"], r["abilities"])
+
     # each generated role file: brief verbatim around the notes, tools = abilities
     gen = ba.generate(PLUGIN)
     for name, folder, adapter in ba.adapters(PLUGIN):

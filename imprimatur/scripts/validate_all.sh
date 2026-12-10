@@ -103,6 +103,7 @@ stage "adapters: drift caught, briefs verbatim" "$PY" "$HERE/test_adapters.py"
 stage "neutral hook runner: bindings, real checks, fail-open" "$PY" "$PLUGIN/hooks/test_dispatch.py"
 stage "Codex hooks: config and translator (from its docs)" "$PY" "$PLUGIN/hooks/test_codex_hook.py"
 stage "Pi / oh-my-pi extension contract (from their docs)" "$PY" "$PLUGIN/adapters/pi/test_extension.py"
+stage "Hermes plugin contract (as measured)" "$PY" "$PLUGIN/adapters/hermes/test_plugin.py"
 stage "MCP server: doctor, next, check over stdio" "$PY" "$HERE/test_mcp_server.py"
 stage "engine, roles, skills name no agent"    "$PY" "$HERE/check_agent_neutral.py"
 stage "agent-neutral lint: seeded words FAIL"  "$PY" "$HERE/test_check_agent_neutral.py"
@@ -195,6 +196,8 @@ fi
 # planted defect per gate refused by the check and by the exporter. Uses ACME whatever pack is
 # under test; prints SKIP in a checkout without it.
 stage "conformance: reference deck current" "$PY" "$PLUGIN/conformance/build_reference.py" --check
+stage "conformance: what a recorded run says" "$PY" "$PLUGIN/conformance/test_record.py"
+stage "model comparison tooling (no model)" "$PY" "$PLUGIN/conformance/test_compare.py"
 if [[ $FAST -eq 0 ]]; then
   stage "conformance kit: good path, reference QA, planted defects" "$PY" "$PLUGIN/conformance/run_conformance.py"
 else
@@ -255,6 +258,9 @@ stage "gesture lint: seeded drift FAILs" "$PY" "$HERE/test_check_gestures.py"
 if [[ $FAST -eq 0 ]]; then
   # motion_harness.py: dead stretch, text overlap during the build, frame-hash baseline
   stage "motion harness: pace, overlap, baseline" "$PY" "$HERE/test_motion_harness.py"
+  # charts a library draws at run time (ECharts, vendored under scripts/testdata/): drawn whole
+  # in the static tools, every pack chart draws, and their motion (reader, fingerprint, gestures)
+  stage "chart motion: run-time charts, pack charts draw" "$PY" "$HERE/test_echarts_motion.py"
   # hero stills + image-filled titles (check_hero.py): seeded FAILs, and the PPTX ink fallback
   stage "hero eval: still, text-safe, ink fallback" "$PY" "$HERE/test_check_hero.py"
 fi

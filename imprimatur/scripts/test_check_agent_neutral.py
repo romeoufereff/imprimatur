@@ -48,6 +48,7 @@ def main():
             "skills/x/references/q.md": ("Then suggest /compact to the user.", "/compact"),
             "skills/x/references/e.md": ("An Explore subagent reads the PDF.", "Explore subagent"),
             "scripts/u.py": ("# ask GPT-5 for a second opinion\n", "GPT-5"),
+            "scripts/v.py": ("home = os.environ['HERMES_HOME']\n", "HERMES_HOME"),
         }
         for rel, (text, _) in cases.items():
             plant(tmp, rel, text)

@@ -14,7 +14,9 @@ that judgment that must not be left to an agent:
             derives the verdict word by the stated rule, and writes the finding list the
             re-check critic scores (with no brief text in it)
 
-    blind_crit.py render   --deck-dir D [--round 1] [--files 03-x.html ...] [--scale 0.5]
+    blind_crit.py render   --deck-dir D [--round 1] [--files 03-x.html ...] [--scale 0.5] [--force]
+                           (prints the PNG paths to paste into the spawn, ≤ 14 a group; refuses a round
+                           that already has a report unless --force)
     blind_crit.py evidence DIR [--expect N] [--size 960x540]
     blind_crit.py verdict  --deck-dir D --round 1 [--mismatch 3,7]
     blind_crit.py verdict  --deck-dir D --round 2 --recheck [--mismatch 5]
@@ -65,6 +67,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from charts_still import still_charts  # noqa: E402
 
 SLIDE_RE = re.compile(r"^\d{2}-.*\.html$")
 BLANK_MIN_FRACTION = 0.0015   # share of pixels that must differ from the dominant colour
@@ -266,6 +269,12 @@ def cmd_render(args):
         print("error: no slides to render", file=sys.stderr)
         return 2
     out = round_dir(deck, args.round)
+    used = [f for f in ("report.md", "findings.json") if os.path.isfile(os.path.join(out, f))]
+    if used and not args.force:
+        print(f"error: round {args.round} already has {' and '.join(used)} in {out}; rendering again "
+              f"would delete its renders and rewrite its manifest. Use the next round "
+              f"(--round {args.round + 1}), or pass --force to render over this one.", file=sys.stderr)
+        return 2
     os.makedirs(out, exist_ok=True)
     for old in pngs_in(out):
         os.remove(old)
@@ -275,6 +284,7 @@ def cmd_render(args):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": cw, "height": ch})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for name in slides:
             path = os.path.join(deck, name)
             page.goto("file://" + path, wait_until="networkidle")
@@ -301,7 +311,29 @@ def cmd_render(args):
                                manifest=manifest, deck_dir=deck)
     json.dump({"ok": not problems, "problems": problems, "stats": stats},
               open(os.path.join(out, "evidence.json"), "w"), indent=1)
-    return print_evidence(problems, len(renders), out)
+    rc = print_evidence(problems, len(renders), out)
+    if not problems:
+        print_spawn_paths(out, [r["png"] for r in renders], deck, args.round)
+    return rc
+
+
+GROUP_MAX = 14
+
+
+def print_spawn_paths(out, names, deck, rnd):
+    """The PNG paths, one per line, ready to paste into a critic's spawn prompt, at most 14
+    to a group (one critic each). The critic can only Read files: a folder gives it no picture."""
+    paths = [os.path.join(out, n) for n in names]
+    groups = [paths[i:i + GROUP_MAX] for i in range(0, len(paths), GROUP_MAX)]
+    print("\nPaste these paths into the spawn prompt, one blind-crit per group. Never give the critic "
+          "a folder: it can only read files, and with a folder it sees no picture.")
+    for k, g in enumerate(groups, 1):
+        print(f"\nGROUP {k} of {len(groups)} — {len(g)} render(s)")
+        for p in g:
+            print(p)
+    print(f"\nNext: save each report to {os.path.join(out, 'report.md')} (several critics: one after the "
+          f"other), then run: blind_crit.py verdict --deck-dir {deck}" + (" --recheck" if rnd > 1 else "")
+          + (f" --round {rnd}" if rnd != 1 else ""))
 
 
 def cmd_evidence(args):
@@ -327,7 +359,7 @@ def cmd_evidence(args):
 
 # ── the report and the verdict rule ─────────────────────────────────────────
 
-SLIDE_LINE = re.compile(r"^\s*(\d{1,3})\s*\|\s*(.+)$")
+SLIDE_LINE = re.compile(r"^\s*(?:(F\d+)\s*[—–-]\s*)?(\d{1,3})\s*\|\s*(.+)$", re.I)
 FINDING_LINE = re.compile(r"^\s+([Mm])\s+(.+)$")
 SCORE_LINE = re.compile(r"^\s*(F\d+)\s+(resolved|partial|unresolved)\b\s*\|?\s*(.*)$", re.I)
 REGRESSION_LINE = re.compile(r"^\s*R\d+\s+(\d{1,3})\s+([Mm])\s+(.+)$")
@@ -349,9 +381,10 @@ def parse_report(text):
             continue
         m = SLIDE_LINE.match(line)
         if m:
-            n = int(m.group(1))
-            parts = [p.strip() for p in m.group(2).split("|")]
-            entry = {"says": None, "eye": None, "recapture": None, "findings": []}
+            n = int(m.group(2))
+            parts = [p.strip() for p in m.group(3).split("|")]
+            entry = {"says": None, "eye": None, "recapture": None, "findings": [],
+                     "finding": m.group(1).upper() if m.group(1) else None}
             for part in parts:
                 low = part.lower()
                 if low.startswith("says:"):
@@ -394,6 +427,31 @@ def brief_messages(deck_dir):
     return out
 
 
+_NORM_FIG = re.compile(r"^([€$£¥₹]?)(\d[\d.]*?)\.?([^\d].*)?$")
+_MAGNITUDES = {"k", "m", "bn", "tn"}
+
+
+def figures_match(a, b):
+    """Two figure norms are the same figure: equal, or the numeric parts are equal and one
+    side adds a unit ("35" read on a slide that says "35 weeks"). A magnitude is not a unit
+    (450 is not 450k), and two different units never match (35% is not 35 weeks)."""
+    if a == b:
+        return True
+    ma, mb = _NORM_FIG.match(a or ""), _NORM_FIG.match(b or "")
+    if not (ma and mb):
+        return False
+    (ca, na, ra), (cb, nb, rb) = ma.groups(""), mb.groups("")
+    try:
+        if float(na) != float(nb):
+            return False
+    except ValueError:
+        return False
+    if ca != cb or ra == rb:
+        return ca == cb and ra == rb
+    longer = ra or rb
+    return (not ra or not rb) and longer not in _MAGNITUDES
+
+
 def figure_mismatch(message, says):
     """True when the message carries figures and the reading carries none of them. A reading
     that gives a figure more fully still carries it: "Q4" in the message, "Q4 2026" read."""
@@ -402,7 +460,7 @@ def figure_mismatch(message, says):
     if not want:
         return False
     got = figures_in(says or "")
-    if {n for _, n in want} & {n for _, n in got}:
+    if any(figures_match(w, g) for _, w in want for _, g in got):
         return False
     got_words = [set(norm_text(d).split()) for d, _ in got]
     dates = [d for d, _ in want if any(rx.fullmatch(d) for rx in DATE_RES)]
@@ -442,7 +500,7 @@ def ungrounded(says, carried):
         return []
     norms = {n for _, n in carried}
     for d, n in read:
-        if n in norms:
+        if any(figures_match(n, c) for c in norms):
             return []
         if _is_date(d) and any(_is_date(c) and (_figure_words(d) <= _figure_words(c)
                                                   or _figure_words(c) <= _figure_words(d))
@@ -682,6 +740,8 @@ def main(argv=None):
     r.add_argument("--round", type=int, default=1)
     r.add_argument("--files", nargs="+")
     r.add_argument("--scale", type=float, default=0.5)
+    r.add_argument("--force", action="store_true",
+                   help="render over a round that already has a report or findings")
     e = sub.add_parser("evidence", help="the evidence gate on a folder of PNGs")
     e.add_argument("dir")
     e.add_argument("--expect", type=int)

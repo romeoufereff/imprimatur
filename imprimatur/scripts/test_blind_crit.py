@@ -180,8 +180,8 @@ def test_dates():
           not bc.figure_mismatch("approve by July 2026", "approve on 22 July 2026"))
     check("figure check: another quarter does not carry it",
           bc.figure_mismatch("multi-region in Q3", "it follows in Q4 2026"))
-    check("figure check: a bare number is not widened (4 ≠ 4 days)",
-          bc.figure_mismatch("from 11 days to 4", "now 4 days"))
+    check("figure check: a bare number still differs from another number with a unit (4 ≠ 40 days)",
+          bc.figure_mismatch("from 11 days to 4", "now 40 days"))
 
 
 def test_grounding(tmp):
@@ -215,6 +215,39 @@ def test_grounding(tmp):
     rc, out = run("verdict", "--deck-dir", deck)
     check("grounding: a reading that dates the slide's quarter more fully is not made up",
           "recapture" not in out, out)
+
+
+def test_spawn_paths(tmp, capsys=None):
+    import io
+    import contextlib
+    out = os.path.join(tmp, "blind", "r1")
+    names = [f"{k:02d}-s.png" for k in range(1, 30)]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        bc.print_spawn_paths(out, names, tmp, 1)
+    text = buf.getvalue()
+    groups = re.findall(r"GROUP (\d+) of (\d+) — (\d+)", text)
+    check("spawn paths: 29 renders → three groups of at most 14, every path printed once",
+          [g[2] for g in groups] == ["14", "14", "1"] and all(os.path.join(out, n) in text.splitlines() for n in names), text)
+
+
+def test_figures():
+    m = bc.figures_match
+    check("figures: 35 and 35 weeks match (one side adds a unit)", m("35", "35weeks") and m("35weeks", "35"))
+    check("figures: 35 and 3500, 35 and 3.5 do not match", not m("35", "3500") and not m("35", "3.5"))
+    check("figures: 35% and 35 weeks do not match; 450 and 450k do not", not m("35%", "35weeks") and not m("450", "450k"))
+    check("figures: figure_mismatch — message '35 weeks', reading 'a 35-week plan' → no mismatch",
+          not bc.figure_mismatch("A 35-week plan de-risks the cut-over", "The deck says 35 weeks de-risk the cut-over"))
+    check("figures: figure_mismatch — 35 weeks vs 3500 → mismatch",
+          bc.figure_mismatch("35 weeks de-risk the cut-over", "3500 users move over"))
+
+
+def test_figures_grounding(tmp):
+    deck = deck_with(tmp, "g-unit", "01 | says: A 35-week plan moves the reports | eye: the number\nVERDICT: pass\n")
+    open(os.path.join(deck, "01-s1.html"), "w").write(
+        '<html><body><div id="slide"><h1>The plan takes 35 weeks</h1></div></body></html>')
+    rc, out = run("verdict", "--deck-dir", deck)
+    check("grounding: '35-week' read on a slide that says '35 weeks' is not made up", "recapture" not in out.lower(), out)
 
 
 def test_structural(tmp):
@@ -378,6 +411,17 @@ VERDICT: revise
     check("re-check: more than three regressions → only three count, said so",
           out.count("REGRESSION") == 3 and "only the first 3 count" in out and rc == 0, out)
 
+    rep = bc.parse_report("F2 — 03 | says: A three-phase migration | eye: the flow\n03 | says: x | eye: y\n"
+                          "F4 - 02 | says: two\nVERDICT: pass\n")
+    check("re-check line 'F2 — 03 | says: …' parses, with its finding id",
+          rep["slides"][3]["finding"] is None and rep["slides"][2]["finding"] == "F4"
+          and rep["slides"][2]["says"] == "two", rep)
+    deck = setup("r-fline", "F1 resolved | ok\nF3 resolved | ok\nF2 — 03 | says: A three-phase migration keeps "
+                 "the cut-over low-risk | eye: the flow\nVERDICT: pass\n", mismatch="3")
+    rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
+    check("re-check: a line 'F2 — 03 | says: …' is read as the re-read of that finding → resolved, pass",
+          rc == 0 and "not scored" not in out, out)
+
     deck = setup("r-mismatch", "F1 resolved | ok\nF2 resolved | ok\nF3 resolved | ok\n"
                  "03 | says: A three-phase migration keeps the cut-over low-risk | eye: the flow\nVERDICT: pass\n",
                  mismatch="3")
@@ -406,6 +450,17 @@ def test_render(tmp):
     sizes = {Image.open(p).size for p in pngs}
     check(f"render: {len(picks)} templates of the active pack → EVIDENCE OK at {w // 2}×{h // 2}",
           rc == 0 and len(pngs) == len(picks) and sizes == {(w // 2, h // 2)}, out)
+    r1 = os.path.join(deck, "blind", "r1")
+    listed = [l for l in out.splitlines() if l.startswith(r1) and l.endswith(".png")]
+    check("render: prints every PNG path, one per line, for the spawn prompt, and the next command",
+          listed == sorted(bc.pngs_in(r1)) and "GROUP 1 of 1" in out and "verdict --deck-dir" in out, out)
+    open(os.path.join(r1, "report.md"), "w").write("01 | says: x | eye: y\nVERDICT: pass\n")
+    rc, out = run("render", "--deck-dir", deck)
+    check("render: a round that already has a report is refused (exit 2), nothing deleted",
+          rc == 2 and "--force" in out and "next round" in out and len(bc.pngs_in(r1)) == len(picks), out)
+    rc, out = run("render", "--deck-dir", deck, "--force")
+    check("render: --force renders over it", rc == 0 and "EVIDENCE OK" in out, out)
+    os.remove(os.path.join(r1, "report.md"))
     first = os.path.join(deck, f"01-{picks[0][3:]}.html")
     with open(first, encoding="utf-8") as f:
         html = f.read()
@@ -422,6 +477,9 @@ def main():
         test_verdict(tmp)
         test_dates()
         test_grounding(tmp)
+        test_figures()
+        test_spawn_paths(tmp)
+        test_figures_grounding(tmp)
         test_recheck(tmp)
         test_recheck_adds(tmp)
         test_structural(tmp)

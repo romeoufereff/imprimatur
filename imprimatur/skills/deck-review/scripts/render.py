@@ -33,6 +33,12 @@ import os
 import sys
 
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts"))
+try:
+    from charts_still import still_charts  # noqa: E402  (the engine's scripts/, on the path above)
+except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    def still_charts(target):
+        return target
 
 
 def main():
@@ -65,6 +71,7 @@ def main():
     with sync_playwright() as p:
         browser = getattr(p, args.engine).launch()
         page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         page.goto("file://" + slide, wait_until="networkidle")
         page.evaluate("document.fonts.ready || Promise.resolve()")
         page.wait_for_timeout(400)

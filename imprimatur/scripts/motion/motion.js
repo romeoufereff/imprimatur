@@ -59,6 +59,38 @@
   var isStatic = !!(navigator.webdriver || /[?&]static=1(?:&|$)/.test(location.search) ||
                     window.__IMPRIMATUR_STATIC || reduced);
   var embedded = window.parent && window.parent !== window;
+
+  // ── charts ECharts draws: drawn whole, at once ─────────────────────────────
+  // This script runs in the <head>, before the slide's own chart config. ECharts would otherwise
+  // play its own ~1 s entrance on a clock of its own — a second animation inside the chart, which
+  // no seek can reach. Every option the slide sets is given `animation: false` instead: the chart
+  // is drawn in its final state at once (measured: the same SVG, byte for byte, as the end of its
+  // entrance), and the timeline below builds it — a chart choreograph.py read is planned by its
+  // parts, any other arrives as one block. (charts_still.py does the same for the static tools.)
+  function stillCharts() {
+    var still = function (init) { return function () {
+      var c = init.apply(this, arguments);
+      if (c && typeof c.setOption === "function" && !c.__imprimaturStill) {
+        var set = c.setOption;
+        c.setOption = function (opt) { var a = [].slice.call(arguments);
+          if (opt && typeof opt === "object") a[0] = Object.assign({}, opt, { animation: false });
+          return set.apply(this, a); };
+        try { Object.defineProperty(c, "__imprimaturStill", { value: true }); } catch (e) {}
+      }
+      return c; }; };
+    var hook = function (ns) {
+      if (!ns || typeof ns !== "object" || ns.__imprimaturHooked) return;
+      try { Object.defineProperty(ns, "__imprimaturHooked", { value: true }); } catch (e) { return; }
+      var init = ns.init, wrapped = typeof init === "function" ? still(init) : init;
+      try { Object.defineProperty(ns, "init", { configurable: true, enumerable: true,
+        get: function () { return wrapped; }, set: function (f) { init = f; wrapped = typeof f === "function" ? still(f) : f; } }); } catch (e) {}
+    };
+    var ns = window.echarts;
+    if (ns) { hook(ns); return; }
+    try { Object.defineProperty(window, "echarts", { configurable: true, enumerable: true,
+      get: function () { return ns; }, set: function (v) { ns = v; hook(v); } }); } catch (e) {}
+  }
+  if (!isStatic) stillCharts();
   var seekT = null;   // ?t=<seconds>: build, then hold the timeline at that moment
   try { var mt = /[?&]t=(\d+(?:\.\d+)?)(?:&|$)/.exec(location.search); if (mt) seekT = parseFloat(mt[1]); } catch (e) {}
   // presenter steps: ?steps=1 (the viewer's toggle) · ?step=k (a settled step, frozen — implies stepping)
@@ -175,6 +207,51 @@
     (spec.beats || []).forEach(function (b) { (b._els || []).forEach(function (e) { owned.push(e); }); });
   }
   api.resolve = resolve; api.toSelector = toSel;
+  api.checkCharts = function () { return checkCharts(); };
+
+  // A chart ECharts drew is planned by its parts only if it is the chart the plan saw: the same
+  // ECharts, the same elements in the same order, the same geometry (choreograph.py recorded
+  // the fingerprint). Otherwise — a newer ECharts from a floating CDN range, a slide edited after
+  // the plan — its parts' paths may name other nodes: the chart's beats are replaced by ONE
+  // beat on the chart's container, the way the pack brings a chart block, and api.info.charts
+  // says why (the motion harness reports it). Its pointer events are held until the entrance is
+  // over, so a hover cannot make ECharts redraw a mark in the middle of a tween.
+  function chartPrint(svg) {
+    var tags = 2166136261, geo = 2166136261, n = 0, i, k;
+    var mix = function (h, s) { for (var j = 0; j < s.length; j++) { h ^= s.charCodeAt(j); h = Math.imul(h, 16777619) >>> 0; } return h; };
+    var keys = ["d", "transform", "x", "y", "width", "height", "cx", "cy", "r", "points", "x1", "y1", "x2", "y2"];
+    var els = svg.querySelectorAll("*");
+    for (i = 0; i < els.length; i++) {
+      var e = els[i], t = e.tagName.toLowerCase(), g = t;
+      for (k = 0; k < keys.length; k++) g += "|" + (e.getAttribute(keys[k]) || "");
+      if (t === "text" || t === "tspan") g += "|" + e.textContent;
+      tags = mix(tags, t + ";"); geo = mix(geo, g + ";"); n++;
+    }
+    return { v: (window.echarts && window.echarts.version) || "", n: n, tags: tags.toString(36), geo: geo.toString(36) };
+  }
+  var chartReport = null, chartHolds = [];
+  function checkCharts() {      // (touches the spec, never the DOM: the harness calls it on a static load too)
+    if (chartReport) return chartReport;
+    chartReport = [];
+    (spec.charts || []).forEach(function (c) {
+      var host = resolve(c.host)[0], svg = resolve(c.sel)[0], now = svg ? chartPrint(svg) : null, want = c.print || {}, why = null;
+      if (!host || !svg) why = "the chart's <svg> is not where the plan saw it";
+      else if (now.v !== want.v) why = "ECharts " + (now.v || "?") + " drew it, the plan saw " + (want.v || "?");
+      else if (now.n !== want.n || now.tags !== want.tags) why = "it has other elements than the plan saw (" + now.n + " for " + want.n + ")";
+      else if (now.geo !== want.geo) why = "its geometry is not the one the plan saw";
+      chartReport.push({ chart: c.chart, ok: !why, why: why });
+      if (!why) { if (host) chartHolds.push(host); return; }
+      var fb = c.fallback || {}, first = -1, ids = {};
+      spec.beats.forEach(function (b, i) { if (/^chart-/.test(b.role || "") && (+b.chart || 0) === (+c.chart || 0)) { if (first < 0) first = i; ids[b.id] = true; } });
+      if (first < 0 || !host) return;
+      var block = { id: spec.beats[first].id, role: "chartBlock", sel: c.host, effect: fb.effect || "fade", at: spec.beats[first].at, dur: fb.dur || 0.5, fallback: true };
+      spec.beats = spec.beats.filter(function (b, i) { return i === first || !ids[b.id]; }).map(function (b) { return b.id === block.id ? block : b; });
+      // an emphasis on something inside the chart (a value label) would move inside a block that is fading: dropped
+      spec.beats = spec.beats.filter(function (b) { return b === block || !(b.role === "emphasis" && resolve(b.sel).every(function (e) { return svg && svg.contains(e); })); });
+      if (spec.emphasis && resolve(spec.emphasis.sel).every(function (e) { return svg && svg.contains(e); })) spec.emphasis = null;
+    });
+    return chartReport;
+  }
 
   // END STATE = ORIGINAL DOM: snapshot every attribute (GSAP writes `style`, and on SVG
   // nodes `transform` + `data-svg-origin`) and the text of count-up targets; put them back.
@@ -677,9 +754,59 @@
   // A bar grows from the edge it stands on (`origin`: bottom, top, left or right; one for the beat
   // or one per member). Its geometry changes, nothing is transformed: an outlined bar keeps its
   // stroke width and its corners all the way up, and no label near it can be dragged along.
-  function growBar(tl, els, when, dur, ease, origin, own) {
+  // A bar ECharts drew is a rounded <path> (or a <rect>): it grows from the edge it stands on
+  // (`origin`), its box read from the drawn element, its corner radii from the plan (`geo`). At v
+  // the rectangle is built again at v of its length the way zrender builds a rounded rectangle —
+  // corners kept, clamped as the bar gets short — and at v = 1 the original attributes come back
+  // verbatim.
+  function roundRectD(x, y, w, h, r) {
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    var r1, r2, r3, r4;
+    if (typeof r === "number") r1 = r2 = r3 = r4 = r;
+    else if (Array.isArray(r)) {
+      if (r.length === 1) r1 = r2 = r3 = r4 = r[0];
+      else if (r.length === 2) { r1 = r3 = r[0]; r2 = r4 = r[1]; }
+      else if (r.length === 3) { r1 = r[0]; r2 = r4 = r[1]; r3 = r[2]; }
+      else { r1 = r[0]; r2 = r[1]; r3 = r[2]; r4 = r[3]; }
+    } else r1 = r2 = r3 = r4 = 0;
+    var t;
+    if (r1 + r2 > w) { t = r1 + r2; r1 *= w / t; r2 *= w / t; }
+    if (r3 + r4 > w) { t = r3 + r4; r3 *= w / t; r4 *= w / t; }
+    if (r2 + r3 > h) { t = r2 + r3; r2 *= h / t; r3 *= h / t; }
+    if (r1 + r4 > h) { t = r1 + r4; r1 *= h / t; r4 *= h / t; }
+    var f = function (v) { return Math.round(v * 10000) / 10000; }, d = "M" + f(x + r1) + " " + f(y) + "L" + f(x + w - r2) + " " + f(y);
+    if (r2) d += "A" + f(r2) + " " + f(r2) + " 0 0 1 " + f(x + w) + " " + f(y + r2);
+    d += "L" + f(x + w) + " " + f(y + h - r3);
+    if (r3) d += "A" + f(r3) + " " + f(r3) + " 0 0 1 " + f(x + w - r3) + " " + f(y + h);
+    d += "L" + f(x + r4) + " " + f(y + h);
+    if (r4) d += "A" + f(r4) + " " + f(r4) + " 0 0 1 " + f(x) + " " + f(y + h - r4);
+    d += "L" + f(x) + " " + f(y + r1);
+    if (r1) d += "A" + f(r1) + " " + f(r1) + " 0 0 1 " + f(x + r1) + " " + f(y);
+    return d + "Z";
+  }
+  function growDrawn(tl, el, t, dur, ease, g, o, own) {
+    var tag = el.tagName.toLowerCase(), bb = null;
+    try { bb = el.getBBox(); } catch (e) {}
+    if (!g || g.t !== "rect" || !bb || (tag !== "path" && tag !== "rect")) { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, t); return; }
+    // the rectangle signed the way zrender holds a bar: it starts on the edge the bar stands on
+    var wide = o === "left" || o === "right";
+    g = { r: g.r, g: wide ? "w" : "h", x: o === "right" ? bb.x + bb.width : bb.x, y: o === "bottom" ? bb.y + bb.height : bb.y,
+          w: o === "right" ? -bb.width : bb.width, h: o === "bottom" ? -bb.height : bb.height };
+    var was = {}; ["d", "x", "y", "width", "height"].forEach(function (a) { was[a] = el.getAttribute(a); });
+    var put = function (name, v) { if (v === null) el.removeAttribute(name); else el.setAttribute(name, v); };
+    proxyTween(tl, t, dur, ease, function (v) {
+      if (v >= 1) { Object.keys(was).forEach(function (a) { put(a, was[a]); }); return; }
+      var k = Math.max(0, v), w = g.g === "w" ? g.w * k : g.w, h = g.g === "w" ? g.h : g.h * k;
+      if (tag === "path") { put("d", roundRectD(g.x, g.y, w, h, g.r)); return; }
+      var x = w < 0 ? g.x + w : g.x, y = h < 0 ? g.y + h : g.y, r = function (q) { return String(Math.round(q * 1000) / 1000); };
+      put("x", r(x)); put("y", r(y)); put("width", r(Math.abs(w))); put("height", r(Math.abs(h)));
+    });
+  }
+  function growBar(tl, els, when, dur, ease, origin, own, geo) {
     els.forEach(function (el, i) {
-      var o = (Array.isArray(origin) ? origin[i] : origin) || "bottom";
+      var g = Array.isArray(geo) ? geo[i] : geo, o = (Array.isArray(origin) ? origin[i] : origin) || "bottom";
+      if (g) { growDrawn(tl, el, when(i), dur, ease, g, o, own); return; }
       var wide = o === "left" || o === "right", A = wide ? "width" : "height", P = wide ? "x" : "y";
       if (el.tagName.toLowerCase() !== "rect" || !el.ownerSVGElement || !el[A] || !el[A].baseVal) {   // not an SVG <rect>: it arrives, it does not grow
         tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, when(i)); return;
@@ -745,6 +872,32 @@
         el.style.strokeDasharray = arr.map(function (x) { return Math.round(x * 1000) / 1000; }).join(" ");
         el.style.strokeDashoffset = String(-Math.round(from * 1000) / 1000);
       });
+    });
+  }
+  // A donut segment ECharts drew is a FILLED sector (rounded corners, a border), not a stroked
+  // ring: it sweeps round from where it starts through a wedge clip whose angle the tween's
+  // setter writes (centre, radius and angles read at plan time, in the sector's own units). The
+  // wedge reaches a little past both ends and outside the outer radius so the border is never
+  // cut; at v = 1 the clip is taken off, and the clip node goes when the slide is restored.
+  var clipSeq = 0;
+  function sweepDrawn(tl, el, t, dur, ease, g, own) {
+    var svg = el.ownerSVGElement;
+    if (!svg || !g || g.t !== "sector") { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, t); return; }
+    var NSV = "http://www.w3.org/2000/svg", clip = document.createElementNS(NSV, "clipPath"), wedge = document.createElementNS(NSV, "path");
+    var id = "imprimatur-sweep-" + (++clipSeq);
+    clip.setAttribute("id", id); clip.setAttribute("clipPathUnits", "userSpaceOnUse"); clip.appendChild(wedge);
+    var sign = g.cw === false ? -1 : 1, pad = 0.06 * sign, a0 = g.a0 - pad, span = (g.a1 - g.a0) + 2 * pad, R = g.r + 24;
+    var f = function (v) { return Math.round(v * 1000) / 1000; };
+    var wasClip = el.getAttribute("clip-path");
+    var attach = function () { if (!clip.parentNode) { var defs = svg.querySelector("defs") || svg; defs.appendChild(clip); created.push(clip); } };
+    proxyTween(tl, t, dur, ease, function (v) {
+      if (v >= 1) { if (wasClip === null) el.removeAttribute("clip-path"); else el.setAttribute("clip-path", wasClip);
+        if (clip.parentNode) clip.parentNode.removeChild(clip); return; }      // (a seek back attaches it again)
+      attach();
+      var end = a0 + span * Math.max(0, v), steps = Math.max(2, Math.ceil(Math.abs(end - a0) / 0.05)), d = "M" + f(g.cx) + " " + f(g.cy);
+      for (var k = 0; k <= steps; k++) { var a = a0 + (end - a0) * k / steps; d += "L" + f(g.cx + R * Math.cos(a)) + " " + f(g.cy + R * Math.sin(a)); }
+      wedge.setAttribute("d", d + "Z");
+      el.setAttribute("clip-path", "url(#" + id + ")");
     });
   }
   function addBeat(gsap, tl, beat, cfg) {
@@ -971,10 +1124,13 @@
 
       // ── charts (choreograph plans a marked chart frame → marks → value labels → annotation) ──
       case "grow-bar":   // a bar rises from the edge it stands on: its height (or width), never a scale
-        growBar(tl, els, when, dur, beat.ease || cfg.ease, beat.origin, own); break;
+        growBar(tl, els, when, dur, beat.ease || cfg.ease, beat.origin, own, beat.geo); break;
       case "trace":      // a line draws along its path; an annotation's stroke is drawn the same way
         strokeReveal(tl, els, when, dur, beat.ease || cfg.move, own); break;
       case "sweep":      // a donut segment sweeps round from where it starts, and settles
+        if (beat.geo) { els.forEach(function (el, i) { var g = Array.isArray(beat.geo) ? beat.geo[i] : beat.geo;
+          if (g && g.t === "sector") sweepDrawn(tl, el, when(i), dur, beat.ease || cfg.ease, g, own);
+          else strokeReveal(tl, [el], function () { return when(i); }, dur, beat.ease || cfg.ease, own); }); break; }
         strokeReveal(tl, els, when, dur, beat.ease || cfg.ease, own); break;
 
       // ── scene primitives (director-authored stories) ──
@@ -1280,6 +1436,8 @@
       // Idle motion lives in its own paused timeline: camera push toward the emphasis, drift on
       // the washes, a breath on the hero. It starts when the entrance completes and is killed +
       // restored by toEnd(), so the slide at rest (export, QA, going back) is the static slide.
+      checkCharts();            // a chart ECharts drew that is not the one the plan saw arrives as one block
+      chartHolds.forEach(function (h) { remember(h); h.style.pointerEvents = "none"; });   // no hover redraw mid-build (restored with the rest)
       preResolve(spec);
       markStages();             // presenter steps: which step each member belongs to (nothing unless ?steps=1)
       measureText(spec);        // the resting slide's text lines, before any from-state moves or rewrites them
@@ -1338,7 +1496,7 @@
         tl.pause(); tl.time(at, true); api.stage = sk; api.settled = seekT === null;
       } else if (seekT !== null) { tl.pause(); tl.time(Math.min(seekT, tl.duration()), true); }   // ?t= — a frozen frame, no autoplay
       unveil();
-      api.info = { total_ms: Math.round(tl.duration() * 1000), steps: api.stages && api.stages.length > 1 ? api.stages.length : steps, resolved: resolved, static: isStatic,
+      api.info = { charts: chartReport && chartReport.length ? chartReport : undefined, total_ms: Math.round(tl.duration() * 1000), steps: api.stages && api.stages.length > 1 ? api.stages.length : steps, resolved: resolved, static: isStatic,
                    stages: api.stages ? api.stages.map(function (st) { return { start: Math.round(st.start * 1000) / 1000, settle: Math.round(st.settle * 1000) / 1000, inflight: st.inflight || 0 }; }) : null };
       if (!again) post({ type: "ready", total_ms: api.info.total_ms, steps: steps, stages: api.stages ? api.stages.length : 0, static: isStatic });
       return api.info;

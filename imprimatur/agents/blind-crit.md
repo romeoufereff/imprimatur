@@ -20,7 +20,8 @@ sentences with the brief and runs `blind_crit.py verdict` on your report.
 ## Your input
 
 The spawn prompt lists PNG paths (one round folder, `…/blind/r<N>/NN-slug.png`, at most 14)
-and, on a re-check, the path of the previous round's `findings.md`. Read each image once.
+and, on a re-check, the path of the previous round's `findings.md`. Read each listed file once,
+by its own path: you can read files, not folders, and a folder gives you no picture.
 Batch the reads; stop reading by your tenth turn and write.
 
 ## Evidence first
@@ -84,7 +85,9 @@ hunting. Read `findings.md`, then the new renders.
 F1 resolved | <what the new render shows>
 F2 partial | <what is still missing>
 F3 unresolved | <what is unchanged>
-NN | says: … | eye: …          ← only for findings that ask "write what this slide says"
+F2 — 03 | says: … | eye: …     ← only for a finding that asks "write what this slide says":
+                                  the finding's id, a dash, the slide number, then the same line
+                                  as in a first pass
 R1 NN M <a regression the fixes introduced>     ← at most three
 VERDICT: <recapture | revise | pass>
 ```

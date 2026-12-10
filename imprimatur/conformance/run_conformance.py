@@ -6,8 +6,10 @@ The conformance kit: does imprimatur hold in this environment, and did an agent 
     python3 conformance/run_conformance.py --no-browser    the same, without the checks that render
     python3 conformance/run_conformance.py --deck D        verify a deck an agent built from
                                                            sample/request.md (CHECKLIST.md)
-    python3 conformance/run_conformance.py --deck D --record "<agent> <version>" [--adapter none]
-                                                           …and add the run to results.json
+    python3 conformance/run_conformance.py --deck D --record "<agent> <version>" --adapter A
+        --model M (--subagent-model M2 | --models ROLE=MODEL …) --interventions N
+                                                           …and write the run's row into the deck
+                                                           folder, with the table line to propose
 
 The engine part, on scratch copies of the reference deck (reference/, ACME pack):
 
@@ -329,7 +331,81 @@ def blind_isolation(deck, state):
     return True, ""
 
 
-def verify_deck(deck, record=None, adapter=None):
+def adapter_names():
+    folder = os.path.join(lib.PLUGIN, "adapters")
+    return sorted(n for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n, "adapter.json")))
+
+
+def parse_models(pairs):
+    """["role=model", …] → {role: model}, for a run whose roles ran different models. The main
+    session's model is --model, so `orchestrator` is not a role here."""
+    out = {}
+    for pair in pairs:
+        role, eq, model = pair.partition("=")
+        if not (eq and role and model):
+            raise ValueError(f"--models takes role=model pairs, not {pair!r}")
+        if role == "orchestrator":
+            raise ValueError("--models names the roles; the main session's model is --model")
+        if role in out:
+            raise ValueError(f"--models names {role} twice")
+        out[role] = model
+    return out
+
+
+def record_problems(record, adapter, interventions, model, subagent_model=None, models=None):
+    """Why a run cannot be recorded as asked: said before the checks run, not after."""
+    out = []
+    if interventions is None or interventions < 0:
+        out.append("--interventions N: how many times someone helped the run (0 for none)")
+    if not model:
+        out.append("--model NAME: the model the main session ran on")
+    if subagent_model and models:
+        out.append("--subagent-model or --models, not both: the first when every role ran one model")
+    if models:
+        try:
+            parse_models(models)
+        except ValueError as e:
+            out.append(str(e))
+    if adapter and adapter != "none" and adapter not in adapter_names():
+        out.append(f"--adapter {adapter}: no such adapter; one of none, {', '.join(adapter_names())}")
+    if " " not in record.strip():
+        out.append('--record "<agent> <version>": both, the version last')
+    return out
+
+
+def result_row(record, adapter, runner, isolated, items, interventions, model, subagent_model, models=None):
+    """The run's row (conformance-run.json in the deck folder). Supported means every item passes and nobody helped. `models`
+    ({role: model}) is on the row only when the roles ran different models; `subagent_model` is
+    then null."""
+    agent, _, version = record.strip().rpartition(" ")
+    row = {"agent": agent, "version": version, "adapter": adapter or "none",
+           "date": datetime.date.today().isoformat(), "runner": runner, "isolated": isolated,
+           "model": model, "subagent_model": subagent_model, "interventions": interventions,
+           "items": items, "supported": bool(items) and all(items.values()) and interventions == 0}
+    if models:
+        row["models"] = models
+    return row
+
+
+def table_line(row):
+    """The README support-table line a contributor proposes for this run (Agent | Version | Roles
+    run as | Model in the run | Result)."""
+    roles = {"subagents": "subagents", "sequential": "one after another"}.get(row.get("runner"), row.get("runner") or "?")
+    model = row.get("model") or "?"
+    sub = row.get("subagent_model")
+    if row.get("models"):
+        model += ", roles: " + ", ".join(f"{k} {v}" for k, v in sorted(row["models"].items()))
+    elif sub and sub != model:
+        model += f", subagents on {sub}"
+    items = row.get("items") or {}
+    passed = sum(1 for v in items.values() if v)
+    result = (f"supported, {passed} of {len(items)} ({row['date']})" if row.get("supported")
+              else f"{passed} of {len(items)} items, {row.get('interventions')} intervention(s) ({row['date']}): say where it stopped")
+    return f"| {row['agent']} | {row['version']} | {roles} | {model} | {result} |"
+
+
+def verify_deck(deck, record=None, adapter=None, interventions=None, model=None, subagent_model=None,
+                models=None, json_out=None):
     """What CHECKLIST.md asks of a deck an agent built from sample/request.md."""
     import gates
     import process
@@ -385,17 +461,25 @@ def verify_deck(deck, record=None, adapter=None):
     print(f"  blind critique isolated: {'yes' if isolated else f'no ({why})'}")
     passed = sum(items.values())
     print(f"\n{passed}/{len(items)} items pass")
+    if json_out:
+        with open(json_out, "w", encoding="utf-8") as f:
+            json.dump({"items": items, "isolated": isolated, "step": (r.get("step") or {}).get("id"),
+                       "runner": state.get("runner")}, f, indent=2)
     if record:
-        agent, _, version = record.partition(" ")
-        row = {"agent": agent, "version": version or "?", "adapter": adapter or "none",
-               "date": datetime.date.today().isoformat(), "runner": state.get("runner"),
-               "isolated": isolated, "items": items, "supported": passed == len(items)}
-        data = json.load(open(lib.RESULTS, encoding="utf-8")) if os.path.isfile(lib.RESULTS) else {"runs": []}
-        data["runs"].append(row)
-        with open(lib.RESULTS, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        if state.get("runner") == "subagents" and not (subagent_model or models):
+            print("not recorded: --subagent-model NAME: the model the roles ran on (it can differ from the main "
+                  "one), or --models ROLE=MODEL … when they ran different ones")
+            return 2
+        row = result_row(record, adapter, state.get("runner"), isolated, items, interventions, model,
+                         subagent_model, parse_models(models) if models else None)
+        out = os.path.join(deck, lib.RUN_FILE)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(row, f, indent=2, ensure_ascii=False)
             f.write("\n")
-        print(f"recorded in {lib.RESULTS}")
+        print(f"\nthe run's row: {out}")
+        print("to add it to the README's support table, propose this line in a merge request, with this")
+        print("output in its description (CHECKLIST.md § 4):\n")
+        print(table_line(row))
     return 0 if passed == len(items) else 1
 
 
@@ -404,11 +488,24 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--deck", help="verify a deck an agent built from sample/request.md")
-    ap.add_argument("--record", metavar="AGENT VERSION", help="with --deck: add the run to results.json")
+    ap.add_argument("--record", metavar="AGENT VERSION", help="with --deck: write the run's row into the deck folder and print the support-table line to propose")
     ap.add_argument("--adapter", help="with --record: the adapter the agent ran with (default none)")
+    ap.add_argument("--interventions", type=int, help="with --record: times someone helped the run")
+    ap.add_argument("--model", help="with --record: the main session's model")
+    ap.add_argument("--subagent-model", help="with --record, on a subagents run: the model every role ran")
+    ap.add_argument("--models", nargs="+", metavar="ROLE=MODEL",
+                    help="with --record, instead of --subagent-model: each role's model, when they differed")
+    ap.add_argument("--json", metavar="FILE", help="with --deck: also write the items as JSON")
     a = ap.parse_args(argv)
+    if a.record:
+        bad = (["--record needs --deck"] if not a.deck else
+               record_problems(a.record, a.adapter, a.interventions, a.model, a.subagent_model, a.models))
+        if bad:
+            print("not recorded:\n  " + "\n  ".join(bad), file=sys.stderr)
+            return 2
     if a.deck:
-        return verify_deck(a.deck, a.record, a.adapter)
+        return verify_deck(a.deck, a.record, a.adapter, a.interventions, a.model, a.subagent_model,
+                           a.models, a.json)
     return engine_part(not a.no_browser)
 
 
