@@ -79,6 +79,10 @@ tailwind.config = {
     flex-shrink:0;
   }
   /* transform-origin defaults to center — correct for flex centering on html/body */
+  /* Line breaks: titles balanced, body never ends on one word (check_text_layout.py).
+     Progressive: a renderer without text-wrap keeps its greedy wrap. */
+  #slide { text-wrap: pretty; }
+  #slide :is(h1,h2,h3,h4,h5,h6) { text-wrap: balance; }
 </style>
 </head>
 <body>

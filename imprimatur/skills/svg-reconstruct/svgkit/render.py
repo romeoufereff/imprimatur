@@ -96,7 +96,7 @@ def verify_loop(build_fn, config_path, original_png, out_dir,
 
     Stops when mae < mae_threshold, or after max_rounds, or when two
     consecutive rounds fail to improve mae by at least min_gain (the
-    "no gain in 2 rounds" stop condition from CLAUDE.md). Returns the
+    "no gain in 2 rounds" stop condition in SKILL.md). Returns the
     full round-by-round history so the agent (or a human) can see the
     convergence path, not just the final number.
     """

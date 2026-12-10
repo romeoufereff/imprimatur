@@ -20,10 +20,13 @@ import sys
 # Depth-independent: anchor on the plugin marker rather than counting `..` hops.
 _here = os.path.dirname(os.path.abspath(__file__))
 _probe = _here
-while not os.path.isdir(os.path.join(_probe, ".claude-plugin")):
+while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
     _parent = os.path.dirname(_probe)
     if _parent == _probe:
-        raise RuntimeError(f"No .claude-plugin/ found above {_here}")
+        _probe = os.environ.get("IMPRIMATUR_ROOT", "")
+        if not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
+            raise RuntimeError(f"No scripts/_paths.py found above {_here}; set IMPRIMATUR_ROOT")
+        break
     _probe = _parent
 _SCRIPTS = os.path.join(_probe, "scripts")
 if _SCRIPTS not in sys.path:
@@ -176,8 +179,8 @@ def _shade(hex_color, amt):
 
     DEPRECATED for engine output — nothing in svgkit calls it any more. A computed shade
     is a colour the pack never declared, so every shaded stop failed the palette census
-    on the slide that used it (2026-10-01: #2646C4 / #3B6BE6 / #6A5BD8 / #5E36A8-style
-    stops). Use `partner()` / `sequential_stops()` — on-palette pairs — instead. Kept
+    on the slide that used it (2026-10-01: four computed shades of the then-active
+    pack's blue and violet gradient stops, none of them a declared token). Use `partner()` / `sequential_stops()` — on-palette pairs — instead. Kept
     only so a hand-written config that still calls it does not crash."""
     h = hex_color.lstrip("#")
     if len(h) != 6:

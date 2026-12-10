@@ -1,0 +1,454 @@
+{
+  "$comment": "The one manifest of the imprimatur pipeline, in no agent's terms: the plugin's metadata, the roles and their briefs, the steps `imprimatur next` walks, the gates `imprimatur check` runs, the skills, and the hook bindings (when an early check runs, in neutral events; `needs_caller`: the check must know whether the main session or a role is calling, so an agent that cannot tell runs it nowhere). scripts/build_adapters.py writes each agent's adapter from it (adapters/<agent>/); `build_adapters.py --check` in validate_all fails when a generated file has drifted. Edit this file, never the generated ones.",
+  "plugin": {
+    "name": "imprimatur",
+    "displayName": "Imprimatur",
+    "version": "1.10.0",
+    "description": "Let it be printed. A design-system-agnostic pipeline for branded presentation decks: brief intake, narrative, slide design, brand and design audits, a visual review gate, and PDF/PPTX export. Nothing ships until it passes the pack's rules. Swap the design-system pack to change brand.",
+    "author": {
+      "name": "Roman Iuferev"
+    },
+    "license": "MIT",
+    "keywords": [
+      "presentation",
+      "slides",
+      "deck",
+      "design-system",
+      "branding",
+      "pptx",
+      "pdf"
+    ]
+  },
+  "abilities": {
+    "read": "open a file",
+    "write": "create or overwrite a file",
+    "edit": "replace exact text in a file",
+    "shell": "run a shell command",
+    "search": "search file names and contents"
+  },
+  "roles": {
+    "source-extract": {
+      "brief": "roles/source-extract.md",
+      "description": "Reads the user's source materials (PDF, DOCX, PPTX, transcripts) and writes the facts, figures and quotes a deck could use, each with a citation, to Input/source-notes.md (under 6 KB). Started by the imprimatur orchestrator at intake when sources were given, so that no large file enters the orchestrator's context.",
+      "abilities": [
+        "read",
+        "write",
+        "shell",
+        "search"
+      ],
+      "step": "1",
+      "writes": [
+        "Input/source-notes.md"
+      ]
+    },
+    "deck-narrative": {
+      "brief": "roles/deck-narrative.md",
+      "description": "Writes a deck's story arc and one SLIDE BRIEF per slide (message, structure, visual, data, emphasis, density) into narrative-outline.md, using Pyramid, S-curve or SCQA framing. Spawned by the imprimatur orchestrator at phase 3 from an approved skeleton. Produces briefs for the designer, not prose for a reader.",
+      "abilities": [
+        "read",
+        "write",
+        "search"
+      ],
+      "step": "3",
+      "writes": [
+        "narrative-outline.md"
+      ]
+    },
+    "deck-designer": {
+      "brief": "roles/deck-designer.md",
+      "description": "Builds one chunk (≤ 5 slides) of a deck as brand-compliant HTML, one slide per tool call, from a pre-locked design plan. Spawned only by the imprimatur orchestrator at phase 4 (one fresh agent per chunk, chunks in parallel) or continued for revisions of its own slides. Never invoke it directly for a one-off slide — the orchestrator owns the plan it executes.",
+      "abilities": [
+        "read",
+        "write",
+        "edit",
+        "shell",
+        "search"
+      ],
+      "step": "4b",
+      "writes": [
+        "NN-slug.html",
+        "design-decisions.md (its rows)",
+        "deck-state.json (its rows)"
+      ],
+      "continued_for": "revisions of its own slides (6)"
+    },
+    "brand-audit": {
+      "brief": "roles/brand-audit.md",
+      "description": "Compliance audit of an assembled deck against the active design-system pack: one mechanical qa.py run (tokens, contrast, floors, overflow, logo, gradient contrast) plus the judgment rows no script settles (eyebrow usage, acronyms, named content checks). Spawned once per deck by the imprimatur orchestrator at phase 5, in parallel with design-crit; reports one table. Not a design critique — that is design-crit.",
+      "abilities": [
+        "read",
+        "shell",
+        "search"
+      ],
+      "step": "5",
+      "read_only": true
+    },
+    "design-crit": {
+      "brief": "roles/design-crit.md",
+      "description": "Design critique of an assembled deck: ten frameworks (focal point, hierarchy, whitespace, assertion titles, composition, information design, cognitive load, colour, accessibility, narrative role) plus named anti-slop tells and a deck-level variance verdict. Spawned once per deck by the imprimatur orchestrator at phase 5, in parallel with brand-audit; reports a compact table. Judgment only — brand-audit owns the mechanical pass.",
+      "abilities": [
+        "read",
+        "shell",
+        "search"
+      ],
+      "step": "5",
+      "read_only": true
+    },
+    "blind-crit": {
+      "brief": "roles/blind-crit.md",
+      "description": "Blind design critique of a deck from rendered PNGs only: no brief, no plan, no outline, no HTML. Per slide it writes one sentence of what the slide says and what the eye lands on first, plus at most two findings; the orchestrator compares that sentence with the brief, and a script derives the verdict word. On a re-check a fresh instance scores each earlier finding resolved / partial / unresolved from the new renders and names at most three regressions. Spawned by the imprimatur orchestrator at phase 5 (beside brand-audit and design-crit) and after each revision round; read-only; ≤ 14 renders per instance.",
+      "abilities": [
+        "read"
+      ],
+      "step": "5",
+      "read_only": true,
+      "isolation": "renders only: no brief, plan, outline or HTML"
+    },
+    "motion-director": {
+      "brief": "roles/motion-director.md",
+      "description": "Writes story-driven motion scenes for the slides of a deck that carry a bespoke visual (a diagram, a pipeline, a map, a chart) — motion that tells the slide's story (a token travels from the newcomer to every island it must visit; a pipeline fills stage by stage; a connector draws as the narration reaches it) instead of merely revealing elements. Spawned once per deck by the imprimatur orchestrator at §7b when the deck opted into cinematic motion; writes motion/director.json and reports one line per scene. Never invoke it for a slide without a visual — the choreographer's auto plan already handles those.",
+      "abilities": [
+        "read",
+        "write",
+        "shell",
+        "search"
+      ],
+      "step": "7b",
+      "writes": [
+        "motion/director.json"
+      ]
+    },
+    "motion-crit": {
+      "brief": "roles/motion-crit.md",
+      "description": "Motion critique of a choreographed deck from frozen frames: a fixed rubric (hook by 0.5 s, one hero per frame, readability during the build, stillness before the point, deck-wide variety within one motion language, cost, and the silent one-sentence test on directed scenes), scored per sampled slide, default reject under 8. Spawned once per motion deck by the imprimatur orchestrator at §8, read-only, in the background; reports a ≤ 15-line scorecard with one fix per failing slide. Never the builder: it judges what choreograph.py and the motion director made, and never writes a spec.",
+      "abilities": [
+        "read",
+        "shell",
+        "search"
+      ],
+      "step": "8",
+      "read_only": true
+    }
+  },
+  "steps": [
+    {
+      "id": "1",
+      "key": "intake",
+      "title": "Intake & diagnosis",
+      "roles": [
+        "orchestrator"
+      ],
+      "ref": "skills/imprimatur/references/phase-1-intake.md",
+      "inputs": [
+        "the user's request",
+        "sources, if any (the source-extract role writes Input/source-notes.md)"
+      ],
+      "outputs": [
+        "deck-brief.md",
+        "design-decisions.md (title only)",
+        "deck-state.json with \"motion\" and \"runner\""
+      ],
+      "note": "ask only what is missing: audience, outcome, length, context, must-haves, anti-references, motion (if the pack has a motion block)"
+    },
+    {
+      "id": "2",
+      "key": "structure",
+      "title": "Structure: the skeleton, approved by the user",
+      "roles": [
+        "orchestrator",
+        "user"
+      ],
+      "ref": "skills/imprimatur/references/phase-2-3-structure-narrative.md",
+      "inputs": [
+        "deck-brief.md"
+      ],
+      "outputs": [
+        "the skeleton (titles/messages), approved"
+      ],
+      "record": "skeleton-approved",
+      "note": "record it only on the user's explicit approval"
+    },
+    {
+      "id": "3",
+      "key": "narrative",
+      "title": "Narrative: one SLIDE BRIEF per slide",
+      "roles": [
+        "deck-narrative"
+      ],
+      "ref": "skills/imprimatur/SKILL.md § 3",
+      "inputs": [
+        "deck-brief.md",
+        "Input/source-notes.md (if any)",
+        "the approved skeleton"
+      ],
+      "outputs": [
+        "narrative-outline.md"
+      ],
+      "note": "then the titles-only read: narrative_brief.py --deck-dir D --titles"
+    },
+    {
+      "id": "4a",
+      "key": "plan",
+      "title": "Design plan: template + accent per slide",
+      "roles": [
+        "orchestrator"
+      ],
+      "ref": "skills/imprimatur/references/phase-4-design.md § 4a",
+      "inputs": [
+        "narrative-outline.md",
+        "pack_inventory.py"
+      ],
+      "outputs": [
+        "design-decisions.md (the plan)",
+        "deck-state.json: one pending row per slide + design_system"
+      ],
+      "check": "{imprimatur} check plan --deck-dir {deck}",
+      "gate": "plan"
+    },
+    {
+      "id": "4b",
+      "key": "design",
+      "title": "Design: slides built by chunk",
+      "roles": [
+        "deck-designer"
+      ],
+      "ref": "skills/imprimatur/references/phase-4-design.md",
+      "inputs": [
+        "design-decisions.md (the locked plan)",
+        "narrative-outline.md (the chunk's briefs)"
+      ],
+      "outputs": [],
+      "check": "{imprimatur} check deck --deck-dir {deck}",
+      "gate": "deck"
+    },
+    {
+      "id": "5",
+      "key": "audits",
+      "title": "Audits (read-only)",
+      "roles": [
+        "brand-audit",
+        "design-crit",
+        "blind-crit"
+      ],
+      "ref": "skills/imprimatur/references/phase-5-6-audit-revision.md",
+      "inputs": [
+        "the slides",
+        "deck-brief.md (brand-audit, design-crit only)",
+        "renders only (blind-crit)"
+      ],
+      "outputs": [
+        "blind/r1/report.md + blind_crit.py verdict",
+        "the brand-audit table",
+        "the design-crit table"
+      ],
+      "check": "{imprimatur} check audits --deck-dir {deck} --begin  (before)  ·  {imprimatur} check audits --deck-dir {deck}{not_isolated}  (after)",
+      "gate": "audits"
+    },
+    {
+      "id": "6",
+      "key": "revision",
+      "title": "Revision: one merged fix list, re-checked, every slide approved",
+      "roles": [
+        "deck-designer"
+      ],
+      "ref": "skills/imprimatur/references/fix-routing.md",
+      "inputs": [
+        "the three audit reports, merged into one list"
+      ],
+      "outputs": [
+        "every slide approved (log_slide.py --status approved)"
+      ],
+      "check": "{imprimatur} check deck --deck-dir {deck}",
+      "gate": "deck"
+    },
+    {
+      "id": "7",
+      "key": "assembly",
+      "title": "Assembly: index.html + deck-metadata.json",
+      "roles": [
+        "orchestrator"
+      ],
+      "ref": "skills/imprimatur/references/phase-7-8-assembly-preview.md",
+      "inputs": [
+        "deck-state.json",
+        "deck-brief.md"
+      ],
+      "outputs": [
+        "index.html",
+        "deck-metadata.json"
+      ],
+      "check": "python3 {scripts}/assemble_deck.py --deck-dir {deck} ; {imprimatur} check assembly --deck-dir {deck}",
+      "gate": "assembly"
+    },
+    {
+      "id": "7b",
+      "key": "choreography",
+      "title": "Choreography (motion deck)",
+      "roles": [
+        "orchestrator"
+      ],
+      "when": "motion",
+      "roles_when": {
+        "motion-director": "a slide with a bespoke, pipeline or chart visual"
+      },
+      "ref": "skills/imprimatur/references/motion.md",
+      "inputs": [
+        "the assembled deck"
+      ],
+      "outputs": [
+        "motion spec in every slide",
+        "motion_harness.py exit 0"
+      ],
+      "check": "python3 {scripts}/choreograph.py --deck-dir {deck} ; {imprimatur} check motion --deck-dir {deck}",
+      "gate": "motion"
+    },
+    {
+      "id": "8",
+      "key": "preview",
+      "title": "Preview: one whole-deck QA on the final files, then hand over the URL",
+      "roles": [
+        "orchestrator"
+      ],
+      "roles_when": {
+        "motion-crit": "a motion deck"
+      },
+      "ref": "skills/imprimatur/references/phase-7-8-assembly-preview.md",
+      "inputs": [
+        "the assembled deck"
+      ],
+      "outputs": [
+        "a whole-deck qa.py pass on the files as they are now"
+      ],
+      "check": "{imprimatur} check deck --deck-dir {deck}",
+      "gate": "deck"
+    },
+    {
+      "id": "9",
+      "key": "review",
+      "title": "Visual review: harness, comments, refine, acceptance",
+      "roles": [
+        "orchestrator",
+        "user"
+      ],
+      "ref": "skills/imprimatur/references/phase-9-review.md",
+      "inputs": [
+        "the review harness (build_review.py)",
+        "annotations.json"
+      ],
+      "outputs": [
+        "review on record, zero open comments, edits applied, slides re-approved, a final whole-deck qa.py, the user's explicit acceptance"
+      ],
+      "check": "{imprimatur} check review --deck-dir {deck} ; {imprimatur} check deck --deck-dir {deck}",
+      "record": "accepted",
+      "gate": "review",
+      "note": "record acceptance only on the user's explicit word, after the harness was offered"
+    },
+    {
+      "id": "10",
+      "key": "export",
+      "title": "Export: PDF / PPTX / HTML, each verified",
+      "roles": [
+        "orchestrator"
+      ],
+      "ref": "skills/imprimatur/references/phase-10-export.md",
+      "inputs": [
+        "the user's format choice"
+      ],
+      "outputs": [
+        "the exported file(s)",
+        "deck-metadata.json → exports"
+      ],
+      "check": "{imprimatur} check export --deck-dir {deck}",
+      "note": "the exporters run the same door at entry"
+    }
+  ],
+  "gates": {
+    "plan": "plan_check.py: the design plan (template, accent, anchor and swap test per slide)",
+    "slide": "the static rules and the copy lint on named slides, no browser",
+    "chunk": "every slide of a chunk logged after it was written, then qa.py on those files",
+    "deck": "whole-deck qa.py, recorded with a hash of the files it judged",
+    "audits": "the read-only audits changed no slide (run with --begin before them)",
+    "assembly": "index.html, deck-metadata.json and the slides agree",
+    "motion": "motion_harness.py on the whole deck, recorded with a hash",
+    "review": "the review on record: zero open comments, staged edits applied",
+    "export": "the export door: fact record, offline stylesheet, review, every slide approved, current QA (and motion) passes, copy lint"
+  },
+  "skills": [
+    "imprimatur",
+    "deck-review",
+    "design-system-forge",
+    "html-export",
+    "pdf-export",
+    "pptx-export",
+    "svg-reconstruct"
+  ],
+  "hooks": [
+    {
+      "when": "before-shell",
+      "script": "hooks/block_batch_slide_write.py",
+      "does": "refuses a shell command that writes slide HTML or loops over new_slide.py in a deck folder"
+    },
+    {
+      "when": "before-shell",
+      "script": "hooks/export_gate.py",
+      "does": "runs the export door before an exporter command (the exporters run it themselves too)"
+    },
+    {
+      "when": "before-read",
+      "script": "hooks/block_large_template_read.py",
+      "does": "refuses a read of a pack template larger than the budget"
+    },
+    {
+      "when": "before-read",
+      "script": "hooks/orchestrator_guard.py",
+      "needs_caller": true,
+      "does": "keeps the orchestrator and the blind critic in their lanes (renders only for the blind critic)"
+    },
+    {
+      "when": "before-write",
+      "script": "hooks/orchestrator_guard.py",
+      "needs_caller": true,
+      "does": "refuses a slide write from the orchestrator in a deck folder"
+    },
+    {
+      "when": "after-file-change",
+      "paths": [
+        "**/*.html"
+      ],
+      "script": "hooks/slide_write_check.py",
+      "does": "the static verdict on a slide just written or edited (STATIC PASS / FAIL)"
+    },
+    {
+      "when": "after-file-change",
+      "paths": [
+        "**/deck-metadata.json"
+      ],
+      "script": "hooks/deck_consistency.py",
+      "does": "deck-metadata.json agrees with the slides"
+    },
+    {
+      "when": "after-shell",
+      "command_contains": [
+        "batch_convert.py",
+        "html2pptx.py",
+        "export_html.py"
+      ],
+      "script": "hooks/export_notify.py",
+      "does": "summarises an export that just ran"
+    },
+    {
+      "when": "role-start",
+      "roles": "*",
+      "script": "hooks/agent_header.py",
+      "does": "gives every role the header line (PLUGIN · PACK · DECK · DS_NAME)"
+    },
+    {
+      "when": "role-stop",
+      "roles": [
+        "deck-designer"
+      ],
+      "script": "hooks/designer_stop_gate.py",
+      "does": "refuses a designer's report while its chunk fails qa.py"
+    }
+  ]
+}

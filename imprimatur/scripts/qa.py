@@ -20,6 +20,12 @@ Runs the full mechanical audit on one or more slide files in a single command:
                               `gradient_contrast[].fail: true` and still `pass: true`.
     3. optional WebKit render via deck-review/scripts/render.py (--render)
 
+Also, since 2026-11-30: the copy lint (check_copy.py — banned phrases, placeholders, stock names
+on every run; device budgets, repeated sentences and dash density on a whole-deck run), the
+line-break and type-ramp checks (check_text_layout.py, inside render_checks), and the deck's
+waivers.json (waivers.py): a waived finding is printed WAIVED and stops counting; too many
+waivers, an unreadable file, or a waiver on a floor check is reported (the first two FAIL).
+
 render_checks.py also runs the diagram checks (check_diagram.py: text leaving its box,
 connectors through text, arrow tips, connector contrast, accent stripes, uneven card rows, and the
 slide's diagram `vocabulary`, which gates only under rules.enforceDiagramVocabulary), logo
@@ -38,7 +44,7 @@ Usage:
                                                     # (deck-state.json's slide list,
                                                     # when present, filters out
                                                     # orphan/archived files)
-    qa.py <slide.html> --render /tmp/slide.png [--scale 0.5]
+    qa.py <slide.html> --render <deck>/scratch/<agent>/slide.png [--scale 0.5]
     qa.py --deck-dir D --json
 
 Exit code 0 only if every step passes.
@@ -58,6 +64,8 @@ RENDER = os.path.normpath(os.path.join(
 
 import validate  # noqa: E402
 import render_checks  # noqa: E402
+import check_copy  # noqa: E402
+import waivers  # noqa: E402
 from ds_config import load  # noqa: E402
 
 SLIDE_RE = re.compile(r"^\d{2}-.*\.html$")
@@ -121,15 +129,57 @@ def run_validate(targets, ds):
     return out, total
 
 
-def print_human(validate_results, render_results, verbose):
+def print_human(validate_results, render_results, verbose, copy_found=(), waiver_report=None):
     for name, v in validate_results.items():
         if v["fails"] or v["warns"]:
             print(name)
             for f in v["fails"]:
-                print(f"  FAIL  {f}")
+                print(f"  {'WAIVED' if f in v.get('waived', []) else 'FAIL'}  {f}")
             for w in v["warns"]:
                 print(f"  warn  {w}")
     render_checks.print_report(render_results, verbose=verbose)
+    by = {}
+    for f in copy_found:
+        by.setdefault(f["slide"], []).append(f)
+    for slide, fs in by.items():
+        print(f"{slide}  (copy)")
+        for f in fs:
+            tag = "WAIVED" if f.get("waived") else ("FAIL" if f["severity"] == "FAIL" else "warn")
+            print(f"  {tag}  {f['check']}: {f['text']}")
+    lines = waivers.format_report(waiver_report)
+    if lines:
+        print("waivers.json")
+        for line in lines:
+            print(line)
+
+
+def apply_waivers(deck_dir, ds, targets, whole_deck, validate_results, render_results, copy_found):
+    """Normalise every finding, match the deck's waivers.json against them, and take each
+    waived gating finding off its count. Returns (report, waived_failures, extra_failures).
+    Waived findings stay in the output, marked WAIVED; nothing is cached (render_checks has
+    already written its cache), so editing waivers.json never needs a cache bust."""
+    found = waivers.validate_findings(validate_results)
+    per_render = {}
+    for name, entry in render_results.items():
+        per_render[name] = waivers.render_findings(name, entry)
+        found += per_render[name]
+    found += waivers.copy_findings(copy_found)
+    rep = waivers.apply(deck_dir, ds, found, scope={os.path.basename(t) for t in targets},
+                        whole_deck=whole_deck)
+    if not rep["applied"]:
+        return rep, 0, rep["extra_failures"]
+    for f in found:
+        if not f.get("waived"):
+            continue
+        if f["check"].startswith("static."):
+            validate_results[f["slide"]].setdefault("waived", []).append(f["text"])
+        elif any(f is g for g in per_render.get(f["slide"], [])):
+            e = render_results[f["slide"]]
+            e.setdefault("waived", []).append({"check": f["check"], "text": f["text"], "reason": f["waiver"]})
+            if f["gating"]:
+                e["failures"] = max(0, e.get("failures", 0) - 1)
+                e["pass"] = e["failures"] == 0 and not e.get("errors")
+    return rep, rep["waived_failures"], rep["extra_failures"]
 
 
 def main():
@@ -176,12 +226,29 @@ def main():
     render_results, render_fails = render_checks.run(
         targets, ds, deck_dir=deck_dir, verbose=args.verbose, count_contrast=count_contrast,
         use_cache=not args.no_cache)
-    total_fails = validate_fails + render_fails
+    # copy lint (check_copy.py, no browser): the per-slide rules on every run, the deck-level
+    # ones (device budgets, repeated sentences, dash density) on a whole-deck run only
+    copy_found = waivers.copy_findings(check_copy.lint_files(targets, ds, deck=whole_deck_run))
+    copy_fails = sum(1 for f in copy_found if f["severity"] == "FAIL")
+    waiver_report, waived_fails, waiver_extra = apply_waivers(
+        deck_dir, ds, targets, whole_deck_run, validate_results, render_results, copy_found)
+    total_fails = validate_fails + render_fails + copy_fails - waived_fails + waiver_extra
+    if whole_deck_run and deck_dir:
+        # the export door accepts this pass only for the files judged here (scripts/gates.py)
+        try:
+            import gates
+            gates.record_pass(deck_dir, "deck", total_fails == 0)
+        except Exception as e:  # noqa: BLE001 — recording must never change qa.py's verdict
+            print(f"qa.py: could not record the whole-deck result ({e})", file=sys.stderr)
 
     if args.json:
         out = {
             "validate": validate_results,
             "render_checks": render_checks.to_jsonable(render_results),
+            "copy": {"findings": copy_found,
+                     "failures": sum(1 for f in copy_found if f["severity"] == "FAIL" and not f.get("waived"))},
+            "waivers": waiver_report,
+            "waived_failures": waived_fails,
             "total_failures": total_fails,
             "gradient_contrast_fails": sum(int(e.get("gradient_contrast_fails") or 0)
                                            for e in render_results.values()),
@@ -190,13 +257,15 @@ def main():
         }
         print(jsonlib.dumps(out, indent=2, ensure_ascii=False))
     else:
-        print_human(validate_results, render_results, args.verbose)
+        print_human(validate_results, render_results, args.verbose, copy_found, waiver_report)
         n = len(targets)
         cached = sum(1 for e in render_results.values() if e.get("cached"))
+        wl = waivers.summary_line(waiver_report)
+        wl = f" · {wl}" if wl else ""
         if total_fails:
-            print(f"\n{total_fails} failure(s) across {n} file(s) ({cached} from cache). [{ds.name}]")
+            print(f"\n{total_fails} failure(s) across {n} file(s) ({cached} from cache){wl}. [{ds.name}]")
         else:
-            print(f"All {n} file(s) pass ({cached} from cache). [{ds.name}]")
+            print(f"All {n} file(s) pass ({cached} from cache){wl}. [{ds.name}]")
 
     if args.render:
         if os.path.isfile(RENDER):

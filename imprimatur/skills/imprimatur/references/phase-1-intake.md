@@ -16,24 +16,63 @@ questions in full, the boundaries, and the fast-track rule.
 7. **Motion** — *"Animate the slides? **Yes** — each slide constructs itself as it opens and
    the deck gets transitions between slides (HTML viewer only; PDF and PPTX are unaffected).
    **No** — a static deck."* If yes, fold the two follow-ups into the same question:
-   transition style (`crossfade` default · `push` · `zoom-through`) and **steps** (bullets /
-   cards revealed on keypress) or **auto** (entrance only). Decided **once, here**: a *no* means
+   transition style (`crossfade` default · `push` · `zoom-through`) and **steps** (the viewer
+   opens with presenter steps on: about a quarter of the slides are told one idea per key
+   press) or **auto** (every slide builds itself; the steps stay one key, `T`, away). Decided **once, here**: a *no* means
    §7b never runs, the viewer stays plain and not one token is spent on motion; a *yes* costs
    one script run at §7b and nothing before it. Default when never asked = no. Only offer it
    when the active pack declares a `motion` block (`ds_config.py` prints `motion: on`); a pack
    without one cannot say how its brand moves, so the question is moot.
+
+8. **Deck idea** — not a question you ask cold: once you have the context and the sources,
+   *propose* the idea with its anchor and run the swap test yourself (next section), then put
+   it to the user in the intake summary for a yes or a correction.
+
+9. **Domain** — never a question either. Infer it from the context answer: the file under
+   `references/domains/` whose engagements match the deck (today `data-platforms`, the
+   default, for data-platform, analytics and AI/ML work), or `none` when no file fits — then
+   the narrative agent works from the brief and the source notes alone. Write it as the
+   brief's `Domain:` line and state the choice in the intake summary (*"narrative domain:
+   data-platforms"*) so the user can correct it in the same reply.
+
+10. **Speaker notes** — off by default and never asked: write `Speaker notes: no` unless the
+   user asks for presenter or speaker notes, then `yes`. With `yes`, deck-narrative writes a
+   `Notes:` line per content slide (what the presenter says that is not on the slide) and the
+   designer puts it in a hidden `<aside class="notes">` that the PPTX export turns into
+   presenter notes; PDF and HTML never show it.
 
 Example: *"Got it. Before we start — will the client team be mostly executives, technical
 leads, or mixed? 8, 12 or 15+ slides? What are the non-negotiables (e.g. 'show current SAP
 pain', 'prove ROI in 18 months')?"* Do not proceed on a vague brief; five minutes here
 saves thirty of rework.
 
+## The deck idea, its anchor and the swap test
+
+A deck without an idea is a template with a client's name on it. Write three lines into
+`deck-brief.md` § Idea before the skeleton:
+
+- **Deck idea** — one sentence: the angle only this deck can take. *"PharmaCore's batch
+  release waits a night for its data; the platform gives QA that night back."*
+- **Anchor** — the specific fact about this audience, client or situation the idea depends
+  on: a number they live with, a constraint only they have, a decision on their calendar.
+  From the context answer and `source-notes.md`, never invented. *"QA signs off batches only
+  after the 22:00 SAP BW load."*
+- **Swap test** — put another company's name in the idea. If it still works, it is a style
+  ("a modern data platform for a modern pharma company"), not an idea: go back to the anchor
+  and rebuild. Record the result as `breaks — <why it stops working with another name on it>`.
+
+`plan_check.py` refuses the plan at 4a while any of the three is missing, still the
+template placeholder, or the swap test does not read `breaks`. A status update or an internal
+readout has an anchor too — the one number or decision this period turns on. The narrative
+agent runs the same test on the arc and on every title (`roles/deck-narrative.md`), and
+design-crit names a title that would pass unchanged on a competitor's deck (framework 4).
+
 ## Source materials — delegate the reading
 
-Never `Read` a PDF, DOCX, PPTX or VTT transcript into your own context: a 2.5 MB PDF is
+Never read a PDF, DOCX, PPTX or VTT transcript into your own context: a 2.5 MB PDF is
 the single largest tool result ever seen in an orchestrator transcript, and it stays in
-context for the rest of the session. Instead spawn an **`Explore` subagent** (medium
-breadth) with the file paths and this instruction: *extract the facts, figures, quotes and
+context for the rest of the session. Instead start the **`source-extract` role** (`{PLUGIN}/roles/source-extract.md`) with the
+file paths; its brief carries this instruction: *extract the facts, figures, quotes and
 named entities a deck could use, with a citation (file + page/slide/timestamp) on every
 line, and write them to `<deck>/Input/source-notes.md`; keep it under 6 KB; do not
 interpret.* `python-pptx` / `python-docx` are installed for it; `markitdown` is not assumed
@@ -70,10 +109,13 @@ denser or more uniform?"* The dials are how this pipeline prevents its #1 failur
 ## Write the two files
 
 - **`deck-brief.md`** from `templates/deck-brief-template.md`, in the deck folder, before the
-  narrative handoff: intake + dials + anti-references + per-deck voice + the `Motion:` line, so
+  narrative handoff: intake + dials + anti-references + per-deck voice + the `Motion:`,
+  `Domain:` and `Speaker notes:` lines, so
   narrative, designer and design-crit read the same locked intent instead of re-deriving it
   from chat.
-- **`deck-state.json`** gets the deck-level `motion` field at the same moment
+- **`deck-state.json`** gets the runner once (`bin/imprimatur next --deck-dir <deck>
+  --set-runner subagents`, or `sequential` on an agent that cannot start a fresh agent per role)
+  and the deck-level `motion` field at the same moment
   (`{"enabled": false}` or `{"enabled": true, "transition": "crossfade", "steps": false}`);
   `assemble_deck.py` and `choreograph.py` read it, with the brief's `Motion:` line as fallback.
 - **`design-decisions.md`** from `templates/design-decisions-template.md`, title filled,
@@ -100,7 +142,8 @@ acceptance with zero open comments.
 
 - [ ] Audience, outcome, length, context, must-haves locked; anti-references captured or explicitly skipped
 - [ ] Motion decided (yes · transition · steps/auto, or no) and recorded in `deck-brief.md` **and** `deck-state.json` `motion`
+- [ ] Deck idea, anchor and swap test (`breaks — …`) in `deck-brief.md` § Idea, confirmed with the user
 - [ ] Taste dials defaulted, stated, confirmed
-- [ ] Sources (if any) extracted to `Input/source-notes.md` by an Explore subagent — not read by you
+- [ ] Sources (if any) extracted to `Input/source-notes.md` by the source-extract role — not read by you
 - [ ] `deck-brief.md` and an empty `design-decisions.md` written to the deck folder
 - [ ] User confirms readiness for structure planning

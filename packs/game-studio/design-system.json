@@ -137,5 +137,136 @@
       96,
       128
     ]
+  },
+  "prose": {
+    "$comment": "Prose layer (contract 1.2, optional): why the tokens are what they are. pack_brief.py surfaces it to designers; design-crit cites named rules and don'ts by name. Authored, not forged: written from this pack's own templates and tokens.",
+    "character": "A games-studio pitch: dark navy and hot rose grounds, bold Archivo, headline numbers that each take their own bright colour, and mono uppercase labels that read like build logs. Its signature moves are full-bleed colour slides for the title, sections, the thesis, the quote and the close, a ghosted section numeral, and white rounded cards with a rule border between them.",
+    "namedRules": [
+      {
+        "name": "One Colour per Thing",
+        "rule": "Each viz colour marks one metric, platform or series, in roles.viz order; one item never takes two colours.",
+        "why": "The rotation is what makes the deck feel like a game interface; scrambled, it reads as noise.",
+        "enforcedBy": [
+          "roles.viz"
+        ]
+      },
+      {
+        "name": "Mono Is Metadata",
+        "rule": "IBM Plex Mono only for eyebrows, attributions, dates and status labels; Archivo for anything a reader must read as a sentence.",
+        "why": "Mono reads as system output: right for metadata, tiring for prose.",
+        "enforcedBy": [
+          "typography.familyRequiredPattern",
+          "rules.banOffBrandFontFamilies"
+        ]
+      },
+      {
+        "name": "Full Bleed Is Punctuation",
+        "rule": "Full colour grounds belong to title, section, quote, thesis, media and close; content sits on white or gs-surface.",
+        "why": "Loud grounds mark beats in the pitch; a run of them flattens the rhythm.",
+        "enforcedBy": [
+          "surfaceRhythm.maxRun"
+        ]
+      },
+      {
+        "name": "Rounded, Bordered, Flat",
+        "rule": "Cards are white, gs-rule border, gs-lg radius; the focal card gets a 2 px coloured border, never a fill or a shadow.",
+        "why": "One card construction keeps busy slides calm; the coloured border points without adding weight.",
+        "enforcedBy": [
+          "rules.banStructuralShadows",
+          "rules.banLeftAccentBars"
+        ]
+      },
+      {
+        "name": "The 20 px Floor",
+        "rule": "No text below 20 px on the 1920 canvas, mono labels included.",
+        "why": "Pitch decks are read on laptops and projectors alike; 20 px is the smallest size that survives both.",
+        "enforcedBy": [
+          "typography.minFontSizePx",
+          "rules.enforceFontSizeFloor"
+        ]
+      }
+    ],
+    "dos": [
+      {
+        "do": "Give each headline metric its own viz colour, in roles.viz order.",
+        "dont": "colour body copy or slide titles in viz colours.",
+        "why": "Colour on numbers is the signal; on prose it is decoration."
+      },
+      {
+        "do": "Show people as initials in coloured circles.",
+        "dont": "use emoji or stock photos as icons or portraits.",
+        "why": "The pack declares no photography style and bans emoji; initials keep the team slide in the system."
+      },
+      {
+        "do": "Use the ghost numeral on section dividers only.",
+        "dont": "add decorative glyphs or oversized marks to content slides.",
+        "why": "The numeral is a wayfinding device; repeated as decoration it stops meaning 'new section'."
+      }
+    ],
+    "knownGaps": [
+      "No logo or logo rules.",
+      "No gradient is declared.",
+      "No photography or gameplay-capture style: media templates are placeholders.",
+      "IBM Plex Mono is a template convention, not a declared type step."
+    ],
+    "elevation": [
+      {
+        "level": "page",
+        "build": "white or gs-surface ground",
+        "use": "content slides"
+      },
+      {
+        "level": "card",
+        "build": "white card, 1 px gs-rule border, gs-lg radius",
+        "use": "roadmap, pillars, quotes"
+      },
+      {
+        "level": "focal",
+        "build": "2 px border in a viz or accent colour",
+        "use": "the one card the slide is about"
+      },
+      {
+        "level": "ground",
+        "build": "full gs-deep, gs-primary-mid or gs-accent ground, white type",
+        "use": "title, section, thesis, quote, close"
+      }
+    ]
+  },
+  "surfaceRhythm": {
+    "$comment": "Measured by design-system-forge/scripts/surface_map.py (dominant rendered colour per template); plan_check.py flags a plan whose run of one mode exceeds maxRun. Re-measure with surface_map.py --write after changing a template's ground.",
+    "modes": [
+      "light",
+      "dark",
+      "accent"
+    ],
+    "maxRun": {
+      "dark": 2,
+      "accent": 1
+    },
+    "templates": {
+      "01-title": "dark",
+      "02-section": "accent",
+      "03-stats": "light",
+      "04-two-column": "light",
+      "05-quote": "dark",
+      "06-roadmap": "light",
+      "07-team": "light",
+      "08-closing": "accent",
+      "09-agenda": "light",
+      "10-feature-grid": "light",
+      "11-big-statement": "accent",
+      "12-market-size": "light",
+      "13-comparison-table": "light",
+      "14-timeline": "light",
+      "15-use-of-funds": "light",
+      "16-media-showcase": "dark",
+      "17-testimonial-grid": "light",
+      "18-process-flow": "light",
+      "19-org-chart": "light",
+      "20-risk-table": "light",
+      "21-platforms": "light",
+      "22-hero-still": "dark",
+      "23-spotlight-quote": "dark"
+    }
   }
 }

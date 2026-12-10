@@ -408,6 +408,110 @@ def _probe_raster(path, ev, max_pages):
     ev.notes.append(f"rastered {n} page(s); raster colours are pixels, not declared values")
 
 
+# ── evidence tags ─────────────────────────────────────────────────────────────
+# One vocabulary for every source, mapped onto the declared-vs-inferred line the forge has
+# always drawn:
+#   confirmed  read from a declared theme (theme1.xml, a site's :root custom properties) or
+#              a computed style — what older provenance called "declared"
+#   observed   seen in rendered output (shape fills, PDF vector fills, raster pixels) but not
+#              declared anywhere — what older provenance called "inferred"
+#   inferred   no direct observation: a value the forge derived (a darkened muted), or one a
+#              third party claims (a DESIGN.md) that nothing has checked yet
+# A tag is never upgraded without new evidence: emit_pack.py refuses a decisions.json claim
+# stronger than the evidence unless it names the new source.
+TAGS = ("confirmed", "observed", "inferred")
+
+
+def tag_cluster(cluster, kind):
+    if cluster.get("snapped_to_theme"):
+        return "confirmed", "declared theme colour"
+    if kind == "pdf" and set(cluster.get("kinds") or {}) <= {"raster"}:
+        return "observed", "raster pixels"
+    return "observed", f"{kind} {'vector objects' if kind == 'pdf' else 'shapes and runs'}"
+
+
+# ── DESIGN.md (third-party design description) ────────────────────────────────
+def _mini_yaml(text):
+    """Nested `key: value` maps by indentation — the subset DESIGN.md front matter uses for
+    colors / typography / rounded / spacing. Lists and anchors are skipped, not guessed."""
+    root, stack = {}, [(-1, None)]
+    stack[0] = (-1, root)
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith(("#", "- ")):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        m = re.match(r"\s*([^:]+?)\s*:\s*(.*)$", raw)
+        if not m:
+            continue
+        key, val = m.group(1).strip().strip("'\""), m.group(2).strip()
+        while stack and indent <= stack[-1][0]:
+            stack.pop()
+        parent = stack[-1][1]
+        if val == "" or val in ("|", ">"):
+            node = {}
+            parent[key] = node
+            stack.append((indent, node))
+        else:
+            parent[key] = val.split(" #")[0].strip().strip("'\"")
+    return root
+
+
+def probe_design_md(path, delta_e=3.0):
+    text = open(path, encoding="utf-8").read()
+    m = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, re.S)
+    if not m:
+        sys.exit(f"error: {path} has no YAML front matter (--- … ---); nothing machine-readable to read")
+    fm = _mini_yaml(m.group(1))
+    src = "third-party DESIGN.md, unverified"
+    colors, seen = [], {}
+    for name, val in (fm.get("colors") or {}).items():
+        hm = re.match(r"^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$", str(val))
+        if not hm:
+            continue
+        h = hm.group(1)
+        h = "#" + ("".join(c * 2 for c in h) if len(h) == 3 else h).upper()
+        if h in seen:
+            seen[h]["names"].append(name)
+            continue
+        c = {"hex": h, "snapped_to_theme": None, "area_weight": 0.0, "count": 1, "pages": 0,
+             "kinds": {"third-party": 1}, "variants": [], "names": [name],
+             "tag": "inferred", "tag_source": src}
+        seen[h] = c
+        colors.append(c)
+    type_steps, fonts = [], {}
+    for name, spec in (fm.get("typography") or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        size = re.match(r"^([\d.]+)\s*(px|rem)?$", str(spec.get("fontSize", "")))
+        if not size:
+            continue
+        px = float(size.group(1)) * (16 if size.group(2) == "rem" else 1)
+        fam = norm_font(str(spec.get("fontFamily", "?")).split(",")[0].strip().strip("'\""))
+        fonts[fam] = fonts.get(fam, 0) + 1
+        type_steps.append({"px": round(px, 1), "count": 1, "pages": 0, "fonts": {fam: 1},
+                           "samples": [name], "lineHeight": spec.get("lineHeight"),
+                           "weight": spec.get("fontWeight"), "tag": "inferred", "tag_source": src})
+    type_steps.sort(key=lambda s: -s["px"])
+    return {
+        "source": {"path": path, "kind": "design-md", "observations": len(colors), "thirdParty": True},
+        "theme": {"colors": {}, "fonts": {}},
+        "colors": colors,
+        "dropped_as_noise": 0,
+        "type": type_steps,
+        "fonts": fonts,
+        "gradients": [],
+        "radii": dict(fm.get("rounded") or {}),
+        "spacing": dict(fm.get("spacing") or {}),
+        "missing": [{"item": i, "why": "a DESIGN.md describes a product or website, not a slide system"}
+                    for i in ("logo usage rules", "slide grid", "type floors at slide canvas size",
+                              "chart colours")],
+        "notes": ["DESIGN.md front matter: values DECLARED BY A THIRD PARTY and unverified — every "
+                  "one is tagged inferred. Confirm against the brand's own deck, PDF or live site "
+                  "(probe_site.py) before trusting any of them; the prose below the front matter "
+                  "is someone's reading of the brand, never evidence for a token or a rule"],
+    }
+
+
 # ── main ───────────────────────────────────────────────────────────────────────
 def parse_pages(spec):
     if not spec:
@@ -433,6 +537,19 @@ def main():
     ext = os.path.splitext(src)[1].lower()
     max_pages = parse_pages(args.pages)
 
+    if ext in (".md", ".markdown"):
+        out = probe_design_md(src, args.delta_e)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(out, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        print(f"design-md: {len(out['colors'])} colour(s), {len(out['type'])} type step(s), "
+              f"{len(out['radii'])} radius / {len(out['spacing'])} spacing value(s) — all tagged "
+              f"inferred (declared by a third party, unverified)")
+        for n in out["notes"]:
+            print(f"  note: {n}")
+        print(f"-> {args.out}")
+        return
+
     ev = Evidence()
     theme = {"colors": {}, "fonts": {}}
     if ext in (".pptx", ".potx"):
@@ -442,11 +559,16 @@ def main():
         probe_pdf(src, ev, max_pages, args.raster)
         kind = "pdf"
     else:
-        sys.exit(f"error: unsupported source {ext} — this skill reads .pptx, .potx or .pdf")
+        sys.exit(f"error: unsupported source {ext} — this probe reads .pptx, .potx, .pdf or a "
+                 f"DESIGN.md (.md); a website goes through probe_site.py")
 
     colors, dropped = ev.cluster_colors(args.delta_e, args.min_area,
                                         snap_to=list(theme["colors"].values()))
+    for c in colors:
+        c["tag"], c["tag_source"] = tag_cluster(c, kind)
     ramp = ev.type_ramp()
+    for s in ramp:
+        s["tag"] = "observed"
     out = {
         "source": {"path": src, "kind": kind, "observations": len(ev.colors)},
         "theme": theme,

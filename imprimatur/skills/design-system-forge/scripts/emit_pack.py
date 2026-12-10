@@ -37,6 +37,101 @@ def die(msg):
     sys.exit(f"error: {msg}")
 
 
+TAGS = ("confirmed", "observed", "inferred")
+TAG_RANK = {"inferred": 0, "observed": 1, "confirmed": 2}
+
+
+def _px(v):
+    try:
+        return float(str(v).replace("px", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def evidence_tags(ev, dec, colors, authored):
+    """One evidence tag per colour token and type step (see probe_brand.py § evidence tags).
+
+    The tag comes from the evidence, not from the decisions: a token whose hex the probe saw
+    takes that cluster's tag; one it never saw (a darkened muted, a chosen tint) is inferred.
+    decisions.json may DOWNGRADE a tag (`"evidence": {"colors": {"muted": {"tag": "inferred",
+    "source": "darkened to 4.6:1"}}}`) but an UPGRADE is refused unless the claim names the
+    new evidence (`"newEvidence": "brand guidelines p.12 lists it"`) — a tag is never
+    upgraded on say-so. Returns (block, warnings).
+    """
+    warnings = []
+    kind = (ev.get("source") or {}).get("kind", "")
+    by_hex = {c["hex"].upper(): c for c in ev.get("colors", [])}
+    tag_c = {}
+    for name, hexv in colors.items():
+        c = by_hex.get(str(hexv).upper())
+        if authored:
+            tag_c[name] = {"tag": "inferred", "source": "authored design decision"}
+        elif c:
+            tag = c.get("tag") or ("confirmed" if c.get("snapped_to_theme") else "observed")
+            tag_c[name] = {"tag": tag, "source": c.get("tag_source") or
+                           ("declared theme colour" if tag == "confirmed" else f"seen in the {kind} source")}
+        else:
+            tag_c[name] = {"tag": "inferred", "source": "no probe observation — derived or chosen"}
+    ramp = ev.get("type") or []
+    tag_s = {}
+    for name, st in (dec.get("typeScale") or {}).items():
+        px = _px(st.get("size"))
+        hit = next((s for s in ramp if px is not None and abs(float(s.get("px", -99)) - px) <= 0.6), None)
+        if authored or not hit:
+            tag_s[name] = {"tag": "inferred", "source": "authored design decision" if authored
+                           else "no observed size within 0.6 px — chosen or scaled"}
+        else:
+            tag = hit.get("tag") or ("confirmed" if kind == "site" else "observed")
+            tag_s[name] = {"tag": tag, "source": hit.get("tag_source") or f"{hit.get('count', '?')} run(s) "
+                           f"on {hit.get('pages', '?')} page(s) of the {kind} source"}
+    claims = dec.get("evidence") or {}
+    for section, target in (("colors", tag_c), ("typeScale", tag_s)):
+        for name, claim in (claims.get(section) or {}).items():
+            if name not in target:
+                warnings.append(f"evidence.{section}.{name}: no such {section} entry — claim ignored")
+                continue
+            claim = claim if isinstance(claim, dict) else {"tag": claim}
+            want, have = claim.get("tag"), target[name]["tag"]
+            if want not in TAGS:
+                die(f"evidence.{section}.{name}: tag {want!r} is not one of {TAGS}")
+            if TAG_RANK[want] > TAG_RANK[have]:
+                if claim.get("newEvidence"):
+                    target[name] = {"tag": want, "source": f"new evidence: {claim['newEvidence']}"}
+                else:
+                    warnings.append(f"evidence.{section}.{name}: refused upgrade {have} -> {want} "
+                                    f"(name the new evidence in `newEvidence` to upgrade)")
+            elif want != have or claim.get("source"):
+                target[name] = {"tag": want, "source": claim.get("source") or f"downgraded from {have}"}
+    counts = {t: 0 for t in TAGS}
+    for rec in list(tag_c.values()) + list(tag_s.values()):
+        counts[rec["tag"]] += 1
+    return {"$comment": "Evidence tag per token and type step: confirmed = read from a declared "
+                        "theme or a computed style; observed = seen in rendered output; inferred = "
+                        "no direct observation. Written by emit_pack.py from the probe evidence; "
+                        "never upgrade a tag by hand without new evidence.",
+            "colors": tag_c, "typeScale": tag_s, "counts": counts}, warnings
+
+
+def known_gaps(ev, dec, roles):
+    """What the source did not declare, stated so designers do not invent around it.
+    Derived from the evidence and the decisions, never from the brand's name."""
+    gaps = []
+    for m in ev.get("missing") or []:
+        gaps.append(f"{m['item'][0].upper() + m['item'][1:]}: not in the source ({m.get('why', '')})"
+                     .replace(" ()", ""))
+    kind = (ev.get("source") or {}).get("kind")
+    if kind == "pdf" and not ev.get("gradients"):
+        gaps.append("Gradients: none readable from a PDF export; do not conclude the brand has none")
+    if not dec.get("logo") and not any("logo" in g.lower() for g in gaps):
+        gaps.append("Logo usage rules: not declared; never draw, trace or type a logo")
+    if not roles.get("viz") and not any("chart" in g.lower() for g in gaps):
+        gaps.append("Chart colours: no viz order declared")
+    for role in ("primary", "ink", "body", "muted", "rule", "surface"):
+        if role not in roles:
+            gaps.append(f"Role `{role}`: unfilled")
+    return gaps
+
+
 def default_motion_block(prefix, scale_names, footer=None):
     """A calm, brand-neutral motion language bound to THIS pack's class names.
 
@@ -204,8 +299,30 @@ def write_pack_skill(out, dec, prefix, colors, roles, gradients, typo, built, ma
         lines.append(f"| `templates/{t['file']}` | {t['description']} |")
     lines += ["", "These are a floor, not a ceiling: they are generated from this pack's tokens so "
                   "they are correct and on-brand, not so they are the best possible slide. A brief "
-                  "that deserves a bespoke layout should get one.",
-              "", "## Where the craft rules live", "",
+                  "that deserves a bespoke layout should get one."]
+    prose = manifest.get("prose") or {}
+    if prose.get("character"):
+        lines += ["", "## Character", "", prose["character"]]
+    if prose.get("namedRules"):
+        lines += ["", "## Named rules", "",
+                  "Cite a rule by name; design-crit does (`pack_brief.py --prose`)."]
+        for r in prose["namedRules"]:
+            enf = r.get("enforcedBy") or []
+            lines.append(f"- **{r['name']}** — {r.get('rule', '')} *Why:* {r.get('why', '—')}"
+                         + (f" Enforced by: {', '.join(enf)}." if enf else "")
+                         + (f" Evidence ({r.get('tag', 'inferred')}): {r['evidence']}." if r.get("evidence") else ""))
+    if prose.get("dos"):
+        lines += ["", "## Do's and don'ts", "", "| do | don't | why |", "|---|---|---|"]
+        for d in prose["dos"]:
+            lines.append(f"| {d.get('do', '')} | {d.get('dont', '')} | {d.get('why', '')} |")
+    if prose.get("knownGaps"):
+        lines += ["", "## Known gaps", "", "Not declared by the source. Do not invent around them; ask.", ""]
+        lines += [f"- {g}" for g in prose["knownGaps"]]
+    if prose.get("elevation"):
+        lines += ["", "## Elevation", ""]
+        lines += [f"- **{e['level']}** — {e.get('build', '')}" + (f" ({e['use']})" if e.get("use") else "")
+                  for e in prose["elevation"]]
+    lines += ["", "## Where the craft rules live", "",
               "Layout, typography practice, SVG and chart rules are brand-independent and live once "
               "in the engine, at `references/design-craft.md`. This file is only the brand half.", ""]
     with open(os.path.join(out, "SKILL.md"), "w", encoding="utf-8") as f:
@@ -395,7 +512,8 @@ def main():
                     "pipeline's licence. Confirm redistribution rights before sharing.",
         }),
     }
-    for extra in ("svg", "pptx", "charts", "iconPolicy", "editor", "exemptions", "ruleNotes"):
+    for extra in ("svg", "pptx", "charts", "iconPolicy", "editor", "exemptions", "ruleNotes",
+                  "copy", "textLayout", "waivers"):  # optional engine blocks, passed through as stated
         if extra in dec:
             manifest[extra] = dec[extra]
     # deck-motion (contract 1.1, optional): how this brand MOVES. The engine's choreograph.py
@@ -409,11 +527,39 @@ def main():
         manifest["motion"] = dec["motion"]
     else:
         manifest["motion"] = default_motion_block(prefix, list((dec.get("typeScale") or {}).keys()), footer)
+
+    authored = ev["source"]["kind"] == "authored"
+    # Prose layer (optional): the forge's drafted character / named rules / do's and don'ts,
+    # passed through from decisions.json; every drafted rule of an extracted pack must say
+    # what evidence it rests on. Known gaps are DERIVED here from what the source lacked, and
+    # merged with any the forge wrote.
+    prose = dict(dec.get("prose") or {})
+    if not authored:
+        for r in prose.get("namedRules") or []:
+            r.setdefault("tag", "inferred")
+            if r.get("tag") not in TAGS:
+                die(f"prose rule {r.get('name')!r}: tag {r.get('tag')!r} is not one of {TAGS}")
+            if not r.get("evidence"):
+                print(f"  warn: drafted rule {r.get('name')!r} names no evidence — a rule must rest on "
+                      f"what the source shows, never on the brand's name or reputation", file=sys.stderr)
+        gaps = list(prose.get("knownGaps") or [])
+        for g in known_gaps(ev, dec, roles):
+            if g.split(":")[0].lower() not in " ".join(gaps).lower():
+                gaps.append(g)
+        if gaps:
+            prose["knownGaps"] = gaps
+    if prose:
+        manifest["prose"] = prose
+    if isinstance(dec.get("surfaceRhythm"), dict):
+        manifest["surfaceRhythm"] = dec["surfaceRhythm"]
+    tag_block, tag_warn = evidence_tags(ev, dec, colors, authored)
+    for w in tag_warn:
+        print(f"  warn: {w}", file=sys.stderr)
+    manifest["evidence"] = tag_block
     with open(os.path.join(out, "design-system.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write("\n")
 
-    authored = ev["source"]["kind"] == "authored"
     write_pack_skill(out, dec, prefix, colors, roles, gradients, typo, built, manifest)
 
     lines = [f"# Provenance — {dec['name']}", ""]
@@ -424,29 +570,51 @@ def main():
     else:
         lines += [f"Source: `{ev['source']['path']}` ({ev['source']['kind']}, "
                   f"{ev['source']['observations']} colour observations)", ""]
-    if ev.get("theme", {}).get("colors"):
-        lines += ["The source declared a theme, so colours marked **declared** below are the "
-                  "brand's own values, not inferences.", ""]
+    tc = tag_block["counts"]
+    lines += [f"**Evidence tags:** {tc['confirmed']} confirmed · {tc['observed']} observed · "
+              f"{tc['inferred']} inferred (colour tokens and type steps). *confirmed* = read from a "
+              "declared theme or a computed style (older provenance said \"declared\"); *observed* "
+              "= seen in rendered output but declared nowhere (older provenance said \"inferred\"); "
+              "*inferred* = no direct observation: derived, chosen, or claimed by a third party. "
+              "A tag is never upgraded without new evidence.", ""]
+    if (ev.get("source") or {}).get("thirdParty"):
+        lines += ["The source is a **third-party description** (a DESIGN.md): every value in it is "
+                  "someone's claim about the brand, unverified until a deck, PDF or the live site "
+                  "confirms it.", ""]
     if authored:
-        lines += ["| token | hex |", "|---|---|"]
+        lines += ["| token | hex | tag |", "|---|---|---|"]
         for name, hexv in colors.items():
-            lines.append(f"| `{prefix}-{name}` | {hexv} |")
+            lines.append(f"| `{prefix}-{name}` | {hexv} | inferred |")
     else:
-        lines += ["| token | hex | source | area weight | pages |", "|---|---|---|---|---|"]
+        lines += ["| token | hex | tag | source | area weight | pages |", "|---|---|---|---|---|---|"]
     by_hex = {c["hex"].upper(): c for c in ev.get("colors", [])}
     for name, hexv in ({} if authored else colors).items():
         c = by_hex.get(hexv.upper())
         if c:
-            src = "declared" if c.get("snapped_to_theme") else "inferred"
+            src = tag_block["colors"][name]["source"]
             # Read the weight defensively: an evidence file written by an older probe uses
             # the previous field name, and provenance is not worth crashing a whole pack
             # over. Missing weight prints as unknown rather than taking the run down.
             w = c.get("area_weight", c.get("area_share"))
             w_txt = f"{w:.4f}" if isinstance(w, (int, float)) else "—"
-            lines.append(f"| `{prefix}-{name}` | {hexv} | {src} | "
+            lines.append(f"| `{prefix}-{name}` | {hexv} | {tag_block['colors'][name]['tag']} | {src} | "
                          f"{w_txt} | {c.get('pages', '—')} |")
         else:
-            lines.append(f"| `{prefix}-{name}` | {hexv} | **no evidence — justify or drop** | — | — |")
+            rec = tag_block["colors"][name]
+            label = (rec["source"] if rec["tag"] != "inferred"
+                     else f"**no evidence — justify or drop** ({rec['source']})")
+            lines.append(f"| `{prefix}-{name}` | {hexv} | {rec['tag']} | {label} | — | — |")
+    lines += ["", "| type step | size | tag | source |", "|---|---|---|---|"]
+    for name, st in (dec.get("typeScale") or {}).items():
+        rec = tag_block["typeScale"].get(name, {})
+        lines.append(f"| `{prefix}-{name}` | {st.get('size', '')} | {rec.get('tag', '—')} | {rec.get('source', '')} |")
+    if (manifest.get("prose") or {}).get("namedRules"):
+        lines += ["", "## Drafted rules and their evidence", "", "| rule | tag | evidence |", "|---|---|---|"]
+        for r in manifest["prose"]["namedRules"]:
+            lines.append(f"| {r['name']} | {r.get('tag', 'inferred')} | {r.get('evidence') or '**none named**'} |")
+    if ev.get("missing"):
+        lines += ["", "## Not in the source (flagged, never guessed)", ""]
+        lines += [f"- **{m['item']}** — {m.get('why', '')}" for m in ev["missing"]]
     lines += ["", f"Dropped as noise during probing: {ev.get('dropped_as_noise', 0)} colour cluster(s).", ""]
     if ev.get("notes"):
         lines += ["## Probe notes", ""] + [f"- {n}" for n in ev["notes"]] + [""]
@@ -462,7 +630,11 @@ def main():
     if unevidenced:
         print(f"  warn: {len(unevidenced)} token(s) with no probe evidence: "
               f"{', '.join(unevidenced)}", file=sys.stderr)
-    print("  next: verify_pack.py --pack " + out)
+    tc = tag_block["counts"]
+    print(f"  evidence tags: {tc['confirmed']} confirmed, {tc['observed']} observed, {tc['inferred']} inferred"
+          + (f"; {len(manifest['prose'].get('knownGaps') or [])} known gap(s) in prose"
+             if manifest.get("prose") else ""))
+    print("  next: surface_map.py --pack " + out + " --write, then verify_pack.py --pack " + out)
 
 
 if __name__ == "__main__":

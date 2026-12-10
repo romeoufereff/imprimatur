@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Beta</title>
+<!-- verify_pdf_export.py fixture: a plain 1920×1080 slide, no pack, no network.
+     test_verify_pdf_export.py copies it into a scratch deck as 02-beta.html. -->
+<style>
+  html, body { margin: 0; background: #ffffff; }
+  #slide { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+           font-family: Helvetica, Arial, sans-serif; color: #1a1a2e; }
+  .side { position: absolute; right: 0; top: 0; width: 640px; height: 1080px; background: #c0392b; }
+  h1 { position: absolute; left: 120px; top: 160px; margin: 0; font-size: 80px; }
+  p { position: absolute; left: 120px; top: 360px; margin: 0; width: 1000px; font-size: 40px; line-height: 1.4; }
+</style></head>
+<body><div id="slide">
+  <div class="side"></div>
+  <h1>Beta: the second page</h1>
+  <p>Two slides are enough to tell a right page from a swapped one, and a stale one from a fresh one.</p>
+</div></body></html>

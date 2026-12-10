@@ -20,7 +20,7 @@ ECharts container, and those stay vector pictures (`--native-charts` makes them 
 charts) because exploded series paths are neither a chart nor a diagram anyone edits.
 Hand-drawn SVGs convert at any density up to MAX_ELEMENTS, a safety ceiling against
 illustration-sized artwork, not a chart test: until 1.6.4 the cap was 150 and doubled as
-the chart test, so the 1&1 roadmap's knowledge-graph row (180 elements) became a picture
+the chart test, so a client roadmap's knowledge-graph row (180 elements) became a picture
 while a 42-element ECharts chart converted. Authors override either way with
 `data-pptx="shapes"` / `data-pptx="picture"` on the <svg> or any ancestor.
 
@@ -57,10 +57,13 @@ import xml.etree.ElementTree as ET
 # directory. See scripts/_paths.py.
 _here = os.path.dirname(os.path.abspath(__file__))
 _probe = _here
-while not os.path.isdir(os.path.join(_probe, ".claude-plugin")):
+while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
     _parent = os.path.dirname(_probe)
     if _parent == _probe:
-        raise RuntimeError(f"No .claude-plugin/ found above {_here}")
+        _probe = os.environ.get("IMPRIMATUR_ROOT", "")
+        if not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
+            raise RuntimeError(f"No scripts/_paths.py found above {_here}; set IMPRIMATUR_ROOT")
+        break
     _probe = _parent
 sys.path.insert(0, os.path.join(_probe, "scripts"))
 from ds_config import load as _load_ds  # noqa: E402
@@ -72,7 +75,7 @@ from gradients import remap_stops, user_space_window  # noqa: E402
 _TEXT_FONT = _load_ds().get("typography.familyLabel", "sans-serif")
 
 # Safety ceiling for hand-drawn SVGs — see picture_reason(). 2.5x the densest diagram
-# seen so far (1&1 knowledge-graph row, 180); each element becomes a PowerPoint shape.
+# seen so far (a client roadmap's knowledge-graph row, 180); each element becomes a PowerPoint shape.
 MAX_ELEMENTS = 500
 PAINT_TAGS = ('rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text')
 

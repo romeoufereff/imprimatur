@@ -53,10 +53,9 @@ def find_validator(explicit=None):
     """Locate the engine's validate.py.
 
     Order matters. The engine that ships beside this script is the one the pack will
-    actually face, so it wins outright. Only if that is missing do we look at what is
-    installed — and there, an ambiguous match is refused rather than resolved by picking
-    the shortest path, which used to bind the acceptance test to whichever unrelated deck
-    pipeline happened to sort first and still print ACCEPTED.
+    actually face, so it wins outright. Only if that is missing is `$IMPRIMATUR_ROOT`
+    asked. No install folder is searched: that search once bound the acceptance test to
+    whichever unrelated deck pipeline happened to sort first and still printed ACCEPTED.
     """
     if explicit:
         cand = os.path.join(os.path.expanduser(explicit), "scripts", "validate.py")
@@ -65,29 +64,21 @@ def find_validator(explicit=None):
     # 1. the sibling engine in this repository
     probe = os.path.dirname(os.path.abspath(__file__))
     while probe != os.path.dirname(probe):
-        if os.path.isdir(os.path.join(probe, ".claude-plugin")):
+        if os.path.isfile(os.path.join(probe, "scripts", "_paths.py")):
             cand = os.path.join(probe, "scripts", "validate.py")
             if os.path.isfile(cand):
                 return cand
             break
         probe = os.path.dirname(probe)
 
-    # 2. anything installed, but only if the answer is unambiguous
-    hits = []
-    for root in (os.path.expanduser("~/.claude/skills"), os.path.expanduser("~/.claude/plugins")):
-        hits += glob.glob(os.path.join(root, "**", "scripts", "validate.py"), recursive=True)
-    hits = sorted({h for h in hits
-                   if os.path.isfile(os.path.join(os.path.dirname(h), "ds_config.py"))})
-    if len(hits) == 1:
-        return hits[0]
-    if len(hits) > 1:
-        listing = "\n".join(f"    {h}" for h in hits)
-        sys.exit(
-            "Ambiguous engine: found more than one validate.py and cannot tell which one\n"
-            "this pack will face in production. Verifying against the wrong engine would\n"
-            "report a pass that means nothing, so pass --orchestrator explicitly.\n\n"
-            f"{listing}"
-        )
+    # 2. $IMPRIMATUR_ROOT — where `imprimatur doctor` says the engine is. No search of an
+    # agent's install folders: those differ per agent, and a search there used to bind the
+    # acceptance test to whichever copy it met.
+    env = os.environ.get("IMPRIMATUR_ROOT")
+    if env:
+        cand = os.path.join(os.path.expanduser(env), "scripts", "validate.py")
+        if os.path.isfile(cand):
+            return cand
     return None
 
 
@@ -173,9 +164,53 @@ def check_fonts(pack, manifest):
 
     return problems, warnings
 
+def check_links_and_copies(pack):
+    """Problems: a symlink anywhere in the pack, or a folder under templates/ that shares its
+    name with a top-level folder of the pack (templates/fonts beside fonts/) but differs
+    from it.
+
+    Templates load `fonts/x.woff2` relative to themselves, so a pack keeps a copy of its
+    fonts under templates/. Until 1.10 that was a symlink; an agent that installs a copy of
+    the folder may drop a link, and some refuse one, so the pack now holds real copies and
+    this check keeps each copy byte-identical to the folder it copies."""
+    import filecmp
+    problems = []
+    for dirpath, dirnames, filenames in os.walk(pack):
+        for name in dirnames + filenames:
+            p = os.path.join(dirpath, name)
+            if os.path.islink(p):
+                problems.append(f"symlink {os.path.relpath(p, pack)} -> {os.readlink(p)}: replace it "
+                                f"with a copy of what it points at")
+    tdir = os.path.join(pack, "templates")
+    if not os.path.isdir(tdir):
+        return problems
+    for name in sorted(os.listdir(tdir)):
+        copy, source = os.path.join(tdir, name), os.path.join(pack, name)
+        if not (os.path.isdir(copy) and os.path.isdir(source)) or os.path.islink(copy):
+            continue
+        diffs = []
+
+        def walk(cmp, rel=""):
+            diffs.extend(os.path.join(rel, x) for x in cmp.left_only + cmp.right_only + cmp.diff_files
+                         + cmp.funny_files)
+            for sub, c in cmp.subdirs.items():
+                walk(c, os.path.join(rel, sub))
+        cmp = filecmp.dircmp(source, copy, ignore=[".DS_Store"])
+        walk(cmp)
+        # dircmp compares by stat signature; settle "same size, same mtime" by content
+        diffs += [x for x in cmp.same_files
+                  if not filecmp.cmp(os.path.join(source, x), os.path.join(copy, x), shallow=False)]
+        if diffs:
+            problems.append(f"templates/{name}/ is not an exact copy of {name}/: "
+                            f"{', '.join(sorted(diffs)[:5])}{' …' if len(diffs) > 5 else ''} — "
+                            f"re-copy it: rm -r templates/{name} && cp -R {name} templates/{name}")
+    return problems
+
+
 def check_contract(pack):
     """Returns (problems, warnings, manifest)."""
     problems, warnings = [], []
+    problems += check_links_and_copies(pack)
     for name in REQUIRED_FILES:
         if not os.path.isfile(os.path.join(pack, name)):
             problems.append(f"missing {name}")
@@ -267,6 +302,23 @@ def check_contract(pack):
     fp, fw = check_fonts(pack, m)
     problems += fp
     warnings += fw
+
+    # Optional layers (prose, surfaceRhythm, evidence tags): checked only when present, so a
+    # pack without them validates exactly as before. Rules in pack_layers.py.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pack_layers
+    stems = [os.path.splitext(os.path.basename(p))[0]
+             for p in glob.glob(os.path.join(pack, "templates", "*.html"))]
+    token_names = sorted(set(re.findall(r"'" + re.escape(prefix) + r"-([\w-]+)'\s*:\s*'#", cfg))) \
+        if prefix else None
+    scale_names = sorted(set(re.findall(r"'" + re.escape(prefix) + r"-([\w-]+)'\s*:\s*\[\s*'", cfg))) \
+        if prefix else None
+    for fn, args in ((pack_layers.check_prose, (m,)),
+                     (pack_layers.check_surface_rhythm, (m, stems)),
+                     (pack_layers.check_evidence, (m, token_names, scale_names))):
+        lp, lw = fn(*args)
+        problems += lp
+        warnings += lw
 
     return problems, warnings, m
 

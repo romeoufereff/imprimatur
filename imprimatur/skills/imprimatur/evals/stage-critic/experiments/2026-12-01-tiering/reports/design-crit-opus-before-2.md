@@ -1,0 +1,14 @@
+| slide | verdict | top finding (framework / tell) | fix |
+|---|---|---|---|
+| 01 | PASS | — | — |
+| 02 | REVISE | The title is a label, "Current situation" (4). It fails the swap test and leaves the planned focal, the title claim, with no claim in it. | Title: "Every fresh order is built on sales data that is already a day old" |
+| 03 | PASS | minor: "Fresh is where a day-old order costs the most." claims importance without adding content (9) | cut that sentence and keep the figure, the ambient comparison and the source line. Designer's call. |
+| 04 | REVISE | Card-in-card: the "What the manager sees" box has its own 1px border inside the bordered pilot panel (tell). That makes a third panel level, which breaks Named rule: Square and Flat ("printed report pages"). | Remove the inner box. Add its line to the pilot list as a third bullet, so the panel matches the template's two-panel build. |
+| 05 | PASS | minor: the decor numeral "02" suggests a chapter 01 divider that the deck does not have (10) | drop the numeral, or keep it only if the cover counts as chapter 01. Designer's call. |
+| 06 | REVISE | Hero-less: the four columns are identical, so the planned focal ("Drafted order", the change managers notice first) does not lead (1). Also, the title is set at `text-acme-h2`, the same tier as the column heads, where the template uses `text-acme-title` (2). | Fill column 1 with `bg-acme-surface` (no border, the pack's surface elevation) and reset the h2 to `text-acme-title` |
+| 07 | REVISE | Accent with two meanings: the step 04 "Send" chip is a filled `bg-acme-primary` while its text says "Runs on its own". The legend defines that blue fill as "A manager decides", so Approve is no longer the only blue step (tell / One Blue Voice). | Restyle the step 04 chip to `border border-acme-rule text-acme-muted`, the same as steps 01–02 |
+| 08 | REVISE | The content contradicts the plan and the ask (4/10). "Pilot shelves ran as empty as the rest… did not move" puts blue on "as empty". The planned focal is the drop from 4.1% to 2.3%, and as written the slide argues against the decision the deck asks for. | Title: "In the twelve pilot stores, fresh stock-outs at open fell from 4.1% to <span class=text-acme-primary>2.3%</span> in eight weeks." Supporting line: "We ask to move all 140 stores to the hourly feed." |
+
+Deck-level: plan_check.py → PASS (VARIANCE=low, 8 slides)
+Deck-level tells: The ask appears only on the cover (01) and never after the proof, although the outcome is a decision and must-have 3 is "the pilot result and the ask". The supporting line on 08 above closes that gap at no cost. There is no template monotony or wall of cards. The hero moments are 03 (figure) and 05 (divider).
+Verdict: deck-level REVISE (08 contradicts the plan's result, and 04/06/07 break the pack's card or accent vocabulary)

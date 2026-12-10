@@ -86,10 +86,30 @@ shows the measurement pattern.
 
 ## Voice and tone
 
-- Third person, noun-led. No "you", no "we" in body copy.
-- Bullets read as **facts that landed**, not promises that aspire.
-- **Never use:** "leverage", "synergy", "transformative", "unprecedented", "unlock",
-  "ecosystem", "exciting", or exclamation marks (except "Thank you!" on the closing slide).
+Slide text should read as if a person in the room wrote it. The decisions that make it so
+are taken in the outline; the reasons and the full list are in `human-voice.md` (this folder).
+On the slide:
+
+- Bullets read as **facts that landed**, not promises that aspire, and each carries its
+  content: "three weeks lost, nobody owned the mapping file", never "ownership is critical".
+- No line that explains the slide: no takeaway strip, no "this highlights the importance of".
+- Name the thing (the system, the date, the figure, the person) exactly as the brief gives
+  it. Never invent one, and never round or reword a figure.
+- Keep lists as long as the facts are. Do not pad to three, trim to three, or recast every
+  bullet into one mould.
+- "You" and "we" are allowed in a title or an ask where a person would say them. Body
+  bullets stay noun-led facts. A brief's `voice` or a pack that asks for the third person
+  wins.
+- No buzzwords, placeholders or stock names, and rhetorical devices ("Not X. Y.", "where X
+  meets Y", "No X, no Y", two-fragment titles) at most once or twice a deck: the list and the
+  budgets are `{PLUGIN}/scripts/check_copy.py`'s (the pack can extend them under `copy`), and
+  `qa.py` and the slide-write hook run it — don't keep a copy of the list here. The same
+  script warns on stock vocabulary, vague referents ("a leading provider"), unmeasured
+  "significant" claims, signposts, takeaway lines and colon reveals: reread the line, then
+  fix it with the plain word, not a rarer synonym.
+- No exclamation marks (except "Thank you!" on the closing slide).
+- A copy finding the owner accepts (a client's own tagline) goes on record in the deck's
+  `waivers.json`, never as a silent rewrite: see `{PLUGIN}/scripts/waivers.py`.
 
 ---
 

@@ -1,0 +1,23 @@
+[
+  {"query": "the client wants an editable version so their team can tweak the numbers. pptx please", "should_trigger": true},
+  {"query": "make it a powerpoint, they won't open html", "should_trigger": true},
+  {"query": "export the reviewed deck to pptx and keep the diagrams as shapes they can move, not pictures", "should_trigger": true},
+  {"query": "can you give me both: the pdf for reading and a pptx their PMO can edit", "should_trigger": true},
+  {"query": "the donut on slide 6 came out as a flat picture in the pptx, it should be native shapes. re-export", "should_trigger": true},
+  {"query": "export with real charts so finance can change the series data inside PowerPoint", "should_trigger": true},
+  {"query": "titles in the exported pptx are way too big and wrap into the body text. redo the export", "should_trigger": true},
+  {"query": "we need the ops-review deck as a .pptx for the steering pack, text has to stay editable", "should_trigger": true},
+  {"query": "put my speaker notes into the powerpoint export, they're in an aside on each slide", "should_trigger": true},
+
+  {"query": "export the deck to pdf, pixel-perfect, it's going to the printer", "should_trigger": false},
+  {"query": "one html file they can open anywhere, with the animations still working", "should_trigger": false},
+  {"query": "open Q4_Board_Pack.pptx and pull every headcount number into a table", "should_trigger": false},
+  {"query": "fix the typos on slide 3 of Supplier_Review_v2.pptx and save it", "should_trigger": false},
+  {"query": "merge these two powerpoints into one deck and renumber the slides", "should_trigger": false},
+  {"query": "build a new 8-slide deck for the partner meeting next week", "should_trigger": false},
+  {"query": "turn the client's master template .potx into a design-system pack we can build decks with", "should_trigger": false},
+  {"query": "make me a bar chart of monthly ingestion volumes in excel", "should_trigger": false},
+  {"query": "the review page still shows 2 open comments, apply them", "should_trigger": false},
+  {"query": "write speaker notes for each slide, conversational, about a minute per slide", "should_trigger": false},
+  {"query": "convert this pptx someone sent me into html slides I can put in a browser", "should_trigger": false}
+]

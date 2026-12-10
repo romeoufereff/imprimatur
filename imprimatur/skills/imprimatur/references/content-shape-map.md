@@ -4,7 +4,7 @@ Used twice in the pipeline:
 
 - **Orchestrator, phase 4a (design plan).** For every SLIDE BRIEF in `narrative-outline.md`,
   read the `Structure:` + `Visual:` lines, find the content shape below, and pick the pack
-  template that provides that layout from `python3 {PLUGIN}/scripts/pack_inventory.py`. Lock
+  template that provides that layout from `python3 {PLUGIN}/scripts/pack_inventory.py --deck-dir {DECK}`. Lock
   the choice in `design-decisions.md` before any designer is spawned.
 - **Designer, only on escalation.** A designer re-maps a slide only when the locked template
   cannot hold the brief (density overflow, no focal point) — it says so in its report and

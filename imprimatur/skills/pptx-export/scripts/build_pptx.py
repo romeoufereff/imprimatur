@@ -59,10 +59,13 @@ SVG_EXT_URI = '{96DAC541-7B7A-4930-B5D3-8C156C88E4B4}'
 # directory. See scripts/_paths.py.
 _here = os.path.dirname(os.path.abspath(__file__))
 _probe = _here
-while not os.path.isdir(os.path.join(_probe, ".claude-plugin")):
+while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
     _parent = os.path.dirname(_probe)
     if _parent == _probe:
-        raise RuntimeError(f"No .claude-plugin/ found above {_here}")
+        _probe = os.environ.get("IMPRIMATUR_ROOT", "")
+        if not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
+            raise RuntimeError(f"No scripts/_paths.py found above {_here}; set IMPRIMATUR_ROOT")
+        break
     _probe = _parent
 sys.path.insert(0, os.path.join(_probe, "scripts"))
 from ds_config import load as _load_ds  # noqa: E402
@@ -683,6 +686,25 @@ def build(ir_paths, output, svg_mode='shapes'):
     return len(ir_paths)
 
 
+def _require_export(deck_dir, who):
+    """The export door (scripts/gates.py): refuses with exit 2 unless the deck passes every
+    check export requires, and also when the check cannot run. Hooks or no hooks."""
+    import os as _os
+    probe = _os.path.dirname(_os.path.abspath(__file__))
+    while not _os.path.isfile(_os.path.join(probe, "scripts", "_paths.py")):
+        parent = _os.path.dirname(probe)
+        if parent == probe:
+            probe = _os.environ.get("IMPRIMATUR_ROOT", "")
+            break
+        probe = parent
+    try:
+        sys.path.insert(0, _os.path.join(probe, "scripts"))
+        import gates
+    except Exception as e:  # noqa: BLE001 — fail closed: no door, no export
+        sys.exit(f"{who}: BLOCKED — the export check cannot run ({e}); run imprimatur doctor")
+    gates.require_export(deck_dir, who)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ir', nargs='+', help='IR JSON files in slide order')
@@ -690,6 +712,11 @@ def main():
     ap.add_argument('--svg-blip', action='store_true',
                     help='embed SVGs as vector pictures instead of native shape groups')
     args = ap.parse_args()
+    # build_pptx.py takes IR files, not a deck: the deck is the output's folder, as the hook
+    # reads it, or the folder holding the IR folder (<deck>/.pptx-ir)
+    for cand in [os.path.dirname(os.path.abspath(args.output))] + \
+                [os.path.dirname(os.path.dirname(os.path.abspath(q))) for q in args.ir[:1]]:
+        _require_export(cand, "build_pptx.py")
     n = build(args.ir, args.output, svg_mode='blip' if args.svg_blip else 'shapes')
     print(f"{n} slide(s) -> {args.output}")
 

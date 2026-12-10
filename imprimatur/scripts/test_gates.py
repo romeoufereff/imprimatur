@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""`imprimatur check` and the export door, with no hook anywhere in the loop.
+
+An agent without hooks runs these commands itself; every exporter runs the door at entry.
+This test drives both on a scratch deck built from the active pack's own cover template:
+
+  slide     a clean slide passes; one with placeholder copy FAILs
+  chunk     a slide never logged FAILs; logged, it passes qa.py --files
+  deck      whole-deck qa.py passes and records gates.deck with the files' hash
+  audits    --begin, no change → pass (labelled not isolated when asked); a slide edited in
+            between → FAIL
+  assembly  no index.html → FAIL
+  review    nothing on record → FAIL; review.offered → pass
+  export    each strict condition refuses on its own: a slide not approved, no QA pass, a
+            stale QA pass (slide edited after it), a motion deck without a harness pass
+  record    the engine keeps its results in .imprimatur-record.json: deck-state.json rewritten
+            by hand without `gates` loses nothing, and the next record restores the mirror
+  pack      once fingerprinted, a pack file edited, added or removed makes every check and the
+            door refuse, naming the file; `imprimatur next` says BLOCKED; the user's
+            `--record pack-accepted` takes the fingerprint again and the checks pass
+  no hooks  batch_convert.py, html2pptx.py, build_pptx.py and export_html.py, run directly on
+            an unreviewed deck, each exit 2 before doing anything; on a deck whose state file
+            is unreadable (the door cannot run) they refuse too: fail closed
+  hook      hooks/export_gate.py lets that unreadable deck through (fail open) — the exporter
+            is the one that refuses
+
+Usage:  python3 scripts/test_gates.py [--no-browser]     (--no-browser skips chunk and deck)
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _paths  # noqa: E402
+
+PLUGIN = _paths.plugin_root(__file__)
+PY = sys.executable
+CLI = os.path.join(PLUGIN, "bin", "imprimatur")
+NO_BROWSER = "--no-browser" in sys.argv
+EXPORTERS = {
+    "batch_convert.py": ["skills/pdf-export/scripts/batch_convert.py", "--deck-dir", "{d}", "--output", "{d}/x.pdf"],
+    "html2pptx.py": ["skills/pptx-export/scripts/html2pptx.py", "--deck-dir", "{d}", "--output", "{d}/x.pptx"],
+    "build_pptx.py": ["skills/pptx-export/scripts/build_pptx.py", "{d}/.pptx-ir/01.json", "--output", "{d}/x.pptx"],
+    "export_html.py": ["skills/html-export/scripts/export_html.py", "--deck-dir", "{d}", "--output", "{d}/x.html"],
+}
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"  — {str(detail)[-400:]}"))
+
+
+def cli(*args):
+    p = subprocess.run([PY, CLI, "check"] + list(args) + ["--json"], capture_output=True, text=True)
+    try:
+        return p.returncode, json.loads(p.stdout)
+    except ValueError:
+        return p.returncode, {"problems": [p.stdout + p.stderr]}
+
+
+def state(d, **kw):
+    p = os.path.join(d, "deck-state.json")
+    s = json.load(open(p)) if os.path.isfile(p) else {}
+    s.update(kw)
+    json.dump(s, open(p, "w"), indent=2)
+    return s
+
+
+def drop_gate(d, name):
+    """Remove a recorded result the way the engine keeps it (its record and the mirror)."""
+    for f in (".imprimatur-record.json", "deck-state.json"):
+        p = os.path.join(d, f)
+        if os.path.isfile(p):
+            s = json.load(open(p))
+            (s.get("gates") or {}).pop(name, None)
+            json.dump(s, open(p, "w"), indent=2)
+
+
+def next_cli(d, *args):
+    return subprocess.run([PY, CLI, "next", "--deck-dir", d] + list(args), capture_output=True, text=True)
+
+
+def set_status(d, status):
+    s = json.load(open(os.path.join(d, "deck-state.json")))
+    for row in s["slides"]:
+        row["status"] = status
+    json.dump(s, open(os.path.join(d, "deck-state.json"), "w"), indent=2)
+
+
+def main():
+    import ds_config
+    from gate_testkit import make_ready
+    ds = ds_config.load()
+    cover = ds.pick_template("cover") if hasattr(ds, "pick_template") else None
+    cover = cover or sorted(f for f in os.listdir(ds.templates_dir) if f.endswith(".html"))[0]
+    cover_path = cover if os.path.isabs(cover) else os.path.join(ds.templates_dir, cover if cover.endswith(".html") else cover + ".html")
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="imprimatur-gates-"))
+    try:
+        def new_deck(name):
+            d = os.path.join(tmp, name)
+            os.makedirs(d)
+            shutil.copy(cover_path, os.path.join(d, "01-cover.html"))
+            fonts = os.path.join(ds.templates_dir, "fonts")
+            if os.path.isdir(fonts):
+                shutil.copytree(fonts, os.path.join(d, "fonts"))
+            state(d, design_system=ds.root,
+                  slides=[{"n": 1, "file": "01-cover.html", "status": "pending"}])
+            return d
+
+        # slide
+        d = new_deck("slide")
+        rc, r = cli("slide", "--deck-dir", d, "--files", "01-cover.html")
+        check("slide: the pack's cover passes the static rules and the copy lint", rc == 0, r)
+        bad = os.path.join(d, "02-bad.html")
+        open(bad, "w").write(open(os.path.join(d, "01-cover.html")).read().replace("<body", "<body data-x", 1)
+                             .replace("</body>", "<p>Lorem ipsum dolor sit amet</p></body>", 1))
+        rc, r = cli("slide", "--deck-dir", d, "--files", "02-bad.html")
+        check("slide: placeholder copy FAILs", rc == 1, r)
+
+        # chunk + deck (browser)
+        if not NO_BROWSER:
+            d = new_deck("chunk")
+            rc, r = cli("chunk", "--deck-dir", d, "--slides", "1")
+            check("chunk: a slide never logged after it was written FAILs",
+                  rc == 1 and any("never logged" in p for p in r["problems"]), r)
+            set_status(d, "written")
+            rc, r = cli("chunk", "--deck-dir", d, "--slides", "1")
+            check("chunk: logged, qa.py --files passes", rc == 0, r)
+            rc, r = cli("deck", "--deck-dir", d)
+            g = json.load(open(os.path.join(d, "deck-state.json"))).get("gates", {}).get("deck", {})
+            check("deck: whole-deck qa.py passes and records its pass with the files' hash",
+                  rc == 0 and g.get("pass") is True and g.get("files"), (r, g))
+
+        # audits
+        d = new_deck("audits")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: no start on record FAILs", rc == 1, r)
+        cli("audits", "--deck-dir", d, "--begin")
+        rc, r = cli("audits", "--deck-dir", d, "--not-isolated")
+        check("audits: nothing changed → pass, labelled not isolated",
+              rc == 0 and r.get("isolated") is False, r)
+        cli("audits", "--deck-dir", d, "--begin")
+        open(os.path.join(d, "01-cover.html"), "a").write("<!-- an auditor wrote this -->")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: a slide changed during the audits FAILs", rc == 1, r)
+
+        # assembly, review
+        rc, r = cli("assembly", "--deck-dir", d)
+        check("assembly: no index.html FAILs", rc == 1 and any("index.html" in p for p in r["problems"]), r)
+        rc, r = cli("review", "--deck-dir", d)
+        check("review: nothing on record FAILs", rc == 1, r)
+        state(d, review={"offered": True})
+        rc, r = cli("review", "--deck-dir", d)
+        check("review: review.offered passes", rc == 0, r)
+
+        # export: each strict condition on its own
+        d = new_deck("export")
+        make_ready(d)
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: a ready deck passes the door", rc == 0, r)
+        set_status(d, "revised")
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: a slide not approved FAILs", rc == 1 and any("approved" in p for p in r["problems"]), r)
+        make_ready(d)
+        drop_gate(d, "deck")
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: no whole-deck QA pass FAILs", rc == 1 and any("no deck run" in p for p in r["problems"]), r)
+
+        # record: a hand rewrite of deck-state.json cannot lose a recorded result
+        make_ready(d)
+        s = json.load(open(os.path.join(d, "deck-state.json")))
+        s.pop("gates", None)
+        json.dump(s, open(os.path.join(d, "deck-state.json"), "w"), indent=2)
+        rc, r = cli("export", "--deck-dir", d)
+        check("record: deck-state.json rewritten without `gates` → the recorded QA pass still counts", rc == 0, r)
+        cli("audits", "--deck-dir", d, "--begin")
+        g = json.load(open(os.path.join(d, "deck-state.json"))).get("gates") or {}
+        check("record: the next record restores the mirror in deck-state.json",
+              "deck" in g and "audits" in g, sorted(g))
+        make_ready(d)
+        open(os.path.join(d, "01-cover.html"), "a").write("<!-- edited after QA -->")
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: an edit after the QA pass makes it stale", rc == 1 and any("changed since" in p for p in r["problems"]), r)
+        make_ready(d)
+        state(d, motion={"enabled": True})
+        s = json.load(open(os.path.join(d, "deck-state.json")))
+        s["gates"].pop("motion", None)
+        json.dump(s, open(os.path.join(d, "deck-state.json"), "w"))
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: a motion deck without a harness pass FAILs",
+              rc == 1 and any("motion harness" in p for p in r["problems"]), r)
+
+        # pack: fixed for the deck once fingerprinted
+        import gates as gates_mod
+        pack = os.path.join(tmp, "pack-copy")
+        shutil.copytree(ds.root, pack, ignore=shutil.ignore_patterns("__pycache__"))
+        d = new_deck("pack")
+        state(d, design_system=pack)
+        make_ready(d)
+        check("pack: fingerprinted (the first plan pass does this) → the door passes",
+              gates_mod.record_pack(d) == os.path.realpath(pack) and cli("export", "--deck-dir", d)[0] == 0)
+        manifest = os.path.join(pack, "design-system.json")
+        orig = open(manifest, encoding="utf-8").read()
+        open(manifest, "w", encoding="utf-8").write(orig.replace("{", '{"templateRoles2": {},', 1))
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: the manifest edited → the door refuses, naming the file",
+              rc == 1 and r.get("stage") == "pack" and any("design-system.json" in p for p in r["problems"]), r)
+        rc, r = cli("plan", "--deck-dir", d)
+        rc2, r2 = cli("assembly", "--deck-dir", d)
+        check("pack: and so do the other checks (plan, assembly)",
+              rc == 1 and rc2 == 1 and r.get("stage") == "pack" and r2.get("stage") == "pack", (r, r2))
+        p = next_cli(d)
+        check("pack: imprimatur next says BLOCKED and names the way out",
+              "BLOCKED" in p.stdout and "pack-accepted" in p.stdout, p.stdout[-500:])
+        open(manifest, "w", encoding="utf-8").write(orig)
+        open(os.path.join(pack, "templates", "99-new.html"), "w").write("<html></html>")
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: a template added → refused, named", rc == 1 and any("99-new.html" in p for p in r["problems"]), r)
+        os.remove(os.path.join(pack, "templates", "99-new.html"))
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: restored → the door passes again", rc == 0, r)
+        open(manifest, "w", encoding="utf-8").write(orig.replace("{", '{"templateRoles2": {},', 1))
+        p = next_cli(d, "--record", "pack-accepted")
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: the user's --record pack-accepted takes the fingerprint again; the door no longer refuses "
+              "for the pack, but the whole-deck QA covered the old manifest and must run again",
+              p.returncode == 0 and "BLOCKED" not in p.stdout and rc == 1 and r.get("stage") != "pack"
+              and any("whole-deck QA" in x for x in r["problems"]), (p.stdout[-300:], r))
+        make_ready(d)
+        rc, r = cli("export", "--deck-dir", d)
+        check("pack: QA recorded again on the accepted pack → the door passes", rc == 0, r)
+
+        # no hooks: every exporter refuses an unreviewed deck on its own
+        d = new_deck("unreviewed")
+        os.makedirs(os.path.join(d, ".pptx-ir"))
+        open(os.path.join(d, ".pptx-ir", "01.json"), "w").write("{}")
+        for name, argv in EXPORTERS.items():
+            a = [x.replace("{d}", d) for x in argv]
+            p = subprocess.run([PY, os.path.join(PLUGIN, a[0])] + a[1:], capture_output=True, text=True, timeout=300)
+            check(f"no hooks: {name} refuses an unreviewed deck (exit 2, nothing written)",
+                  p.returncode == 2 and "BLOCKED" in p.stderr
+                  and not any(os.path.exists(os.path.join(d, f"x{e}")) for e in (".pdf", ".pptx", ".html")),
+                  (p.returncode, p.stderr[-300:]))
+
+        # fail closed: the door cannot read the state → exporters refuse; the hook lets it pass
+        d = new_deck("broken")
+        open(os.path.join(d, "deck-state.json"), "w").write("{not json")
+        open(os.path.join(d, "annotations.json"), "w").write(json.dumps({"annotations": []}))
+        p = subprocess.run([PY, os.path.join(PLUGIN, "skills/pdf-export/scripts/batch_convert.py"),
+                            "--deck-dir", d, "--output", os.path.join(d, "x.pdf")], capture_output=True, text=True)
+        check("fail closed: an unreadable deck-state.json → the exporter refuses",
+              p.returncode == 2 and "could not run" in p.stderr, (p.returncode, p.stderr[-300:]))
+        hook = subprocess.run([PY, os.path.join(PLUGIN, "hooks", "export_gate.py")], capture_output=True, text=True,
+                              input=json.dumps({"tool_input": {"command": f'python3 batch_convert.py --deck-dir "{d}" --output x.pdf'}}))
+        check("fail open: the hook lets the same command through (the exporter refuses it)",
+              hook.returncode == 0, (hook.returncode, hook.stderr[-300:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print(f"\n{results.count(True)}/{len(results)} passed")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

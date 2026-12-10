@@ -13,7 +13,7 @@
   chart or diagram           provenance decides, not size: a dense hand-drawn diagram
                              converts, an ECharts SVG stays a picture, data-pptx overrides
                              both, and only illustration-sized artwork hits the ceiling
-                             (2026-10-23: the 1&1 knowledge-graph row, 180 elements, hit the
+                             (2026-10-23: a client roadmap's knowledge-graph row, 180 elements, hit the
                              old 150 cap while a 42-element ECharts chart converted).
 """
 import os
@@ -108,7 +108,7 @@ def test_builder_rolls_back_partial_group():
 
 
 def _dense_svg(tmp_path, n, **attrs):
-    """n circles + n lines, the shape of the 1&1 knowledge-graph row."""
+    """n circles + n lines, the shape of a client roadmap's knowledge-graph row."""
     extra = "".join(f' {k.replace("_", "-")}="{v}"' for k, v in attrs.items())
     body = "".join(f'<circle cx="{4 * i}" cy="20" r="2" fill="navy"/>'
                    f'<line x1="{4 * i}" y1="20" x2="{4 * i + 4}" y2="30" stroke="navy"/>'

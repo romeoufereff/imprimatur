@@ -1,0 +1,698 @@
+#!/usr/bin/env python3
+"""
+imprimatur check — every gate of the deck pipeline, in the engine.
+
+Until 1.10 the pipeline's must-pass gates lived in one agent's hooks: an agent without
+those hooks got the checks only if it remembered to run them, and PDF/PPTX export was not
+gated at all. Here they are plain functions with one command line, the same in every agent:
+
+    imprimatur check plan     --deck-dir D                         plan_check.py on the 4a design plan
+    imprimatur check slide    --deck-dir D --files 03-x.html ...   static rules + copy lint, no browser
+    imprimatur check chunk    --deck-dir D --slides 6-10           every slide logged + qa.py on the chunk
+    imprimatur check deck     --deck-dir D                         whole-deck qa.py (records its pass)
+    imprimatur check audits   --deck-dir D --begin | (end) [--not-isolated]
+                                                                   the read-only audits changed no slide
+    imprimatur check assembly --deck-dir D                         index.html, metadata and slides agree
+    imprimatur check motion   --deck-dir D                         motion_harness.py (records its pass)
+    imprimatur check review   --deck-dir D                         review on record, nothing open, edits applied
+    imprimatur check export   --deck-dir D                         the door: everything export requires
+
+Exit 0 pass, 1 fail, 3 the check could not run (the export door then refuses: it fails
+closed). `--json` prints the result as one object.
+
+Two rules hold this together:
+
+  The state records, the door re-checks. A whole-deck qa.py run and a whole-deck
+  motion_harness.py run record their result in deck-state.json → gates, with a hash of
+  the files they judged (slides, waivers.json, the pack's manifest; for motion also the
+  viewer and the motion runtime). The door does not re-render anything: it recomputes the
+  hash and accepts a recorded pass only for the files as they are now. An edit after QA
+  makes the pass stale, and the door says which command renews it. The engine keeps its
+  record in .imprimatur-record.json beside deck-state.json and mirrors it into
+  deck-state.json → gates, so an agent rewriting deck-state.json by hand cannot lose a
+  recorded result (it could still forge one: a known residual, not a guarantee).
+
+  The pack is fixed for the deck. The first passing plan check records a hash of every file
+  in the design-system pack; every later check and the door refuse while the pack differs,
+  naming the files. A brand pack is not the deck's to change: restore it, or record the
+  user's word that the change is theirs (imprimatur next --record pack-accepted).
+
+  Hooks call the engine, never the other way round. hooks/export_gate.py parses a shell
+  command into a deck folder and calls export_gate() here; the exporters call
+  require_export() at entry, so running one directly is refused the same way.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import _paths  # noqa: E402
+
+PLUGIN = _paths.plugin_root(__file__)
+PY = sys.executable
+SLIDE_RE = re.compile(r"^\d{2}-.*\.html$")
+STATE = "deck-state.json"
+RECORD = ".imprimatur-record.json"     # the engine's own record: gates, the pack's fingerprint
+LOCK = ".deck.lock"
+GATES = ("plan", "slide", "chunk", "deck", "audits", "assembly", "motion", "review", "export")
+QA = os.path.join(HERE, "qa.py")
+MOTION_HARNESS = os.path.join(HERE, "motion_harness.py")
+APPLY_EDITS = os.path.join(PLUGIN, "skills", "deck-review", "scripts", "apply_edits.py")
+DONE_STATUSES = ("written", "revised", "approved")
+
+
+class GateError(Exception):
+    """The check itself could not run. Hooks let the action through; the door refuses."""
+
+
+def result(gate, ok, problems=(), fix=None, error=False, **extra):
+    return dict({"gate": gate, "ok": bool(ok), "problems": list(problems), "fix": fix,
+                 "error": bool(error)}, **extra)
+
+
+# ── deck folder, state, lock ─────────────────────────────────────────────────────────────────
+def looks_like_deck(path):
+    """A folder of slides or of the pipeline's own state files (the export door's definition:
+    an export from it is gated)."""
+    try:
+        entries = os.listdir(path)
+    except OSError:
+        return False
+    if any(SLIDE_RE.match(e) for e in entries):
+        return True
+    return any(e in entries for e in (STATE, "deck-metadata.json", "annotations.json"))
+
+
+def load_state(deck):
+    """deck-state.json, with `gates` taken from the engine's record when there is one (a hand
+    rewrite of deck-state.json cannot drop or change a recorded result)."""
+    p = os.path.join(deck, STATE)
+    if not os.path.isfile(p):
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            state = json.load(f) or {}
+    except (OSError, ValueError) as e:
+        raise GateError(f"{p} is unreadable: {e}")
+    rec = load_record(deck)
+    if rec.get("gates"):
+        state["gates"] = rec["gates"]
+    return state
+
+
+def load_record(deck):
+    """The engine's record ({} when there is none or it cannot be read: the gates then fall
+    back to deck-state.json → gates, as decks made before it did)."""
+    try:
+        with open(os.path.join(deck, RECORD), encoding="utf-8") as f:
+            rec = json.load(f)
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path, data):
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def _lock(deck):
+    import contextlib
+    import fcntl
+
+    @contextlib.contextmanager
+    def held():
+        fh = open(os.path.join(deck, LOCK), "a+")   # the lock log_slide.py takes
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+            fh.close()
+    return held()
+
+
+def record(deck, gate, ok, **extra):
+    """Write deck-state.json → gates.<gate> under the deck lock. Never raises: a recording
+    failure must not turn a passing check into a failing one (the door re-checks anyway)."""
+    try:
+        with _lock(deck):
+            p = os.path.join(deck, STATE)
+            data = {}
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as f:
+                    data = json.load(f) or {}
+            rec = load_record(deck)
+            if "gates" not in rec:                  # first record: carry over what deck-state holds
+                rec["gates"] = dict(data.get("gates") or {})
+            entry = {"pass": bool(ok), "at": _now()}
+            entry.update(extra)
+            rec["gates"][gate] = entry
+            _write_json(os.path.join(deck, RECORD), rec)
+            data["gates"] = rec["gates"]            # the mirror; restores what a hand edit dropped
+            _write_json(p, data)
+    except Exception as e:  # noqa: BLE001
+        print(f"gates: could not record {gate} in {STATE} ({e})", file=sys.stderr)
+
+
+def _now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def deck_slides(deck, state=None):
+    """The deck's live slide files: deck-state.json's list when it has one, else the
+    NN-*.html files on disk (the same rule as qa.py and check_copy.py)."""
+    on_disk = sorted(f for f in os.listdir(deck) if SLIDE_RE.match(f))
+    state = load_state(deck) if state is None else state
+    known = {s["file"] for s in (state or {}).get("slides", []) or [] if s.get("file")}
+    names = sorted(known & set(on_disk)) if known else on_disk
+    return [os.path.join(deck, n) for n in names]
+
+
+# ── hashes: what a recorded pass covers ──────────────────────────────────────────────────────
+def _sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _pack_manifest(deck):
+    try:
+        import ds_config
+        root = ds_config.find_root(deck_dir=deck)
+        return os.path.join(root, ds_config.MANIFEST_NAME) if root else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def files_hash(deck, kind):
+    """sha256 over the files a recorded `kind` pass covers, by name and content. Names are
+    relative to the deck's real path (a deck reached as /var/… and as /private/var/… is one
+    deck); the pack's manifest counts by content only, wherever the pack lives."""
+    deck = os.path.realpath(deck)
+    paths = deck_slides(deck)
+    extra = [os.path.join(deck, "waivers.json")]
+    pack = _pack_manifest(deck) if kind == "deck" else None
+    if kind == "motion":
+        extra.append(os.path.join(deck, "index.html"))
+        mdir = os.path.join(deck, "motion")
+        if os.path.isdir(mdir):
+            extra += sorted(os.path.join(mdir, f) for f in os.listdir(mdir)
+                            if f.endswith((".js", ".json")))
+    h = hashlib.sha256()
+    for p in paths + extra:
+        if os.path.isfile(p):
+            h.update(os.path.relpath(p, deck).encode() + b"\0" + _sha(p).encode() + b"\n")
+    if pack and os.path.isfile(pack):
+        h.update(b"pack\0" + _sha(pack).encode() + b"\n")
+    h.update(f"n={len(paths)}".encode())
+    return h.hexdigest()[:20]
+
+
+# ── the pack is fixed for the deck ───────────────────────────────────────────────────────────
+PACK_SKIP_DIRS = {"__pycache__", ".git", "node_modules"}
+PACK_SKIP_FILES = {".DS_Store"}
+
+
+def pack_root(deck):
+    m = _pack_manifest(deck)
+    return os.path.realpath(os.path.dirname(m)) if m else None
+
+
+def pack_files(root):
+    """{relative path: sha256} for every file of the pack."""
+    out = {}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in PACK_SKIP_DIRS)
+        for f in sorted(files):
+            if f in PACK_SKIP_FILES or f.endswith(".pyc"):
+                continue
+            p = os.path.join(d, f)
+            if os.path.isfile(p):
+                out[os.path.relpath(p, root)] = _sha(p)
+    return out
+
+
+def record_pack(deck):
+    """Fingerprint the deck's pack in the engine's record (the first plan pass; the user's
+    --record pack-accepted). Returns the pack root, or None when no pack is found."""
+    root = pack_root(deck)
+    if not root:
+        return None
+    with _lock(deck):
+        rec = load_record(deck)
+        rec["pack"] = {"root": root, "at": _now(), "files": pack_files(root)}
+        _write_json(os.path.join(deck, RECORD), rec)
+    return root
+
+
+def pack_problems(deck):
+    """[] while the pack is the one the plan was checked against (or none is recorded yet);
+    otherwise what changed."""
+    rec = load_record(deck).get("pack")
+    if not rec:
+        return []
+    root = pack_root(deck)
+    if not root:
+        return [f"the deck's design-system pack cannot be found (the plan was checked against {rec.get('root')})"]
+    if root != rec.get("root"):
+        return [f"the deck now uses the pack at {root}; the plan was checked against {rec.get('root')}"]
+    now, then = pack_files(root), rec.get("files") or {}
+    changed = sorted(k for k in now.keys() & then.keys() if now[k] != then[k])
+    added, removed = sorted(now.keys() - then.keys()), sorted(then.keys() - now.keys())
+    if not (changed or added or removed):
+        return []
+    parts = ([f"changed: {', '.join(changed[:6])}{' …' if len(changed) > 6 else ''}"] if changed else []) + \
+            ([f"added: {', '.join(added[:6])}{' …' if len(added) > 6 else ''}"] if added else []) + \
+            ([f"removed: {', '.join(removed[:6])}{' …' if len(removed) > 6 else ''}"] if removed else [])
+    return [f"the design-system pack changed since the plan was checked ({rec.get('at')}) — {'; '.join(parts)}"]
+
+
+def pack_fix(deck):
+    return ("a brand pack is not the deck's to change: restore it (the pack's own version control, or a "
+            f"fresh copy); if the user changed it on purpose, record their word: imprimatur next --deck-dir {deck} "
+            "--record pack-accepted")
+
+
+def record_pass(deck, kind, ok, **extra):
+    """Called by qa.py (whole-deck run) and motion_harness.py (whole-deck run) when they finish."""
+    record(deck, kind, ok, files=files_hash(deck, kind), **extra)
+
+
+def recorded_current(deck, kind, state):
+    """(ok, why): a recorded pass of `kind` that covers the files as they are now."""
+    g = ((state or {}).get("gates") or {}).get(kind)
+    if not g:
+        return False, f"no {kind} run on record"
+    if not g.get("pass"):
+        return False, f"the last {kind} run failed ({g.get('at', '?')})"
+    if g.get("files") != files_hash(deck, kind):
+        return False, f"files changed since the last {kind} pass ({g.get('at', '?')})"
+    return True, ""
+
+
+# ── the gates ────────────────────────────────────────────────────────────────────────────────
+def _run(argv, timeout=1800):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise GateError(f"{os.path.basename(argv[1])} did not run: {e}")
+    return p
+
+
+def _tail(text, n=12):
+    lines = [l for l in (text or "").splitlines() if l.strip()]
+    return lines[-n:]
+
+
+def gate_plan(deck):
+    """plan_check.py on the 4a plan in design-decisions.md (template variety, the deck idea,
+    the visual budget). Records gates.plan."""
+    changed = pack_problems(deck)
+    if changed:
+        record(deck, "plan", False)
+        return result("plan", False, changed, pack_fix(deck), stage="pack")
+    p = _run([PY, os.path.join(HERE, "plan_check.py"), "--deck-dir", deck], timeout=300)
+    ok = p.returncode == 0
+    record(deck, "plan", ok)
+    if ok and not load_record(deck).get("pack"):
+        record_pack(deck)
+    return result("plan", ok, [] if ok else _tail(p.stdout + p.stderr, 10),
+                  None if ok else f"fix the plan in design-decisions.md; plan_check.py --deck-dir {deck}")
+
+
+def gate_slide(deck, files):
+    """validate.py's static rules and the per-slide copy lint: what runs after every slide
+    write. No browser."""
+    if not files:
+        return result("slide", False, ["no slide named (--files)"], error=True)
+    paths = [f if os.path.isabs(f) else os.path.join(deck, f) for f in files]
+    missing = [p for p in paths if not os.path.isfile(p)]
+    if missing:
+        return result("slide", False, [f"no such slide: {p}" for p in missing], error=True)
+    env = dict(os.environ, DECK=deck)
+    v = subprocess.run([PY, os.path.join(HERE, "validate.py")] + paths, capture_output=True, text=True, env=env)
+    c = subprocess.run([PY, os.path.join(HERE, "check_copy.py")] + paths, capture_output=True, text=True, env=env)
+    problems = []
+    if v.returncode not in (0, 1):
+        raise GateError("validate.py: " + " ".join(_tail(v.stderr, 3)))
+    if v.returncode:
+        problems += [l for l in v.stdout.splitlines() if "FAIL" in l][:20] or _tail(v.stdout)
+    if c.returncode:
+        problems += [l for l in c.stdout.splitlines() if "FAIL" in l][:20] or _tail(c.stdout + c.stderr)
+    return result("slide", not problems, problems,
+                  None if not problems else "fix the slide, then run the check again")
+
+
+def _parse_range(spec):
+    out = set()
+    for part in str(spec).split(","):
+        a, _, b = part.strip().partition("-")
+        if a:
+            out.update(range(int(a), int(b or a) + 1))
+    return out
+
+
+def gate_chunk(deck, slides=None, files=None):
+    """A designer's chunk is done: every slide in it was logged (log_slide.py --status
+    written/revised/approved) and qa.py --files passes on them. The chunk is named by slide
+    numbers from the plan, so the check needs no transcript."""
+    state = load_state(deck) or {}
+    rows = state.get("slides", []) or []
+    if slides:
+        nums = _parse_range(slides)
+        rows = [r for r in rows if r.get("n") in nums]
+        missing_n = sorted(nums - {r.get("n") for r in rows})
+    else:
+        names = {os.path.basename(f) for f in files or []}
+        rows = [r for r in rows if r.get("file") in names]
+        missing_n = sorted(names - {r.get("file") for r in rows})
+    problems = [f"slide {m} is not in deck-state.json" for m in missing_n]
+    targets = []
+    for r in rows:
+        p = os.path.join(deck, r.get("file") or "")
+        if not r.get("file") or not os.path.isfile(p):
+            problems.append(f"slide {r.get('n')}: {r.get('file') or 'no file'} is not on disk")
+        elif r.get("status") not in DONE_STATUSES:
+            problems.append(f"slide {r.get('n')} ({r['file']}) is '{r.get('status')}': it was never logged "
+                            "after it was written (log_slide.py --status written), so nobody recorded "
+                            "looking at it on its own")
+            targets.append(p)
+        else:
+            targets.append(p)
+    if not targets and not problems:
+        problems.append("no slide in the chunk")
+    if targets:
+        q = _run([PY, QA, "--files"] + targets + ["--json"])
+        try:
+            rep = json.loads(q.stdout)
+        except ValueError:
+            raise GateError("qa.py: " + " ".join(_tail(q.stderr or q.stdout, 3)))
+        if not rep.get("pass"):
+            problems.append(f"qa.py: {rep.get('total_failures')} failure(s) — "
+                            f"qa.py --files {' '.join(os.path.basename(t) for t in targets)} lists them")
+    return result("chunk", not problems, problems,
+                  None if not problems else "fix the slides (or log them), then check the chunk again")
+
+
+def gate_deck(deck):
+    """Whole-deck qa.py; qa.py records its own pass (gates.deck) with the files it judged."""
+    q = _run([PY, QA, "--deck-dir", deck, "--json"])
+    try:
+        rep = json.loads(q.stdout)
+    except ValueError:
+        raise GateError("qa.py: " + " ".join(_tail(q.stderr or q.stdout, 3)))
+    if rep.get("pass"):
+        return result("deck", True)
+    return result("deck", False, [f"qa.py: {rep.get('total_failures')} failure(s) across the deck"],
+                  f"qa.py --deck-dir {deck} lists them")
+
+
+def gate_audits(deck, begin=False, not_isolated=False):
+    """The audit roles are read-only. --begin records the slides' hash when they start; the
+    check at the end fails if any slide changed in between. --not-isolated labels a run
+    where the blind critique ran in the same session as the rest (it still counts)."""
+    h = files_hash(deck, "audits")
+    if begin:
+        record(deck, "audits", False, files=h, running=True)
+        return result("audits", True, note="audits started; slides hashed")
+    g = ((load_state(deck) or {}).get("gates") or {}).get("audits") or {}
+    if not g.get("files"):
+        return result("audits", False, ["no audit start on record"],
+                      f"run imprimatur check audits --deck-dir {deck} --begin before the audits")
+    if g["files"] != h:
+        record(deck, "audits", False, files=g["files"], changed=True)
+        return result("audits", False, ["a slide changed while the read-only audits ran"],
+                      "an audit role wrote a slide: revert that change, route it as a fix, re-run the audits")
+    record(deck, "audits", True, files=h, isolated=not not_isolated)
+    return result("audits", True, isolated=not not_isolated)
+
+
+def gate_assembly(deck):
+    """index.html exists, and deck-metadata.json, deck-state.json and the disk agree on the
+    slide count (the drift deck_consistency.py nudges about after the fact)."""
+    state = load_state(deck) or {}
+    problems = []
+    if not os.path.isfile(os.path.join(deck, "index.html")):
+        problems.append("no index.html: the deck was never assembled")
+    n_state = len([s for s in state.get("slides", []) or [] if s.get("file")])
+    n_live = len(deck_slides(deck, state))
+    meta = {}
+    try:
+        with open(os.path.join(deck, "deck-metadata.json"), encoding="utf-8") as f:
+            meta = json.load(f) or {}
+    except (OSError, ValueError):
+        problems.append("deck-metadata.json is missing or unreadable")
+    if meta and meta.get("slide_count") not in (None, n_live):
+        problems.append(f"deck-metadata.json says {meta.get('slide_count')} slides; {n_live} are live")
+    if n_state and n_state != n_live:
+        problems.append(f"deck-state.json lists {n_state} slides; {n_live} of them are on disk")
+    ok = not problems
+    record(deck, "assembly", ok, files=files_hash(deck, "assembly"))
+    return result("assembly", ok, problems, None if ok else f"assemble_deck.py --deck-dir {deck}")
+
+
+def motion_enabled(state):
+    m = (state or {}).get("motion")
+    return bool(m.get("enabled")) if isinstance(m, dict) else bool(m)
+
+
+def gate_motion(deck):
+    """motion_harness.py on the whole deck; it records its own pass (gates.motion)."""
+    if not motion_enabled(load_state(deck)):
+        return result("motion", True, note="motion is off for this deck")
+    p = _run([PY, MOTION_HARNESS, deck], timeout=3600)
+    if p.returncode == 0:
+        return result("motion", True)
+    if p.returncode == 1:
+        return result("motion", False, _tail(p.stdout, 8), f"motion_harness.py {deck} shows each finding")
+    raise GateError("motion_harness.py: " + " ".join(_tail(p.stderr or p.stdout, 3)))
+
+
+def _import(name):
+    try:
+        return __import__(name)
+    except Exception as e:  # noqa: BLE001
+        raise GateError(f"{name}.py cannot be imported: {e}")
+
+
+def review_problems(deck, state):
+    """The review gate as it was in hooks/export_gate.py, plus apply_edits.py --check."""
+    ann_path = os.path.join(deck, "annotations.json")
+    review = (state or {}).get("review", {}) or {}
+    if not os.path.isfile(ann_path):
+        if review.get("offered") or review.get("fast_track"):
+            problems = []
+        else:
+            return [f"no review round recorded: {ann_path} does not exist, and deck-state.json has "
+                    "neither review.offered nor review.fast_track set. Run §9 first: build the review "
+                    "harness (build_review.py --serve), hand it to the user and record "
+                    "\"review\": {\"offered\": true} — or record \"review\": {\"fast_track\": true} if the "
+                    "§1 fast-track genuinely applies. Never export a deck whose review was skipped."]
+    else:
+        try:
+            with open(ann_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            raise GateError(f"{ann_path} is unreadable: {e}")
+        open_items = [a for a in data.get("annotations", []) if a.get("status") == "open"]
+        problems = [f"open annotation #{a.get('id')}: {str(a.get('comment', ''))[:80]} "
+                    f"(slide: {a.get('slide_file', '?')})" for a in open_items[:5]]
+        if len(open_items) > 5:
+            problems.append(f"…and {len(open_items) - 5} more open annotation(s)")
+        if open_items:
+            problems.append("resolve or decline each (annotations.py resolve/decline <id>)")
+    if os.path.isfile(APPLY_EDITS) and os.path.isfile(ann_path):
+        p = _run([PY, APPLY_EDITS, "--deck-dir", deck, "--check"], timeout=300)
+        if p.returncode == 1:
+            problems.append("staged review edits are not applied to the slide source "
+                            f"(apply_edits.py --deck-dir {deck}, then promote them)")
+        elif p.returncode not in (0, 1):
+            raise GateError("apply_edits.py --check: " + " ".join(_tail(p.stderr or p.stdout, 3)))
+    return problems
+
+
+def gate_review(deck):
+    state = load_state(deck)
+    problems = review_problems(deck, state)
+    why = _import("fact_record").gate_status(deck)
+    if why:
+        problems.append(f"fact record: {why} (fact_record.py --deck-dir {deck} --check)")
+    ok = not problems
+    record(deck, "review", ok)
+    return result("review", ok, problems)
+
+
+def copy_problems(deck):
+    """Waivers sanity and the deck-level copy lint, waivers applied (no browser)."""
+    check_copy, waivers, ds_config = _import("check_copy"), _import("waivers"), _import("ds_config")
+    try:
+        ds = ds_config.load(deck_dir=deck)
+    except SystemExit as e:
+        raise GateError(f"no pack for this deck: {e}")
+    slides = check_copy.deck_slides(deck)
+    findings = check_copy.lint_files(slides, ds, deck=True) if slides else []
+    rep = waivers.apply(deck, ds, findings, scope={os.path.basename(p) for p in slides}, whole_deck=True)
+    problems = []
+    if rep.get("error"):
+        problems.append(f"waivers.json: {rep['error']}")
+    if rep.get("over_cap"):
+        problems.append(f"waivers.json holds {rep['count']} waivers; the pack allows {rep['max']} — "
+                        "too many waivers: fix instead")
+    open_fails = [f for f in findings if f["severity"] == "FAIL" and not f.get("waived")]
+    problems += [f"copy: {f['slide']}: {f['check']} — {f['text'][:140]}" for f in open_fails[:8]]
+    if len(open_fails) > 8:
+        problems.append(f"copy: …and {len(open_fails) - 8} more")
+    if problems:
+        problems.append("fix the copy (check_copy.py --deck-dir <deck> lists every finding), or, when the "
+                        "owner accepts one, record it in waivers.json (scripts/waivers.py)")
+    return problems
+
+
+def export_gate(deck):
+    """The door. Every check below must pass on the deck as it is now; the first group stops
+    at its first failure (the order the hook always used), the strict group lists all."""
+    deck = os.path.abspath(deck)
+    state = load_state(deck)
+
+    changed = pack_problems(deck)
+    if changed:
+        return result("export", False, changed, pack_fix(deck), stage="pack")
+    why = _import("fact_record").gate_status(deck)
+    if why:
+        return result("export", False, [f"fact gate: {why}"],
+                      f"fact_record.py --deck-dir {deck} --check; restore each lost item or record why (--reason <id>)",
+                      stage="fact")
+    why = _import("deck_offline").gate_status(deck)
+    if why:
+        return result("export", False, [why],
+                      f"assemble_deck.py --deck-dir {deck} (then choreograph.py --deck-dir {deck} for a motion deck)",
+                      stage="offline")
+    problems = review_problems(deck, state)
+    if problems:
+        return result("export", False, problems, None, stage="review")
+
+    # 1.10: the door re-checks what the workflow promised before export
+    strict = []
+    if state is None:
+        strict.append("no deck-state.json: nothing records which slides are live, their status or a QA run")
+    else:
+        rows = [s for s in state.get("slides", []) or [] if s.get("file")]
+        if not rows:
+            strict.append("deck-state.json lists no slides")
+        not_ok = [f"{s.get('n')} ({s.get('status')})" for s in rows if s.get("status") != "approved"]
+        if not_ok:
+            strict.append(f"not every slide is approved: {', '.join(not_ok[:10])}"
+                          f"{' …' if len(not_ok) > 10 else ''} — re-check each, then "
+                          "log_slide.py --deck-dir <deck> --n <n> --status approved")
+        ok, why = recorded_current(deck, "deck", state)
+        if not ok:
+            strict.append(f"whole-deck QA: {why} — run qa.py --deck-dir {deck} "
+                          "(or imprimatur check deck) and fix what it lists")
+        if motion_enabled(state):
+            ok, why = recorded_current(deck, "motion", state)
+            if not ok:
+                strict.append(f"motion harness: {why} — run motion_harness.py {deck} "
+                              "(or imprimatur check motion); it must exit 0")
+    if strict:
+        return result("export", False, strict, None, stage="strict")
+
+    problems = copy_problems(deck)
+    if problems:
+        return result("export", False, problems, None, stage="copy")
+    return result("export", True)
+
+
+def require_export(deck_dir, who):
+    """An exporter's first line. Refuses (exit 2) unless the door passes; refuses too when the
+    door cannot run (fail closed). A folder that is not a deck is not gated (risk on record:
+    slides copied into a bare folder export ungated)."""
+    if not deck_dir or not os.path.isdir(deck_dir) or not looks_like_deck(deck_dir):
+        return
+    try:
+        r = export_gate(deck_dir)
+    except Exception as e:  # noqa: BLE001 — GateError or an engine bug: fail closed either way
+        r = result("export", False, [f"the export check could not run: {e}"],
+                   "run imprimatur doctor and fix what it reports", error=True)
+    if r["ok"]:
+        return
+    print(f"{who}: BLOCKED before export ({deck_dir})", file=sys.stderr)
+    for p in r["problems"]:
+        print(f"  {p}", file=sys.stderr)
+    if r.get("fix"):
+        print(f"  fix: {r['fix']}", file=sys.stderr)
+    sys.exit(2)
+
+
+# ── command line ─────────────────────────────────────────────────────────────────────────────
+def run_gate(args):
+    deck = os.path.abspath(os.path.expanduser(args.deck_dir))
+    if not os.path.isdir(deck):
+        return result(args.gate, False, [f"no such deck folder: {deck}"], error=True)
+    g = args.gate
+    if g == "plan":
+        return gate_plan(deck)
+    if g not in ("export",):
+        changed = pack_problems(deck)
+        if changed:
+            return result(g, False, changed, pack_fix(deck), stage="pack")
+    if g == "slide":
+        return gate_slide(deck, args.files)
+    if g == "chunk":
+        if not (args.slides or args.files):
+            return result("chunk", False, ["name the chunk: --slides 6-10 or --files"], error=True)
+        return gate_chunk(deck, args.slides, args.files)
+    if g == "deck":
+        return gate_deck(deck)
+    if g == "audits":
+        return gate_audits(deck, args.begin, args.not_isolated)
+    if g == "assembly":
+        return gate_assembly(deck)
+    if g == "motion":
+        return gate_motion(deck)
+    if g == "review":
+        return gate_review(deck)
+    return export_gate(deck)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="imprimatur check", description=__doc__.split("\n\n")[0].strip())
+    ap.add_argument("gate", choices=GATES)
+    ap.add_argument("--deck-dir", default=os.environ.get("DECK") or ".")
+    ap.add_argument("--files", nargs="+", help="slide files (slide, chunk)")
+    ap.add_argument("--slides", help="slide numbers from the plan, e.g. 6-10 or 3,5 (chunk)")
+    ap.add_argument("--begin", action="store_true", help="audits: record the start")
+    ap.add_argument("--not-isolated", action="store_true",
+                    help="audits: the blind critique ran in this same session (labelled, still counts)")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    try:
+        r = run_gate(args)
+    except GateError as e:
+        r = result(args.gate, False, [str(e)], "run imprimatur doctor and fix what it reports", error=True)
+    if args.json:
+        print(json.dumps(r, indent=2, ensure_ascii=False))
+    else:
+        head = "PASS" if r["ok"] else ("ERROR" if r["error"] else "FAIL")
+        print(f"{head}  check {r['gate']}" + (f" — {r['note']}" if r.get("note") else ""))
+        for p in r["problems"]:
+            print(f"  {p}")
+        if r.get("fix") and not r["ok"]:
+            print(f"  fix: {r['fix']}")
+    return 0 if r["ok"] else (3 if r["error"] else 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

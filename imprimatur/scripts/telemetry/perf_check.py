@@ -16,6 +16,7 @@ Thresholds (edit here, mirror in TESTING-GUIDE.md):
                     acknowledged in the designer's own text (subagent hook events leave
                     no transcript record, so the proof is behavioural)
   auditors          brand-audit ≤ 25 turns, ≤ 2 images · design-crit ≤ 25 turns, ≤ 1 image
+                    · blind-crit ≤ 15 turns, ≤ 14 images (its whole input is renders)
   main              0 slide Writes · 0 image Reads · 0 narrative-outline Writes ·
                     0 legacy hook fires · ctx peak ≤ 250 K · spawn prompts ≤ 3 KB
   reports           every subagent's final report ≤ 4 KB (designers return the
@@ -40,6 +41,8 @@ LIMITS = {
     "brand_audit_images": 2,
     "design_crit_turns": 25,
     "design_crit_images": 1,
+    "blind_crit_turns": 15,
+    "blind_crit_images": 14,
     "main_ctx_peak": 250_000,
     "spawn_prompt_bytes": 3_000,
     "report_bytes": 4_096,        # the agent's last text turn — what the orchestrator re-reads every turn after
@@ -114,6 +117,9 @@ def main():
         if "design-crit" in k:
             check("design-crit turns ≤ 25", a["turns"] <= LIMITS["design_crit_turns"], f"{a['turns']}")
             check("design-crit images ≤ 1", a["images"] <= LIMITS["design_crit_images"], f"{a['images']}")
+        if k.split(":")[-1] == "blind-crit":
+            check("blind-crit turns ≤ 15", a["turns"] <= LIMITS["blind_crit_turns"], f"{a['turns']}")
+            check("blind-crit images ≤ 14", a["images"] <= LIMITS["blind_crit_images"], f"{a['images']}")
         check(f"agent ctx peak ≤ 250K [{k.split(':')[-1]}]",
               a["ctx_peak"] <= LIMITS["agent_ctx_peak"], f"{a['ctx_peak']}")
 

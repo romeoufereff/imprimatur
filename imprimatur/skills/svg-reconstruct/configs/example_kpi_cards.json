@@ -2,7 +2,7 @@
   "type": "kpi_cards",
   "width": 1100,
   "height": 260,
-  "background": "#F6F6F6",
+  "background": "role:surface",
   "origin": [
     40,
     50

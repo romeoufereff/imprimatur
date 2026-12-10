@@ -22,8 +22,8 @@ What it does:
      DIGITS, so every template with the `id` hook or the literal `N` placeholder
      printed "no footer page-number span found" and shipped with `N`.
   4. Refuses to overwrite an existing file unless `--force` (which deletes it
-     first, so the Edit that follows never hits Claude Code's "File has not
-     been read yet" error on a stale read).
+     first, so an edit tool that insists on a fresh read never edits from a
+     stale one).
   5. Injects `<deck-dir>/deck-overrides.html` (if present) into `<head>` — the
      orchestrator writes it once at phase 4a for any deck-wide CSS/token
      override, so it is never retyped per slide (one real deck carried the
@@ -35,9 +35,9 @@ What it does:
      `templateRoles.cover` template, content sizes elsewhere, white on a white logo.
      Until 1.6.1 designers pasted a 23 KB base64 wordmark per slide and truncated it.
   7. Prints the SLOT LIST (every text node / metric / label with its line
-     number) and the body's line range — NOT the body itself. Claude Code's
-     `Edit` tool requires a prior `Read` of the file, so the designer does one
-     ranged `Read` (offset/limit printed here) anyway; printing the body too
+     number) and the body's line range — NOT the body itself. The designer does
+     one ranged read of the file (the line range printed here) anyway, since an
+     edit tool may require one; printing the body too
      put the same 4 K tokens in context twice per slide (2026-09-07 audit).
      `--body` restores the old body print for humans.
 
@@ -292,9 +292,9 @@ def main():
     print(f"# {os.path.basename(dest_path)} — text slots (template: {args.template})")
     print(list_slots(dest_path))
     print()
-    print(f"# body is lines {start}–{end}. Next: ONE `Read` of this file with "
-          f"offset={start} limit={end - start + 1} (Edit needs a prior Read; do not Read the "
-          f"whole file, do not Read again after editing), then 2–4 Edits on the slot lines.")
+    print(f"# body is lines {start}–{end}. Next: ONE ranged read of this file "
+          f"(offset={start} limit={end - start + 1}; never the whole file, never again after "
+          f"editing), then 2–4 edits on the slot lines.")
     if args.body:
         print()
         print(f"# {os.path.basename(dest_path)} — <body>…</body> region")

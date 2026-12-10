@@ -14,6 +14,11 @@ Copy it into the eval's working deck folder before generating.
   2. Lakehouse target architecture
   3. 14-month ROI proof
 
+## Idea
+- **Deck idea:** Nordwind's shelves are a day behind its tills; the lakehouse closes that day.
+- **Anchor:** the legacy DWH loads sales once a night, so store replenishment always plans on yesterday's numbers.
+- **Swap test:** breaks — a retailer that already replenishes intraday has no lost day to sell; the deck would need another spine.
+
 ## Taste dials  (see {PLUGIN}/skills/imprimatur/references/taste-dials.md)
 - **Density:** sparse   — default for executive audience (atomic-item budget ≤8, ≤4 bullets/column)
 - **Variance:** high    — default for pitch outcome

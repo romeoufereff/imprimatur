@@ -48,10 +48,13 @@ from gradients import css_gradient_window  # noqa: E402
 # Depth-independent: anchor on the plugin marker rather than counting `..` hops.
 _here = os.path.dirname(os.path.abspath(__file__))
 _probe = _here
-while not os.path.isdir(os.path.join(_probe, ".claude-plugin")):
+while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
     _parent = os.path.dirname(_probe)
     if _parent == _probe:
-        raise RuntimeError(f"No .claude-plugin/ found above {_here}")
+        _probe = os.environ.get("IMPRIMATUR_ROOT", "")
+        if not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
+            raise RuntimeError(f"No scripts/_paths.py found above {_here}; set IMPRIMATUR_ROOT")
+        break
     _probe = _parent
 sys.path.insert(0, os.path.join(_probe, "scripts"))
 from ds_config import load as _load_ds  # noqa: E402
@@ -155,6 +158,9 @@ WALK_JS = r"""
   const isTextLeaf = (el) => {
     if (!(el.textContent || '').trim()) return false;
     for (const d of el.querySelectorAll('*')) {
+      // a word spotlight's frame (absolute, aria-hidden, inside the emphasised word) is a
+      // decoration painted after the sentence, not a reason to split the sentence in two
+      if (d.closest('[data-spotlight-frame]')) continue;
       const t = d.tagName.toLowerCase();
       if (['svg', 'img', 'canvas', 'video'].includes(t)) return false;
       const dcs = getComputedStyle(d);
@@ -172,7 +178,9 @@ WALK_JS = r"""
     const styleOf = (node) => {
       const cs = getComputedStyle(node);
       const col = parse(cs.color);
-      const accent = (cs.webkitBackgroundClip || cs.backgroundClip) === 'text';
+      // an image-filled title declares its solid-ink fallback ([data-ink-fallback], check_hero.py):
+      // the run is that ink, not the pack gradient — the pair the contrast check judged
+      const accent = (cs.webkitBackgroundClip || cs.backgroundClip) === 'text' && !(node.closest && node.closest('[data-ink-fallback]'));
       const ls = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) || 0;
       let size = parseFloat(cs.fontSize);
       // per-RUN line-height: a leaf may mix sizes (28px title + 20px desc in one card);
@@ -338,7 +346,7 @@ WALK_JS = r"""
     const styleOf2 = (node) => {
       const c = getComputedStyle(node);
       const col = parse(c.color);
-      const accent = (c.webkitBackgroundClip || c.backgroundClip) === 'text';
+      const accent = (c.webkitBackgroundClip || c.backgroundClip) === 'text' && !(node.closest && node.closest('[data-ink-fallback]'));
       const ls = c.letterSpacing === 'normal' ? 0 : parseFloat(c.letterSpacing) || 0;
       const size = parseFloat(c.fontSize);
       const lh = parseFloat(c.lineHeight);
@@ -510,6 +518,8 @@ WALK_JS = r"""
           lineHeight: parseFloat(cs.lineHeight) || null,
         });
       }
+      // the spotlight frame's pieces (underline bar / bracket boxes) become shapes over the text
+      for (const f of el.querySelectorAll('[data-spotlight-frame]')) for (const c of f.children) walk(c);
       return;
     }
 

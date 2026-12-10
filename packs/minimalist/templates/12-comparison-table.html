@@ -77,6 +77,10 @@ tailwind.config = {
     background:linear-gradient(60deg, #201e1d 0%, #201e1d 100%);
     -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
   }
+  /* Line breaks: titles balanced, body never ends on one word (check_text_layout.py).
+     Progressive: a renderer without text-wrap keeps its greedy wrap. */
+  #slide { text-wrap: pretty; }
+  #slide :is(h1,h2,h3,h4,h5,h6) { text-wrap: balance; }
 </style>
 </head>
 <body>

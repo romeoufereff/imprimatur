@@ -93,6 +93,8 @@ Copy a template verbatim to start a slide — the `data-template` attribute is h
 | `templates/19-org-chart.html` | Small studio structure: one lead box branching to disciplines. |
 | `templates/20-risk-table.html` | Risk / mitigation / owner rows. |
 | `templates/21-platforms.html` | Target platform badges with launch vs. post-launch status. |
+| `templates/22-hero-still.html` | Title over one pre-rendered key-art still (`data-hero-still`, a data: URI ≤ 400 KB); the title stays in the declared `data-text-safe` rectangle. |
+| `templates/23-spotlight-quote.html` | Pull quote whose one emphasised word carries corner brackets (`data-spotlight-frame`); with motion on, the director's `spotlight` walks them there. |
 
 These are a floor, not a ceiling: they are generated from this pack's tokens so they are correct and on-brand, not so they are the best possible slide. A brief that deserves a bespoke layout should get one.
 

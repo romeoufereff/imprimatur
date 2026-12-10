@@ -60,6 +60,8 @@ executive and narrative delivered technical content per brief.
 - Design-crit is probably right (it judges strategy, brand-audit judges mechanics) — but
   check the brief first: does narrative actually intend an assertion here?
 - If yes → designer revises to assertion-evidence. If no → document the deviation, move on.
+- Either way, surface the disagreement and your reading of the brief to the user
+  (§ Escalation process); never override either auditor silently.
 
 ### Trigger 5 — A sub-skill raises concerns
 
@@ -116,8 +118,8 @@ element and coordinates, and if the content genuinely does not fit → Trigger 1
 A chunk agent that cannot clear the gate reports the verdict verbatim as an escalation.
 
 ### An agent cannot find the plugin or the pack
-→ The `SubagentStart` header injection did not fire and the spawn prompt is missing the
-header block (`ds_config.py --header`). Re-send it via `SendMessage`; never let the agent
+→ The spawn prompt is missing the header block (`ds_config.py --header`), and no role-start
+hook added it. Re-send it in a message to that agent; never let the agent
 search the filesystem. Afterwards run `scripts/telemetry/hook_probe.py --latest` — an
 `agent_header.py` row with `ctx 0` means the plugin's hooks are not registered.
 

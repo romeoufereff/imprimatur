@@ -2,9 +2,12 @@
 
 **Author:** Roman Iuferev
 
-A Claude Code plugin that turns a raw brief ("I need a deck pitching X to client Y") into a
+An agent plugin that turns a raw brief ("I need a deck pitching X to client Y") into a
 presentation-ready PDF or editable PPTX — with brand compliance and design-quality gates built
-into the loop instead of left to a human reviewer at the end.
+into the loop instead of left to a human reviewer at the end. It runs in any agent that can
+read skills and run shell commands: the process, the gates and the role briefs are the agent's
+to follow (`imprimatur next` names each step), and an adapter per agent (`adapters/`) adds that
+agent's role definitions and early checks.
 
 **It is design-system agnostic.** The pipeline holds the *process*; a swappable
 `design-system/` folder holds the *brand*. Replace that folder and the same ten phases, the same
@@ -26,51 +29,12 @@ a client-facing PDF.
 
 ## Process (10 phases)
 
-```
-User brief
-  │
-  ▼
-1. INTAKE & DIAGNOSIS      orchestrator asks audience/outcome/length/context/must-haves,
-                            sets taste dials (density + variance), writes deck-brief.md
-  ▼
-2. STRUCTURE PLANNING      orchestrator drafts a slide-by-slide skeleton, user approves
-  ▼
-3. NARRATIVE HANDOFF       deck-narrative turns the skeleton into a story arc + one
-                            visual concept brief per slide (narrative-outline.md)
-  ▼
-4a. DESIGN PLAN            orchestrator locks template + accent per slide into
-                            design-decisions.md; plan_check.py verifies the variance dial
-  ▼
-4b. DESIGN COORDINATION    deck-designer agents, one per ≤ 5-slide chunk, in parallel:
-                            new_slide.py byte-copies the template, a few Edits replace
-                            content, a static verdict lands on every write, one batch
-                            qa.py per chunk (stop-gated)
-  ▼
-5. AUDIT MANAGEMENT        brand-audit (one qa.py run + logo/eyebrow/acronym/gradient
-                            judgment) ∥ design-crit (principles, anti-slop, deck-level
-                            verdict) — read-only, spawned together
-  ▼
-6. REVISION LOOPS          one merged fix batch → designer; script-only re-checks
-                            (max 2 rounds; max 2 cycles/slide, then escalate)
-  ▼
-7. DECK ASSEMBLY           assemble_deck.py writes index.html (nav viewer) +
-                            deck-metadata.json from deck-state.json + deck-brief.md
-  ▼
-8. HTML PREVIEW            the orchestrator serves the deck locally with one whole-deck
-                            qa.py summary — a look-ahead, not a sign-off
-  ▼
-9. VISUAL REVIEW & REFINE  deck-review generates a click-to-comment harness; user marks
-                            up elements; comments are applied and re-audited until zero
-                            open comments and explicit user acceptance
-  ▼
-10. EXPORT                 user picks PDF, PPTX, or both: pdf-export renders a production PDF via
-                            Playwright element screenshots (not page.pdf()); pptx-export builds a
-                            fully editable PowerPoint (native text/shapes, SVG diagrams as
-                            ungroupable shape groups)
-```
-
-Full phase-by-phase detail, revision-limit rules, and error handling live in
-[`SKILL.md`](SKILL.md). End-to-end test scenarios live in [`TESTING-GUIDE.md`](TESTING-GUIDE.md).
+The ten phases, the agents and the gates are drawn in the repository's top-level
+[README](../../../README.md#how-it-works); phase-by-phase detail, revision-limit rules and
+error handling live in [`SKILL.md`](SKILL.md), and end-to-end test scenarios in
+[`TESTING-GUIDE.md`](TESTING-GUIDE.md). In one breath: intake → structure (you approve) →
+narrative → design plan and designer agents → brand-audit ∥ design-crit → revisions →
+assembly → preview → visual review (zero open comments) → PDF / PPTX export.
 
 ## Architecture: engine vs. pack
 
@@ -100,8 +64,9 @@ default in place and point an environment variable at the one you want:
 export DECK_DESIGN_SYSTEM=/path/to/acme-design-system
 ```
 
-Resolution order is `$DECK_DESIGN_SYSTEM`, then the pack shipped beside the plugin
-(`{PACK}`). If neither holds a
+Resolution order is an explicit `--design-system`, the deck's own `deck-state.json`,
+`$DECK_DESIGN_SYSTEM`, then the pack shipped inside the plugin folder (`{PACK}`, that is
+`design-system/`). `imprimatur doctor` says which one is in force. If none holds a
 `design-system.json`, the scripts stop with an actionable error rather than silently falling back
 to defaults — a pass against rules nobody declared would be worse than no check at all.
 
@@ -206,48 +171,26 @@ rules, WCAG contrast, canvas bounds, silent paint, the acceptance test, and the 
 own tests. This replaced four copies of "the acceptance test" that lived in four documents
 with three different working directories between them.
 
-## Hooks
+## Early checks (hooks)
 
-Seven hooks ship **inside the package** and register automatically when it is installed as a
-plugin — `hooks/hooks.json` paths them through `${CLAUDE_PLUGIN_ROOT}`, so there is nothing to
-copy into `~/.claude/` and no absolute path to repair on someone else's machine.
-
-| Hook | Fires on | Enforces |
-|---|---|---|
-| `slide_write_check.py` | `PostToolUse` · any `NN-slug.html` write/edit | Runs `validate.py` only (~0.1 s) and returns `STATIC PASS/FAIL <file>` to the model with the tool result |
-| `designer_stop_gate.py` | `SubagentStop` · `deck-designer` | **Blocks** a designer chunk from reporting while any slide it wrote fails the batch `qa.py` |
-| `block_large_template_read.py` | `PreToolUse` · `Read` | **Blocks** whole-file reads of pack templates > 100 KB; points to `new_slide.py` |
-| `block_batch_slide_write.py` | `PreToolUse` · `Bash` | **Blocks** Bash commands that write slide HTML — one slide per `new_slide.py` call, edits via `Write`/`Edit` only |
-| `deck_consistency.py` | `PostToolUse` · `deck-metadata.json` write/edit | Flags `slide_count` drift against the files actually on disk |
-| `export_gate.py` | `PreToolUse` · `Bash` (export scripts) | **Blocks** export when review comments are still open, or when no review round is recorded at all |
-| `export_notify.py` | `PostToolUse` · `Bash` (export scripts) | macOS notification when an export finishes |
+The gates live in the engine (`imprimatur check <gate>`; every exporter runs the export door
+itself), so they hold in any agent. On top of them, an agent adapter wires early checks to the
+agent's own events, catching a mistake when it is made instead of at the next gate: the static
+verdict after every slide write, the designer's stop gate, the read guard on large templates,
+the batch-write block, the lane guard, the metadata consistency check, the export door before
+an exporter command, and the export notification. They are bound once, in neutral events, in
+`pipeline.json → hooks`; `scripts/build_adapters.py` writes each adapter's hook config from
+there. What each one does, and what replaces it in an agent without hooks:
+`skills/imprimatur/references/hooks.md`.
 
 `hooks/test_*.py` cover the static verdict, the stop gate, the batch-write allowlist and the
-export gate's allow/block cases; run `pytest hooks/ -q` after touching any of them. Semantics
-and the per-write / per-chunk QA model: `skills/imprimatur/references/hooks.md`.
-
-If you run the skill *without* installing the plugin (a bare symlink into `~/.claude/skills/`),
-the hooks do not fire — the skill still works, you just lose the mechanical enforcement.
+export gate's allow/block cases; run `pytest hooks/ -q` after touching any of them.
 
 ## Installing
 
-As a plugin (recommended — this is what brings the hooks):
-
-```bash
-claude plugin validate /path/to/imprimatur
-```
-
-then register the repo as a (local, unpublished) marketplace and install from it —
-`/plugin install` always takes `<plugin>@<marketplace>`, never a bare path:
-
-```
-/plugin marketplace add /path/to/imprimatur-repo
-/plugin install imprimatur@imprimatur
-```
-
-As a plain skill instead, symlink `skills/imprimatur` into `~/.claude/skills/` — the skill
-folder is self-contained, including its scripts and the design-system pack — but you lose
-the hooks (static verdict, stop gate, read guard, batch-write block, export gate).
+See `INSTALL.md` at the repository root, and the agent's adapter under `adapters/<agent>/`.
+Without an adapter the skills still work: record `--set-runner sequential` at intake and the
+pipeline runs its role briefs one after another, gated by the engine.
 
 ## Dependencies
 
@@ -278,9 +221,10 @@ and font/token/logo assets are bundled inside the pack.
 ```
 <repo>/
 ├── imprimatur/                      ← the engine. Knows no brand values.
-│   ├── .claude-plugin/plugin.json
-│   ├── agents/                      ← the four judgment-bearing pipeline stages
-│   │   deck-narrative · deck-designer · design-crit · brand-audit
+│   ├── pipeline.json                ← roles, steps, gates, skills, hook bindings: one manifest
+│   ├── roles/                       ← the judgment-bearing stages' briefs, in no agent's terms
+│   ├── adapters/                    ← per agent: how roles, tools and hooks map onto it
+│   ├── bin/imprimatur               ← doctor · next · check · blind
 │   ├── skills/
 │   │   ├── imprimatur/              ← the orchestrator (you are in its README)
 │   │   │   SKILL.md · README.md · TESTING-GUIDE.md
@@ -289,12 +233,13 @@ and font/token/logo assets are bundled inside the pack.
 │   │   ├── deck-review/             ← the §9 visual gate
 │   │   ├── pdf-export/  pptx-export/
 │   │   └── svg-reconstruct/         ← all bespoke SVG goes through this
-│   ├── hooks/                       ← 4 hooks + hooks.json (auto-registered)
-│   └── scripts/                     ← ds_config, validate, contrast, overflow,
-│                                      paint, qa, font paths, inventory, gallery
-└── imprimatur-design-system/        ← THE PACK — everything brand-specific
-    design-system.json · tailwind.config.js · slide-base.html
-    templates/ · references/templates/ · fonts/ · snippets/ · charts/ · evals/
+│   ├── agents/ hooks/               ← generated by an adapter from pipeline.json (+ hook scripts)
+│   ├── scripts/                     ← ds_config, validate, contrast, overflow,
+│   │                                  paint, qa, font paths, inventory, gallery, doctor
+│   └── design-system/               ← THE DEFAULT PACK — everything brand-specific
+│       design-system.json · tailwind.config.js · slide-base.html
+│       templates/ · references/templates/ · fonts/ · snippets/ · charts/ · evals/
+└── packs/                           ← every other pack
 ```
 
 The split is the whole architecture: the engine reads every concrete value from the pack's
@@ -314,7 +259,7 @@ The **engine** — SKILL.md files, agent definitions, Python scripts, hooks, pro
 manifest schema — is [MIT-licensed](../../../LICENSE.md): free to use, modify, and
 redistribute, with attribution.
 
-The **pack is not**. `imprimatur-design-system/` carries brand colour values, logo
+The **pack is not**. `imprimatur/design-system/` carries brand colour values, logo
 geometry and template content, none of which the MIT licence covers. Its fonts are Source
 Sans 3 under the SIL Open Font License and are genuinely redistributable; nothing else in
 that folder is. The two travel together in this repository, so the licence boundary is the

@@ -133,5 +133,128 @@
   },
   "ruleNotes": {
     "enforceTokenValues": "Accent (#ec3013 family) marks the active/selected state ONLY — never a primary button, link, or decorative fill. Emphasis in this system comes from weight and scale on ink, not color."
+  },
+  "prose": {
+    "$comment": "Prose layer (contract 1.2, optional): why the tokens are what they are. pack_brief.py surfaces it to designers; design-crit cites named rules and don'ts by name. Authored, not forged: written from this pack's own templates and tokens.",
+    "character": "An editorial outline system: white pages, near-black Archivo in two weights, square corners, and hairlines doing all the structural work. Red appears at most once per slide, and only to mark the current or selected item: the latest bar, the active milestone, the line being asked about. Everything else that matters is made to matter by weight and size on ink.",
+    "namedRules": [
+      {
+        "name": "Red Means Now",
+        "rule": "out-accent marks the active, current or selected item only; never a button, link, title word or decoration.",
+        "why": "The signal keeps its meaning only if it is never spent on anything else.",
+        "enforcedBy": [
+          "ruleNotes.enforceTokenValues",
+          "roles.accent"
+        ]
+      },
+      {
+        "name": "Weight Before Colour",
+        "rule": "Make something important with out-ink at a larger step or at weight 700, not with another colour.",
+        "why": "The palette is greys plus one signal; colour emphasis would compete with Red Means Now.",
+        "enforcedBy": [
+          "typography.allowedWeights",
+          "rules.banOffScaleFontWeights"
+        ]
+      },
+      {
+        "name": "Lines, Not Boxes",
+        "rule": "Square corners; elements are separated by 1 px out-rule lines or whitespace; no card fills, no shadows.",
+        "why": "The system's calm comes from lines; containers add weight it deliberately avoids.",
+        "enforcedBy": [
+          "rules.banStructuralShadows",
+          "rules.banLeftAccentBars"
+        ]
+      },
+      {
+        "name": "Dark Is a Divider",
+        "rule": "out-ink and out-deep grounds are kept for section dividers and the full-bleed image slide.",
+        "why": "On a white system a dark slide is the loudest thing in the deck; it has to mean a turn.",
+        "enforcedBy": [
+          "surfaceRhythm.maxRun"
+        ]
+      },
+      {
+        "name": "Confidential on Every Page",
+        "rule": "The 'Confidential' label and the page number sit bottom right on every slide.",
+        "why": "The system is built for internal readouts that travel as PDFs.",
+        "enforcedBy": [
+          "rules.requireFooterText",
+          "footer.requiredText"
+        ]
+      }
+    ],
+    "dos": [
+      {
+        "do": "Set the latest or chosen data point in out-accent and the rest in out-ink or greys.",
+        "dont": "colour several bars or series red.",
+        "why": "One red bar reads as 'this one'; two read as a legend."
+      },
+      {
+        "do": "Separate columns with a 1 px out-rule vertical line.",
+        "dont": "box columns in bordered or tinted cards.",
+        "why": "Lines, Not Boxes."
+      },
+      {
+        "do": "Let one or two figures carry a slide at out-metric.",
+        "dont": "set more than two large figures on one slide.",
+        "why": "Scale is the system's only emphasis besides red; spread over many items it stops working."
+      }
+    ],
+    "knownGaps": [
+      "No logo or logo rules.",
+      "No gradient, photography or illustration style.",
+      "Charts: a grey ramp plus the accent; no categorical palette beyond the six viz and vizExtended colours.",
+      "1280x720 canvas: sizes do not transfer one to one to the 1920 packs."
+    ],
+    "elevation": [
+      {
+        "level": "flat",
+        "build": "the white page",
+        "use": "everything by default"
+      },
+      {
+        "level": "hairline",
+        "build": "1 px out-rule line or border",
+        "use": "table rows, column dividers, the title rule"
+      },
+      {
+        "level": "ground",
+        "build": "full out-ink or out-deep ground, white type",
+        "use": "section divider, full-bleed image"
+      }
+    ]
+  },
+  "surfaceRhythm": {
+    "$comment": "Measured by design-system-forge/scripts/surface_map.py (dominant rendered colour per template); plan_check.py flags a plan whose run of one mode exceeds maxRun. Re-measure with surface_map.py --write after changing a template's ground.",
+    "modes": [
+      "light",
+      "dark"
+    ],
+    "maxRun": {
+      "dark": 1
+    },
+    "templates": {
+      "01-title": "light",
+      "02-agenda": "light",
+      "03-section-divider": "dark",
+      "04-single-column": "light",
+      "05-two-column": "light",
+      "06-chart": "light",
+      "07-quote": "light",
+      "08-image-full-bleed": "dark",
+      "09-closing": "light",
+      "10-team-roster": "light",
+      "11-timeline": "light",
+      "12-comparison-table": "light",
+      "13-three-column": "light",
+      "14-big-stat": "light",
+      "15-process-steps": "light",
+      "16-quote-grid": "light",
+      "17-checklist": "light",
+      "18-definitions": "light",
+      "19-breakdown": "light",
+      "20-org-simple": "light",
+      "21-spotlight-quote": "light"
+    }
   }
 }

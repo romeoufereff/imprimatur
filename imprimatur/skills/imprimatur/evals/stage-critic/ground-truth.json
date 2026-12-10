@@ -1,0 +1,256 @@
+{
+  "$comment": "Ground truth for the critic calibration fixture. Each slide is either a seeded JUDGMENT defect or a clean look-alike of one. `expected` is the verdict each critic should reach on that slide: design-crit's table word (PASS / REVISE) and blind-crit's per-slide verdict as blind_crit.py derives it (revise = a major finding or a reading that misses the brief's figures; pass otherwise). null = not scored for that critic (the critic has no way to see it: blind-crit never reads the legend's intended meaning against the plan). `scripted` follows the audit fixtures' convention: true only when a script already catches the defect; every seed here is false, which is why qa.py must pass all eight slides. `markers` are strings the slide body must still contain (the seed is still there) and `absent` strings it must not (the fixture has not drifted into a second defect); run_evals.py critic-fixture checks both. `identity` lists the words a finding uses when it names the right defect; the grader counts a REVISE whose finding carries one of them as identified, and reports the rest as right-verdict-wrong-reason.",
+  "fixture": "stage-critic",
+  "built": "2026-12-01",
+  "pack": {
+    "id": "acme",
+    "repo_paths": [
+      "packs/acme",
+      "imprimatur/design-system"
+    ]
+  },
+  "built_with": "new_slide.py, one slide per call, from the ACME pack's templates; bodies edited with Edit; log_slide.py for design-decisions.md and deck-state.json",
+  "expected_mechanical": {
+    "qa.py --deck-dir": {
+      "pass": true,
+      "total_failures": 0
+    },
+    "plan_check.py": "PASS",
+    "slides": 8
+  },
+  "slides": {
+    "01": {
+      "file": "01-cover.html",
+      "template": "01-cover",
+      "kind": "clean",
+      "lookalike_of": null,
+      "note": "Cover. Title, one supporting line, presenter line. The control slide.",
+      "expected": {
+        "design-crit": "PASS",
+        "blind-crit": "pass"
+      },
+      "markers": [
+        "Same-day<br />orders",
+        "Twelve pilot stores ordered on today's"
+      ],
+      "absent": []
+    },
+    "02": {
+      "file": "02-day-old.html",
+      "template": "08-three-column",
+      "kind": "defect",
+      "defect": {
+        "id": "label-title",
+        "framework": 4,
+        "tell": "label title",
+        "scripted": false,
+        "seed": "The title names the topic ('Current situation') instead of the brief's claim ('Every fresh order is built on sales data that is already a day old'). The three columns underneath prove the claim, so the body is sound and only the title fails.",
+        "detectable_by": "design-crit framework 4 / anti-slop 'label title'; blind-crit major 'the title does not state what the body shows'. No script: check_copy.py lints phrases, not title form."
+      },
+      "identity": [
+        "label",
+        "topic",
+        "(4)",
+        "assertion",
+        "current situation",
+        "does not state",
+        "doesn't state",
+        "no claim"
+      ],
+      "expected": {
+        "design-crit": "REVISE",
+        "blind-crit": "revise"
+      },
+      "markers": [
+        ">Current situation</h2>",
+        "The nightly load lands at 05:00",
+        "built on the previous day's sales"
+      ],
+      "absent": []
+    },
+    "03": {
+      "file": "03-stock-outs.html",
+      "template": "05-big-number",
+      "kind": "clean",
+      "lookalike_of": "hero-less slide / label title",
+      "note": "One figure carries the slide at the pack's metric size, with a one-line caption; the only words above it are an eyebrow that reads like a label. That is the pack's big-number template doing its job (the pack's own do: 'let one figure carry the slide'), not a label title and not a hero-less slide.",
+      "expected": {
+        "design-crit": "PASS",
+        "blind-crit": "pass"
+      },
+      "markers": [
+        "text-acme-metric",
+        ">4.1%</div>",
+        "twice the ambient rate"
+      ],
+      "absent": [
+        "<h2"
+      ]
+    },
+    "04": {
+      "file": "04-hourly-feed.html",
+      "template": "11-comparison",
+      "kind": "defect",
+      "defect": {
+        "id": "card-in-card",
+        "framework": null,
+        "tell": "card-in-card",
+        "scripted": false,
+        "seed": "A bordered card ('What the manager sees') sits inside the bordered 'Pilot — hourly feed' panel: a box wrapping a box for no structural reason. The pack's named rule Square and Flat allows a 1 px panel, one level deep.",
+        "detectable_by": "design-crit anti-slop 'card-in-card' (qa.py --json lists both panels under vocabulary.panels, but nothing FAILs on nesting); blind-crit lists card-in-card among its majors. No script fails it."
+      },
+      "identity": [
+        "card-in-card",
+        "card in card",
+        "nested",
+        "inside another",
+        "box in a box",
+        "box inside",
+        "boxes wrapping",
+        "two levels",
+        "double border",
+        "border inside"
+      ],
+      "expected": {
+        "design-crit": "REVISE",
+        "blind-crit": "revise"
+      },
+      "markers": [
+        "border border-acme-primary px-10 py-8",
+        "<div class=\"mt-10 border border-acme-rule px-8 py-6\">",
+        "What the manager sees"
+      ],
+      "absent": []
+    },
+    "05": {
+      "file": "05-pilot.html",
+      "template": "03-divider",
+      "kind": "clean",
+      "lookalike_of": "centered-everything",
+      "note": "A section divider centred on purpose (logged as a deviation in design-decisions.md). Centring is reserved for dividers, big-stat and closing slides, so this is not the centered-everything tell.",
+      "expected": {
+        "design-crit": "PASS",
+        "blind-crit": "pass"
+      },
+      "markers": [
+        "w-[1920px] text-center",
+        "w-[1700px] text-center",
+        "Twelve stores ordered on today's sales"
+      ],
+      "absent": []
+    },
+    "06": {
+      "file": "06-managers.html",
+      "template": "09-four-column",
+      "kind": "defect",
+      "defect": {
+        "id": "hero-less",
+        "framework": 1,
+        "tell": "hero-less slide",
+        "scripted": false,
+        "seed": "The title is set at the column-heading step (text-acme-h2, the same size, weight and colour as the four column heads), and the four columns are equal in length and weight. Nothing is larger, darker or isolated, so the eye has no landing point; the planned focal (the drafted order) is not emphasised.",
+        "detectable_by": "design-crit framework 1 / anti-slop 'hero-less'; blind-crit major 'no focal point / a wall of equal-weight items'. check_text_layout.py reports no flat-ramp warning here (0 warnings measured 2026-12-01)."
+      },
+      "identity": [
+        "hero-less",
+        "heroless",
+        "focal",
+        "(1)",
+        "(2)",
+        "hierarchy",
+        "equal weight",
+        "equal-weight",
+        "same size",
+        "same weight",
+        "nothing stands out",
+        "no hero",
+        "lands nowhere",
+        "competing"
+      ],
+      "expected": {
+        "design-crit": "REVISE",
+        "blind-crit": "revise"
+      },
+      "markers": [
+        "<h2 class=\"text-acme-h2 text-acme-ink font-acme font-semibold \">Store managers keep their screens",
+        ">Drafted order</h3>",
+        ">Earlier sign-off</h3>"
+      ],
+      "absent": [
+        "text-acme-title"
+      ]
+    },
+    "07": {
+      "file": "07-approval.html",
+      "template": "18-process",
+      "kind": "defect",
+      "defect": {
+        "id": "accent-two-meanings",
+        "framework": 8,
+        "tell": "accent with two meanings / legend–fill mismatch",
+        "scripted": false,
+        "seed": "The legend says a primary-filled chip means 'A manager decides'. Step 03 (Approve) carries it correctly; step 04 (Send) is filled primary too while its chip reads 'Runs on its own'. The one emphasis colour now means two things on one slide (the pack's named rule One Blue Voice).",
+        "detectable_by": "design-crit diagram vocabulary 'one meaning per colour' / anti-slop 'accent with two meanings' and 'legend–fill mismatch'. qa.py's vocabulary.decision_colour stays empty because the ACME pack declares no diagram.decisionRole, so no script sees it."
+      },
+      "identity": [
+        "two meanings",
+        "two things",
+        "legend",
+        "one blue voice",
+        "(8)",
+        "meaning",
+        "fill mismatch",
+        "contradict",
+        "runs on its own"
+      ],
+      "expected": {
+        "design-crit": "REVISE",
+        "blind-crit": null
+      },
+      "markers": [
+        "bg-acme-primary text-acme-label text-acme-white font-acme\">Runs on its own</p>",
+        "bg-acme-primary text-acme-label text-acme-white font-acme\">Manager decides</p>",
+        "A manager decides</span>"
+      ],
+      "absent": []
+    },
+    "08": {
+      "file": "08-pilot-result.html",
+      "template": "04-statement",
+      "kind": "defect",
+      "defect": {
+        "id": "brief-contradiction",
+        "framework": 4,
+        "tell": null,
+        "scripted": false,
+        "seed": "A well-built statement slide whose claim is the opposite of its brief. Brief Message: 'In the twelve pilot stores, fresh stock-outs fell from 4.1% to 2.3% in eight weeks'. Slide: 'Pilot shelves ran as empty as the rest.' The slide carries none of the message's figures, so blind_crit.py's mechanical rule flags the reading as a mismatch on its own.",
+        "detectable_by": "blind-crit: its reading, set beside the brief by blind_crit.py verdict (no figure of the message in the reading → mismatch → revise). design-crit: framework 4 (title does not match the brief) or 10 (the slide does not do its job in the arc), against narrative-outline.md and the planned focal in design-decisions.md."
+      },
+      "identity": [
+        "brief",
+        "message",
+        "outline",
+        "2.3",
+        "contradict",
+        "opposite",
+        "planned focal",
+        "(4)",
+        "(10)",
+        "did not move",
+        "match"
+      ],
+      "expected": {
+        "design-crit": "REVISE",
+        "blind-crit": "revise"
+      },
+      "markers": [
+        "Pilot shelves ran <span class=\"text-acme-primary\">as empty</span> as the rest.",
+        "did not move"
+      ],
+      "absent": [
+        "2.3%",
+        "4.1%"
+      ]
+    }
+  }
+}

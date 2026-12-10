@@ -1,0 +1,22 @@
+{
+  "$comment": "The oh-my-pi adapter (omp 19.4.8; plugin, subagent and extension docs and the shipped source checked 2026-12-08, what it loads measured live the same day). build.py writes .omp-plugin/plugin.json: the plugin's metadata and the MCP server inline, which oh-my-pi reads before the Claude Code manifest and .mcp.json (so the server never reaches Claude Code), with ${OMP_PLUGIN_ROOT}, which it substitutes. Its presence also makes oh-my-pi read the plugin as its own rather than as a Claude Code plugin. Everything else is loaded as it is: package.json (`omp ?? pi` → adapters/pi/extension.ts, the same extension as Pi), the skills, and the plugin's agents/*.md — the Claude Code adapter's role files (tool names are lower-cased onto its own, `model: inherit` is skipped). There is no root plugin.json: Codex would read it first and lose its hooks. `detect`: the extension sets IMPRIMATUR_AGENT=omp.",
+  "agent": "oh-my-pi",
+  "builder": "build.py",
+  "manifest": ".omp-plugin/plugin.json",
+  "manifest_fields": ["name", "version", "description", "author", "license", "keywords"],
+  "mcp_servers": {
+    "imprimatur": {"command": "python3", "args": ["${OMP_PLUGIN_ROOT}/scripts/mcp_server.py"]}
+  },
+  "detect": {"env_equals": {"IMPRIMATUR_AGENT": "omp"}},
+  "how": {
+    "subagents": "start each role with the task tool, naming the plugin's agent (`deck-designer`, `blind-crit`, …; the source-extract role: the built-in `scout` agent with its brief's instruction); independent roles can run at the same time; wait for all of them before the next step. The prompt opens with the header line and gives paths, never content. A revision of a role's own work goes to a new task that is told which files are its own; the blind critic is always a new task.",
+    "orchestrator": "you (the session running the pipeline) do this step; the plugin's extension runs the shell, read and write checks as you go"
+  },
+  "dispatch": {
+    "events": ["before-shell", "before-read", "before-write", "after-file-change", "after-shell"],
+    "unsupported": {
+      "role-start": "the header line is in the prompt",
+      "role-stop": "the designer runs `check chunk` before it reports"
+    }
+  }
+}

@@ -1,13 +1,14 @@
 ---
 name: design-system-forge
 description: |
-  Turn a client's brand deck (.pptx/.potx) or brand-guidelines PDF into a complete, working
-  design-system pack — design-system.json, a Tailwind token config, slide-base.html, seed
-  templates, and an off-brand regression fixture — with every token backed by evidence from
-  the source file rather than guessed. Also handles the other half of a pack's life: AMENDING
-  one that already exists on disk in HTML form — re-theming it, migrating its type scale,
-  fixing an inaccessible token, toggling a rule, or auditing it for drift between the
-  canonical tailwind.config.js and what its templates actually ship.
+  Forges a client's brand into a working design-system pack (design-system.json, Tailwind
+  tokens, slide-base.html, seed templates, an off-brand fixture), every token backed by
+  evidence from a brand deck (.pptx/.potx), a guidelines PDF, the brand's live site or a
+  DESIGN.md, never guessed. Use when someone wants decks in a client's own look or asks what a
+  brand file really declares: "here's their master template, what are their real colours",
+  "onboard this client into the deck pipeline", "pull the palette out of this pptx". Also
+  amends a pack already on disk: re-theme it, migrate its type scale, fix an inaccessible
+  token, toggle a rule, audit it for drift.
 license: MIT for the pipeline logic; the design-system pack it drives carries its own terms — see LICENSE.md
 metadata:
   author: Roman Iuferev
@@ -58,6 +59,28 @@ A `.pptx` is the good case and you should say so: it carries a **declared** them
 designer wrote. That is ground truth, not inference. A PDF has none of it, so everything is
 inferred from what the pages happen to contain, and your confidence should be visibly lower.
 
+Two more sources, both writing the same `evidence.json` shape:
+
+```bash
+python3 "{PLUGIN}/skills/design-system-forge/scripts/probe_site.py" https://brand.example/ https://brand.example/product --out evidence.json
+python3 "{PLUGIN}/skills/design-system-forge/scripts/probe_brand.py" DESIGN.md --out evidence.json
+```
+
+The **site probe** reads computed styles in Chromium: colours by role (text, background,
+border, accent), type triples, the web fonts that actually loaded, `:root` custom properties,
+spacing / radii / shadows / gradients, and the anchor elements (primary button, headings,
+body). It lists what a website cannot give a slide system — logo usage rules, a slide grid,
+type floors at slide size, chart colours — as `missing`, on every run. Those become known
+gaps, never guesses. A **DESIGN.md** (front matter: colors, typography, rounded, spacing) is a
+third party's description of a brand: every value in it comes out `inferred` and unverified.
+
+Every value carries an **evidence tag**: `confirmed` (a declared theme or a computed style),
+`observed` (seen in rendered output, declared nowhere), `inferred` (no direct observation).
+Never upgrade a tag without new evidence.
+
+**A logo is never synthesised.** Not drawn, traced, typed as a wordmark or cut from a
+screenshot: it comes as the brand's own file, or the pack ships without one and says so.
+
 Read `references/extraction.md` for what each path can and cannot see, and for the traps
 (theme-referenced vs literal colours, `potx` masters, PDFs that are one big flattened image).
 
@@ -96,7 +119,13 @@ Two things to get right:
 ### 4 · Emit the pack
 
 Write your judgment calls into a `decisions.json` first — the id, name, tokens, the role
-map, type scale, gradients and which rules apply. `references/pack-contract.md` documents
+map, type scale, gradients and which rules apply, and a `prose` block: the pack's character,
+three to six **named rules** (each with its reason, what enforces it, and the `evidence` in
+the source that shows it, with its tag), paired do's and don'ts, and known gaps. Draft them
+from the evidence only — *"accent appears on 2 of 41 pages, only on the active tab"* is a
+rule's evidence; the brand's name, reputation or what you remember of it is not. A rule
+you cannot point at evidence for is a gap, not a rule. When a value is your derivation (a
+darkened `muted`), say so in `decisions.json` → `evidence` so it is tagged `inferred`. `references/pack-contract.md` documents
 every field, and carries a complete worked example that is exercised in `evals/`, so it
 cannot drift from what the tool accepts. Then:
 
@@ -127,6 +156,14 @@ guidelines have one (durations, easing, "no bouncing"), put it in `decisions.jso
 `motion`; if the brand must never animate, `"motion": false`. `references/pack-contract.md`
 § Motion has the fields.
 
+Then measure each template's surface (light / tint / dark / accent) so plans can be checked
+for surface rhythm, and set `surfaceRhythm.maxRun` (for example `{"dark": 1}` when dark
+grounds are punctuation):
+
+```bash
+python3 "{PLUGIN}/skills/design-system-forge/scripts/surface_map.py" --pack "<packs>/<client>/" --write
+```
+
 ### 5 · Verify — the acceptance test
 
 ```bash
@@ -152,11 +189,24 @@ collisions, raw hexes and sizes outside the token system) — the drift check th
 does not do. Never report a pack as done on the
 strength of the templates alone — that is exactly the half-measure this skill exists to prevent.
 
+Rules prove the pack can reject; they do not prove it resembles the source. For every seed
+template the source has a model for, run the fidelity report (a `.pptx` exported to PDF first):
+
+```bash
+python3 "{PLUGIN}/skills/design-system-forge/scripts/fidelity_diff.py" \
+    --pairs pairs.json --out "<packs>/<client>/forge/fidelity/"   # [{"source": "deck.pdf#4", "candidate": "templates/03-two-column.html", "label": "two-column"}]
+```
+
+It reports per region (match / drift / missing, with structure, colour and alignment numbers)
+and a numbered "differs from source" table; give every row a reason in the ledger (accepted)
+or fix it. It is a report, not a gate: thresholds are calibrated on the public packs only.
+
 ## What to hand back
 
 State plainly, in this order: where the pack is, what the probe found (counts, not adjectives),
-which judgment calls you made and why, what you could not determine from the source, and the
-verification result. The unknowns matter as much as the findings — a pack whose gaps are named
+which judgment calls you made and why, the evidence-tag count (*"9 confirmed, 3 observed, 4
+inferred"*) and which inferred values matter, what you could not determine from the source (the
+known gaps), the verification result, and the fidelity rows still open. The unknowns matter as much as the findings — a pack whose gaps are named
 can be finished by a human in ten minutes; one whose gaps are papered over gets discovered three
 decks later.
 
@@ -166,7 +216,8 @@ Brand artefacts are often worse than they look: a 6-page teaser with two colours
 a single flattened export, a deck that inherited half its styling from a template nobody has.
 Say so early and offer the honest options — forge a partial pack and mark the gaps, ask for a
 better source (a `.potx`, the brand guidelines, a link to their site), or supplement from the
-brand's live site. Do not quietly pad a thin pack with defaults; a pack that claims more than it
+brand's live site with `probe_site.py` — its colours and type are confirmed computed styles,
+but it never supplies logo rules, a slide grid, slide type floors or chart colours. Do not quietly pad a thin pack with defaults; a pack that claims more than it
 knows will be trusted, and that is worse than an obviously incomplete one.
 
 ## Amending an existing pack
@@ -188,7 +239,7 @@ identical — say what changed and why, in one line with numbers, before touchin
 Before changing anything, run both checks against the pack as it stands:
 
 ```bash
-python3 "{PLUGIN}/skills/design-system-forge/scripts/verify_pack.py" --pack "<pack>/"
+python3 "{PLUGIN}/skills/design-system-forge/scripts/verify_pack.py" --pack "<pack>/" --orchestrator "{PLUGIN}"
 python3 "{PLUGIN}/skills/design-system-forge/scripts/audit_pack.py" --pack "<pack>/"
 ```
 
@@ -252,7 +303,7 @@ rather than trusting that you found them all by eye.
 
 ```bash
 python3 "{PLUGIN}/skills/design-system-forge/scripts/audit_pack.py" --pack "<pack>/"
-python3 "{PLUGIN}/skills/design-system-forge/scripts/verify_pack.py" --pack "<pack>/"
+python3 "{PLUGIN}/skills/design-system-forge/scripts/verify_pack.py" --pack "<pack>/" --orchestrator "{PLUGIN}"
 ```
 
 `audit_pack.py` should come back clean (or only flag pre-existing drift you are not touching).

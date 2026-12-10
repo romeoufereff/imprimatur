@@ -4,7 +4,7 @@
 Cases: main session (no agent_type) is denied a slide Write, an outline Write in
 a deck folder, and an image Read in a deck folder; Edit is never touched; the
 same calls inside a subagent (agent_type present) pass; anything outside a deck
-folder passes; the deny shape is the PreToolUse contract.
+folder passes; a sequential deck has no lane; the deny shape is the PreToolUse contract.
 
 Usage:  python3 hooks/test_orchestrator_guard.py
 """
@@ -55,6 +55,16 @@ def main():
         check("main: Edit slide file -> allowed (text-only fixes)", run("Edit", os.path.join(deck, "01-cover.html")) is None)
         check("main: Write deck-brief.md -> allowed", run("Write", os.path.join(deck, "deck-brief.md")) is None)
         check("main: Read image outside a deck -> allowed", run("Read", os.path.join(other, "shot.png")) is None)
+        check("main: Write NN-name.html outside a deck -> allowed",
+              run("Write", os.path.join(other, "01-intro.html")) is None)
+        site = os.path.join(tmp, "site")
+        os.makedirs(site)
+        open(os.path.join(site, "01-intro.html"), "w").write("<html></html>")
+        open(os.path.join(site, "01-intro.png"), "wb").write(b"\x89PNG")
+        check("main: Write NN-name.html beside other numbered pages, no deck-state -> allowed",
+              run("Write", os.path.join(site, "02-setup.html")) is None)
+        check("main: Read image beside numbered pages, no deck-state -> allowed",
+              run("Read", os.path.join(site, "01-intro.png")) is None)
         check("main: Write narrative-outline.md outside a deck -> allowed",
               run("Write", os.path.join(other, "narrative-outline.md")) is None)
         check("designer subagent: Write slide file -> allowed",
@@ -68,6 +78,37 @@ def main():
         os.makedirs(sub)
         open(os.path.join(sub, "03.png"), "wb").write(b"\x89PNG")
         check("main: Read render in a deck subfolder -> deny", run("Read", os.path.join(sub, "03.png")) == "deny")
+
+        # the blind critic: renders and findings.md only
+        blind = "imprimatur:blind-crit"
+        check("blind-crit: Read render -> allowed", run("Read", os.path.join(sub, "03.png"), agent_type=blind) is None)
+        check("blind-crit: Read findings.md -> allowed",
+              run("Read", os.path.join(deck, "blind", "r1", "findings.md"), agent_type=blind) is None)
+        for name in ("deck-brief.md", "narrative-outline.md", "design-decisions.md", "01-cover.html"):
+            check(f"blind-crit: Read {name} -> deny",
+                  run("Read", os.path.join(deck, name), agent_type=blind) == "deny")
+        check("blind-crit: Write anything -> deny",
+              run("Write", os.path.join(deck, "blind", "notes.md"), agent_type=blind) == "deny")
+        # an agent whose read tool lists a directory: its own round folder, names only
+        os.makedirs(os.path.join(deck, "blind", "r2"))
+        check("blind-crit: Read (list) its round folder blind/r2/ -> allowed",
+              run("Read", os.path.join(deck, "blind", "r2") + "/", agent_type=blind) is None)
+        check("blind-crit: Read (list) the deck folder -> deny", run("Read", deck, agent_type=blind) == "deny")
+        os.makedirs(os.path.join(deck, "blind", "notes"))
+        check("blind-crit: Read (list) another folder under blind/ -> deny",
+              run("Read", os.path.join(deck, "blind", "notes"), agent_type=blind) == "deny")
+
+        # a sequential deck (no subagents): the main session is every role, so no lane
+        seq = os.path.join(tmp, "seq")
+        os.makedirs(seq)
+        open(os.path.join(seq, "deck-state.json"), "w").write('{"runner": "sequential"}')
+        open(os.path.join(seq, "01-cover.png"), "wb").write(b"\x89PNG")
+        check("sequential deck, main: Write slide file -> allowed", run("Write", os.path.join(seq, "02-new.html")) is None)
+        check("sequential deck, main: Write narrative-outline.md -> allowed",
+              run("Write", os.path.join(seq, "narrative-outline.md")) is None)
+        check("sequential deck, main: Read render -> allowed", run("Read", os.path.join(seq, "01-cover.png")) is None)
+        open(os.path.join(deck, "deck-state.json"), "w").write('{"runner": "subagents"}')
+        check("subagents deck, main: Write slide file -> still deny", run("Write", os.path.join(deck, "02-new.html")) == "deny")
 
     failed = results.count(False)
     print(f"\n{results.count(True)}/{len(results)} passed")

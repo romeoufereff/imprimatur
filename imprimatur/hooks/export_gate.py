@@ -8,9 +8,31 @@ Blocks pdf-export / pptx-export commands (batch_convert.py, html2pptx.py) when:
      has neither review.offered nor review.fast_track set. That state means the
      §9 visual-review harness was skipped (not passed), which is the known failure
      mode where a "looks good" on the §8 preview short-circuits the review gate.
+  3. the deck holds a fact-record.json (scripts/fact_record.py) whose last --check
+     was not clean, or whose slide text changed since that check.
 
 Mechanically enforces the deck-review gate instead of relying on Claude
 remembering to check.
+
+Since 2026-11-30, once the review gate passes, it also blocks when:
+  3. the deck's waivers.json is unreadable, or holds more waivers than the pack allows
+     (`waivers.max`, default 5 — "too many waivers: fix instead"), or
+  4. the copy lint (scripts/check_copy.py, no browser, milliseconds) finds an unwaived FAIL
+     anywhere in the deck: a placeholder, a stock name, a banned phrase, a rhetorical device
+     used as a tic. Every check that needs a browser stays with qa.py; this is the part cheap
+     enough to re-run at the door. A finding the owner accepts goes on record in waivers.json.
+The waived findings themselves are listed after the export by export_notify.py.
+
+It also blocks an export from an offline deck folder whose stylesheet is stale: a slide was
+edited after assemble_deck.py compiled vendor/tailwind.css (scripts/deck_offline.py), so the
+export would render a slide that is missing a rule. A CDN deck has no such file and passes.
+
+Since 1.10 the checks themselves live in scripts/gates.py (export_gate()), which every
+exporter also runs at entry; this hook only turns a Bash command into a deck folder and
+answers in Claude Code's shape. The door is stricter too: every slide approved in
+deck-state.json, a whole-deck qa.py pass and (motion decks) a motion_harness.py pass on
+record for the files as they are now, and apply_edits.py --check clean. The hook fails
+open when the engine cannot run; the exporter's own door fails closed.
 
 Reads the tool call as JSON on stdin (Claude Code's standard hook contract).
 Exit 0 = allow (silent). Exit 2 = block, stderr is surfaced to Claude as the reason.
@@ -25,10 +47,10 @@ import sys
 # CLIs; the last two are their internals, which pptx-export/SKILL.md and
 # pdf-export/SKILL.md both name — calling them directly used to walk straight past
 # this gate.
-EXPORT_SCRIPTS = ("batch_convert.py", "html2pptx.py", "build_pptx.py", "pdf_renderer.py")
+EXPORT_SCRIPTS = ("batch_convert.py", "html2pptx.py", "build_pptx.py", "pdf_renderer.py", "export_html.py")
 
 
-def _looks_like_deck(path):
+def _looks_like_deck(path):  # the same rule as gates.looks_like_deck
     """True if the folder holds slide files or the pipeline's own state artifacts."""
     try:
         entries = os.listdir(path)
@@ -61,6 +83,20 @@ def _base_dir(payload, tokens):
 
 def _resolve(base, path):
     return os.path.normpath(os.path.join(base, os.path.expanduser(path)))
+
+
+def _gates():
+    """scripts/gates.py, or None when it cannot be imported (the hook then allows: the
+    exporter runs the same door at entry, and that one fails closed)."""
+    plugin = os.environ.get("CLAUDE_PLUGIN_ROOT",
+                            os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    sys.path.insert(0, os.path.join(plugin, "scripts"))
+    try:
+        import gates
+        return gates
+    except Exception as e:  # noqa: BLE001
+        print(f"export_gate: engine not importable ({e}); the exporter checks at entry", file=sys.stderr)
+        return None
 
 
 def main():
@@ -107,55 +143,22 @@ def main():
         # folder and blocking on the wrong one would be worse than the miss.
         return 0
 
-    ann_path = os.path.join(deck_dir, "annotations.json")
-    if not os.path.isfile(ann_path):
-        # No exported comments. Legitimate only if the review harness was offered
-        # (user declined to use it) or the fast-track skip was recorded — otherwise
-        # the §9 review step was skipped entirely and the export must not run.
-        review = {}
-        state_path = os.path.join(deck_dir, "deck-state.json")
-        if os.path.isfile(state_path):
-            try:
-                with open(state_path, encoding="utf-8") as f:
-                    review = json.load(f).get("review", {}) or {}
-            except Exception:
-                pass
-        if review.get("offered") or review.get("fast_track"):
-            return 0
-        print(
-            "BLOCKED by deck-review gate: no review round recorded for this deck.\n"
-            f"  {ann_path} does not exist, and deck-state.json has neither\n"
-            "  review.offered nor review.fast_track set.\n\n"
-            "Run §9 first: generate the review harness (build_review.py --serve), hand it to\n"
-            "the user, and set \"review\": {\"offered\": true} in deck-state.json — or, if the\n"
-            "§1 fast-track genuinely applies (internal + variance=low + ≤7 slides), record\n"
-            "\"review\": {\"fast_track\": true} instead. Never export a deck whose review step\n"
-            "was skipped rather than passed.",
-            file=sys.stderr,
-        )
-        return 2
-
+    gates = _gates()
+    if gates is None:
+        return 0
     try:
-        with open(ann_path, encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
+        r = gates.export_gate(deck_dir)
+    except gates.GateError as e:
+        # never block on our own bug here; the exporter's own door refuses instead
+        print(f"export_gate: check could not run ({e}); the exporter checks at entry", file=sys.stderr)
         return 0
-
-    open_items = [a for a in data.get("annotations", []) if a.get("status") == "open"]
-    if not open_items:
+    if r["ok"]:
         return 0
-
-    lines = [
-        f"  #{a.get('id')}: {str(a.get('comment', ''))[:80]} (slide: {a.get('slide_file', '?')})"
-        for a in open_items[:5]
-    ]
-    more = f"\n  ...and {len(open_items) - 5} more" if len(open_items) > 5 else ""
-    msg = (
-        f"BLOCKED by deck-review gate: {len(open_items)} open annotation(s) in {ann_path}\n"
-        + "\n".join(lines) + more +
-        "\n\nResolve or decline each (annotations.py resolve/decline <id>) before exporting."
-    )
-    print(msg, file=sys.stderr)
+    print(f"BLOCKED by the export gate ({r.get('stage', 'export')}) for {deck_dir}:", file=sys.stderr)
+    for p in r["problems"]:
+        print(f"  {p}", file=sys.stderr)
+    if r.get("fix"):
+        print(f"  fix: {r['fix']}", file=sys.stderr)
     return 2
 
 

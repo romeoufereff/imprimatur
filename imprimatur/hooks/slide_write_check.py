@@ -19,6 +19,10 @@ gated at chunk-end by `designer_stop_gate.py` (SubagentStop). Font-path
 localisation is now `new_slide.py`'s job per file at creation time, not a
 whole-deck rescan after every edit.
 
+Since 2026-11-30 the verdict also carries the per-slide copy lint (check_copy.py: banned
+phrases, placeholders, stock names — regex only, milliseconds), with the deck's waivers.json
+applied to this slide: `STATIC PASS 03-x.html · COPY FAIL: banned phrase "leverage" in: …`.
+
 Reads the tool call as JSON on stdin. Always exits 0 — this hook informs, it
 never blocks (WP1's blocking gate is the SubagentStop hook, not this one).
 
@@ -57,6 +61,18 @@ def emit(context):
                                              "additionalContext": context}}))
 
 
+def in_deck(folder):
+    probe = folder
+    for _ in range(3):
+        if os.path.isfile(os.path.join(probe, "deck-state.json")):
+            return True
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    return False
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
@@ -68,6 +84,10 @@ def main():
     if not re.match(r"^\d{2}-.*\.html$", name):
         return 0
     if not os.path.isfile(file_path):
+        return 0
+    # Only slides of an imprimatur deck (deck-state.json in the folder or up to two
+    # above). Until 1.10 any NN-name.html in any project ran the validator.
+    if not in_deck(os.path.dirname(os.path.abspath(file_path))):
         return 0
 
     if not os.path.isdir(SCRIPTS):
@@ -99,11 +119,30 @@ def main():
         emit(f"STATIC SKIP {name}: validator error ({e})")
         return 0
 
+    # The per-slide copy rules (check_copy.py: banned phrases, placeholders, stock names) are
+    # regex-only, so they ride along here; the deck's waivers.json is honoured for this slide.
+    # The deck-level copy rules (device budgets, repeated sentences) wait for qa.py's whole-deck run.
+    copy_note = ""
+    try:
+        import check_copy  # noqa: E402
+        import waivers  # noqa: E402
+        found = waivers.copy_findings(check_copy.lint_files([file_path], ds, deck=False))
+        waivers.apply(os.path.dirname(os.path.abspath(file_path)), ds, found, scope={name}, whole_deck=False)
+        open_ = [f for f in found if not f.get("waived")]
+        cf = [f["text"] for f in open_ if f["severity"] == "FAIL"]
+        cw = [f["text"] for f in open_ if f["severity"] == "WARN"]
+        if cf:
+            copy_note += f" · COPY FAIL: {'; '.join(cf[:5])}"
+        if cw:
+            copy_note += f" · copy warn: {'; '.join(cw[:3])}"
+    except Exception as e:  # never let the copy lint turn a static verdict into an error
+        copy_note = f" · COPY SKIP ({e})"
+
     if fails:
         lines = "; ".join(fails)
-        emit(f"STATIC FAIL {name}: {lines}")
+        emit(f"STATIC FAIL {name}: {lines}{copy_note}")
     else:
-        emit(f"STATIC PASS {name}")
+        emit(f"STATIC PASS {name}{copy_note}")
     return 0
 
 

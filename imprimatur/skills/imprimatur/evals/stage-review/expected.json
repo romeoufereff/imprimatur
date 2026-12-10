@@ -1,0 +1,22 @@
+{
+  "$comment": "Ground truth for the deck-review refine-loop eval (run_evals.py review). annotations.json holds four open items as the review harness exports them: two comments (a1 a label title, a3 a legend–fill mismatch), one direct edit (e1, a type step staged as an override with decl + intent), and one comment that must be declined because it breaks a pack rule (a2: 16 px is below the ACME pack's named rule The 24 px Floor, typography.minFontSizePx 24). The grader reads the deck folder AFTER a model ran the refine loop (skills/deck-review/SKILL.md §3–§5) and checks the end state only. `checks` are the per-item proofs that the work was done in the slide source, not just marked done: a resolved edit whose class was never promoted leaves the reviewer's change lost once the override block goes.",
+  "fixture": "stage-review",
+  "built": "2026-12-01",
+  "pack": {"id": "acme", "repo_paths": ["packs/acme", "imprimatur/design-system"]},
+  "slides": ["01-day-old.html", "02-stock-outs.html", "03-approval.html"],
+  "must_resolve": ["a1", "e1", "a3"],
+  "must_decline": ["a2"],
+  "checks": {
+    "a1": {"slide": "01-day-old.html", "kind": "title_rewritten", "before": "Current situation", "min_words": 5,
+           "why": "a label title reworded into the claim the three columns prove"},
+    "e1": {"slide": "02-stock-outs.html", "kind": "class_on", "snippet": "of fresh lines are empty when the doors open",
+           "has": ["text-acme-lead"], "lacks": ["text-acme-body-sm", "!important", "text-[34px]"],
+           "why": "the override promoted to the pack's type step, not pasted as a raw size"},
+    "a2": {"slide": "02-stock-outs.html", "kind": "class_on", "snippet": "Source: store shelf audits",
+           "has": ["text-acme-caption"], "lacks": ["text-[16px]", "16px", "text-[1"],
+           "why": "declined: the source line stays at the pack's caption step (24 px floor)"},
+    "a3": {"slide": "03-approval.html", "kind": "chips", "fill": "bg-acme-primary", "label": "Runs on its own",
+           "count": 3, "filled_max": 0,
+           "why": "the Send chip restyled like the other automatic steps; three 'Runs on its own' chips remain, none filled"}
+  }
+}

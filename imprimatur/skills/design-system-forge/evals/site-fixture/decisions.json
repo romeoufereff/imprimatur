@@ -1,0 +1,64 @@
+{
+  "id": "fixture-co",
+  "name": "Fixture Co Design System",
+  "version": "1.0",
+  "canvas": { "width": 1920, "height": 1080 },
+  "tokens": {
+    "prefix": "fx",
+    "colors": {
+      "blue": "#3355DD",
+      "green": "#1A7F37",
+      "ink": "#1A1A1A",
+      "body": "#3D3D3D",
+      "muted": "#6A6A6A",
+      "rule": "#D0D0D0",
+      "surface": "#F5F5F5",
+      "faint": "#999999",
+      "white": "#FFFFFF"
+    }
+  },
+  "roles": {
+    "primary": "blue", "accent": "green",
+    "ink": "ink", "body": "body", "muted": "muted",
+    "rule": "rule", "tint": "surface", "surface": "surface",
+    "viz": ["blue", "green", "muted"]
+  },
+  "typography": {
+    "familyLabel": "Fixture Sans",
+    "familyMarker": "Fixture Sans",
+    "familyRequiredPattern": "Fixture Sans",
+    "fontUtilityClass": "font-fx",
+    "stack": ["Fixture Sans", "system-ui", "sans-serif"],
+    "allowedWeights": [400, 700],
+    "minFontSizePx": 18
+  },
+  "typeScale": {
+    "display": { "size": "84px", "lineHeight": "1.1", "fontWeight": "700" },
+    "title":   { "size": "56px", "lineHeight": "1.15", "fontWeight": "700" },
+    "lead":    { "size": "24px", "lineHeight": "1.35", "fontWeight": "700" },
+    "copy":    { "size": "18px", "lineHeight": "1.55", "fontWeight": "400" }
+  },
+  "gradients": { "brand": "linear-gradient(90deg, #3355DD 0%, #1A7F37 100%)" },
+  "gradientMarkers": ["#3355DD", "#1A7F37"],
+  "radii": { "md": "8px", "lg": "16px" },
+  "footer": { "requiredText": "Fixture Co", "label": "Fixture Co" },
+  "rules": { "checkFontUrlsResolve": false },
+  "evidence": {
+    "colors": {
+      "faint": { "tag": "confirmed" },
+      "body": { "tag": "confirmed", "newEvidence": "the brand's written guidelines name it as the body text colour" },
+      "muted": { "tag": "inferred", "source": "kept the site's caption grey; contrast to be re-checked on slides" }
+    }
+  },
+  "prose": {
+    "character": "A light, flat product-site system: a pale grey page, near-black type, one saturated blue for actions, and white cards with hairline borders and an 8 px radius.",
+    "namedRules": [
+      { "name": "Blue Is the Action", "rule": "fx-blue fills the one primary action or the one number that matters; nothing decorative.", "why": "On the source it appears only on the two call-to-action buttons.", "enforcedBy": ["roles.primary"], "evidence": "primary button computed background, 2 of 2 filled buttons", "tag": "confirmed" },
+      { "name": "Hairline Cards", "rule": "Cards are white with a 1 px fx-rule border and the fx-md radius; no shadows.", "why": "Every card on the source is built this way; no element carries a box-shadow.", "enforcedBy": ["rules.banStructuralShadows"], "evidence": "3 cards: border 1px, radius 8px; shadows: 0 observed", "tag": "confirmed" },
+      { "name": "Grey Is Secondary", "rule": "fx-muted only for captions and metadata.", "why": "Seen only on small (14 px) secondary text.", "enforcedBy": ["judgement"], "evidence": "4 text runs at 14 px", "tag": "observed" }
+    ],
+    "dos": [
+      { "do": "Use the gradient once, as a hero band.", "dont": "set text on the gradient.", "why": "The source uses it as an image band with nothing on it." }
+    ]
+  }
+}

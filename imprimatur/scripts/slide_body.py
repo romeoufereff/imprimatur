@@ -4,7 +4,7 @@ Print only the `<body>...</body>` region of one or more slide files, with line
 numbers (WP5).
 
 Both auditors (brand-audit, design-crit) and the revision designer used to
-`Read` a slide's full HTML — including its identical ~15-25KB head boilerplate
+read a slide's full HTML — including its identical ~15-25KB head boilerplate
 (Tailwind config, @font-face declarations, the scaler script) — every time
 they needed to see a slide's content. That head is design-system-agnostic
 noise for anyone judging composition, wording, or a token value already

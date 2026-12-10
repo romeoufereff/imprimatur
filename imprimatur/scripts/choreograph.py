@@ -25,10 +25,17 @@ the static state pixel-for-pixel and fails on a stale spec (`body_hash`).
 Decided ONCE at §1 intake: deck-state.json `motion.enabled` false (or absent) → this script
 exits 0 immediately, no browser, no bytes written. A pack without a `motion` block → same.
 
+AN ELEMENT THAT TRAVELS ACROSS THE CUT: the same `data-carry="<id>"` on an element of two
+neighbouring slides. Both rests are measured here and the pair is planned as the `carry` cut
+(carry_moves / plan_carries / apply_carry); a pair that breaks a rule is refused by name and
+reported, its cut stays the deck's own. Each side of a pair stores the other slide's body
+hash, so `--check` also names a stale pair, and a `--files` run on one side plans the other
+again. A deck without a mark is planned byte for byte as before.
+
 Usage:
     choreograph.py --deck-dir D                      # every slide in deck-state.json; inject
     choreograph.py --deck-dir D --files 03-x.html …  # only these (after an edit)
-    choreograph.py --deck-dir D --check              # exit 1 if any spec's body_hash is stale
+    choreograph.py --deck-dir D --check              # exit 1 if any spec's body_hash is stale, or a carried pair's neighbour changed
     choreograph.py --deck-dir D --summary            # one line per slide from motion/motion.json
     choreograph.py --deck-dir D --strip              # remove every injected block
     choreograph.py --dry-run --json --files T/*.html # plan only (templates, tests); writes nothing
@@ -45,6 +52,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ds_config import load  # noqa: E402
+from deck_offline import gsap_url as local_gsap_url  # noqa: E402
 try:
     from narrative_brief import split_outline  # noqa: E402
 except Exception:  # pragma: no cover — the brief is optional input
@@ -86,6 +94,8 @@ def _merge(a, b):
     ba, bb = _boxes_of(a), _boxes_of(b)
     if ba and bb:
         out["boxes"] = ba + bb       # member boxes survive a merge, so a grid still cascades by row
+    if a.get("fig") and a.get("fig") == b.get("fig"):
+        out["fig"] = a["fig"]        # … and so does the figure both halves were read from
     return out
 
 
@@ -128,7 +138,7 @@ def sel_to_path(sel):
 
 def compact_spec(spec):
     """The inline form: compact paths, no debug text. motion.json keeps the readable form."""
-    out = {k: v for k, v in spec.items() if k not in ("engine", "effects")}
+    out = {k: v for k, v in spec.items() if k not in ("engine", "effects", "step_kind", "carry_refused") and not k.startswith("_")}
     beats = []
     for b in spec["beats"]:
         nb = {k: v for k, v in b.items() if k != "text"}
@@ -143,6 +153,8 @@ def compact_spec(spec):
         out["emphasis"] = dict(spec["emphasis"], sel=sel_to_path(spec["emphasis"]["sel"]))
     out["idle"] = [dict(b, sel=[sel_to_path(s) for s in b["sel"]] if isinstance(b["sel"], list) else sel_to_path(b["sel"]))
                    for b in spec.get("idle") or []]
+    if spec.get("riders"):
+        out["riders"] = [[sel_to_path(s), a] for s, a in spec["riders"]]
     return out
 
 
@@ -153,20 +165,47 @@ ROLE_DUR = {"eyebrow": "fast", "title": "base", "subtitle": "fast", "card": "bas
             "list-item": "fast", "row": "fast", "text": "fast", "svg-text": "fast", "image": "base",
             "chartBlock": "base", "connector": "base", "bar": "base", "arc": "slow", "kpi": "slow", "emphasis": "base"}
 # Effects that need an HTML element (they split or clip text); on anything else they fall back.
-HTML_ONLY_EFFECTS = {"words", "words-mask", "lines-mask", "whip", "slam", "snap", "rise-rotate"}
+HTML_ONLY_EFFECTS = {"words", "words-mask", "lines-mask", "whip", "slam", "snap", "rise-rotate", "outline-fill"}
+# The vocabulary as data: scripts/motion/gestures.json (roles, personalities, parameters, end-state
+# guarantee, cost, per-deck budget, exclusions). check_gestures.py fails the release when this file,
+# the runtime or the catalogue knows a gesture the others do not.
 # Cinematic speed weights (seconds): the hero carries gravity, structure is the professional
 # standard, details are quick. Slowest ≈ 3× fastest within a scene, as the craft rules ask.
 CINEMATIC_DUR = {"eyebrow": 0.25, "title": 0.6, "subtitle": 0.35, "card": 0.5, "svg-card": 0.45, "image": 0.5,
                  "list-item": 0.28, "row": 0.28, "text": 0.3, "svg-text": 0.26, "chartBlock": 0.5,
                  "connector": 0.55, "arc": 0.8, "bar": 0.7, "kpi": 1.4, "emphasis": 0.6}
-# Per-slide direction schemes so consecutive slides do not all enter from "y: 30, opacity: 0".
-DIRECTION_SCHEMES = [
-    {"card": "up", "text": "left", "from": "start"},
-    {"card": "left", "text": "up", "from": "center"},
-    {"card": "up", "text": "right", "from": "edges"},
-    {"card": "right", "text": "left", "from": "start"},
-    {"card": "down", "text": "up", "from": "center"},
-]
+# ── one axis per slide (2026-12) ─────────────────────────────────────────────
+# Everything that TRAVELS on a slide travels along one axis, in one direction. Until 2026-12 a
+# rotating table sent the cards one way and the text another on the same slide, and half the
+# gestures ignored the table altogether (a wipe always swept right, a whip always rose): a single
+# slide mixed a rise, a slide from the left and a wipe to the right. The axis now comes from the
+# slide itself, in this order:
+#   1. the cut that brings the slide in, when the cut itself moves along an axis (CUT_AXIS, below);
+#   2. the slide's hero gesture, which keeps its own rules (a snap comes from the side);
+#   3. the LAYOUT: the slide's main repeated structure — columns standing side by side arrive along
+#      the horizontal, stacked rows and lists along the vertical; a grid or a single block is free
+#      (vertical first).
+# The direction along the axis is the calm one — a rise, or an entrance from the left, which is the
+# reading direction — until three slides in a row have used it: the fourth turns (AXIS_STREAK), to
+# the opposite direction, or to the other axis where the layout is free. A --files re-run starts
+# from what the neighbouring slides already use (motion.json), as the hero budget does.
+# `dir` keeps the runtime's names: up = rises from below · down = descends from above · left =
+# enters from the left · right = enters from the right.
+AXIS_DIRS = {"y": ("up", "down"), "x": ("left", "right")}
+AXIS_OF = {"up": "y", "down": "y", "left": "x", "right": "x"}
+AXIS_STREAK = 3          # at most this many consecutive slides on the same axis and direction
+# How each gesture travels: "dir" = along the beat's `dir`, whichever of the four it is; "y" = up
+# or down (the kinetic titles); a pair = the one direction the gesture has; absent = it does not
+# travel (a fade, a defocus, a draw, a bar growing from its baseline, the marks of a chart).
+TRAVEL = {"fade-up": "dir", "rise": "dir", "spring": "dir", "whip": "dir", "count-up": "dir",
+          "words": "y", "words-mask": "y", "lines-mask": "y",
+          "fade-left": ("x", "left"), "wipe-right": ("x", "left"), "outline-fill": ("x", "left"),
+          "wipe-up": ("y", "up"), "wipe-down": ("y", "down"),
+          "snap": "x", "rise-rotate": ("y", "up")}
+# A wipe's edge travels too: the wipe a slide plays is the one on its axis (none enters from the right).
+WIPES = {("x", "left"): "wipe-right", ("y", "up"): "wipe-up", ("y", "down"): "wipe-down"}
+STAGGER_FROM = ["start", "center", "edges", "start", "center"]     # a rising row of cards: reading order, centre-out, edges-in, per slide
+AXIS_EXEMPT_ROLES = ("scene", "visit", "emphasis", "chart-frame", "chart-mark", "chart-label", "chart-note")
 # Motion personality (1.6.0): ONE arrival ease, ONE hero ease (title-card gestures, kinetic text)
 # and ONE move ease (on-screen travel) per deck — never per slide. A deck that rotated six curves
 # read as noise; consistency reads as confidence (iart motion-art-direction, LottieFiles brand
@@ -175,28 +214,54 @@ DIRECTION_SCHEMES = [
 # staggerMs the group rhythm. No personality ever overshoots: arrivals stay out-eased.
 PERSONALITIES = {
     "corporate": {"ease": "power3.out", "hero": "power4.out", "move": "power2.inOut", "baseMs": 400, "holdMs": 300, "staggerMs": 60,
-                  "scaleIn": 0.94, "heroScale": 1.12, "textScale": False},
+                  "scaleIn": 0.94, "heroScale": 1.0, "textScale": False, "heroBudget": 1},
     "premium":   {"ease": "power2.out", "hero": "expo.out",   "move": "sine.inOut",   "baseMs": 500, "holdMs": 450, "staggerMs": 80,
-                  "scaleIn": 0.97, "heroScale": 1.06, "textScale": False},
+                  "scaleIn": 0.97, "heroScale": 1.0, "textScale": False, "heroBudget": 1},
     "playful":   {"ease": "power4.out", "hero": "circ.out",   "move": "power2.inOut", "baseMs": 300, "holdMs": 250, "staggerMs": 50,
-                  "scaleIn": 0.8, "heroScale": 1.3, "textScale": True},
+                  "scaleIn": 0.8, "heroScale": 1.3, "textScale": True, "heroBudget": 2},
     "energetic": {"ease": "expo.out",   "hero": "power4.out", "move": "power3.inOut", "baseMs": 250, "holdMs": 200, "staggerMs": 40,
-                  "scaleIn": 0.6, "heroScale": 1.4, "textScale": True},
+                  "scaleIn": 0.6, "heroScale": 1.4, "textScale": True, "heroBudget": 3},
 }
+# The big gestures: a title that slams, snaps in on a streak, tilts or draws its own outline. One
+# reads as a statement; five in an 18-slide deck read as a template (measured 2026-12: the
+# catalogue's per-gesture budgets added up to five and nothing enforced any of them while
+# choreographing). heroBudget is the whole deck's allowance, all of them together, and two
+# never sit on adjacent slides. Enforced here at plan time; check_gestures.py --deck and
+# check_motion.py fail a plan that exceeds it.
+HERO_GESTURES = {"slam", "snap", "rise-rotate", "outline-fill"}
+# Hero gestures that transform text itself (a scale, a rotation). Where the personality does not
+# let text scale (corporate, premium) text may translate and fade and nothing else: these are
+# never planned there (the runtime plays a plain rise if a hand-written spec asks for one).
+TEXT_TRANSFORM_GESTURES = {"slam", "rise-rotate"}
+# Cuts that scale a whole stage, text included: the same re-rasterised text the scale budget bans
+# inside a slide. corporate / premium take a crossfade instead (the viewer also drops the 2 %
+# scale-in of light-leak and the 6 % scale-out of push-depth when the deck may not scale text).
+STAGE_SCALE_TRANSITIONS = {"zoom-blur", "zoom-through"}
+QUICK_TITLE_S = 0.35     # a hero slide's title on a calm gesture: on screen by 0.5 s (0.15 s offset + this)
+# The hook on every slide (2026-12). Measured on the house templates: the title was readable later
+# than 0.5 s on 46 of 69 ordinary slides (median 0.65 s, latest 1.35 s), for two reasons — it
+# waited its turn behind one to three eyebrows (it set off at 0.28 s at the median, at 0.45–0.64 s
+# under three column labels), and a word cascade then took 0.5–0.6 s to bring its last word in.
+# Now the title sets off with the slide's first beat, and a kinetic title has landed its last word
+# or line by TITLE_BY_S: the unit is as long as the window allows and the cascade (first unit to
+# last) is bounded (`spread`). Nothing else on the slide is moved: the body keeps the times the
+# waterfall gave it, so the title leads and the rest is not hurried.
+TITLE_BY_S = 0.5
+KINETIC_TITLES = ("words", "words-mask", "lines-mask")
+SNAP_S = 0.45            # a snap title: from 160 px away it is within a pixel of its place 0.31 s in
+COUNT_BY_S = 2.0         # a count is over within this long of the slide starting: the number a speaker points at is the number
 # Scale budget (Roman, 2026-10-10: "we use zoom in / zoom out too much, and at the end of the
 # motion the element looks like it flickers"): a scaled text element is re-rasterised every
 # frame and snaps to crisp pixels when the scale ends — that snap is the flicker. corporate and
 # premium never scale text (settle → a lift, counters do not grow, rise has no scale); shapes
 # and cards settle from scaleIn instead of popping from nothing; the hero slam from heroScale.
 # Entrance–exit continuity: the cut that brought a slide in decides where its elements come from
-# (a push to the left is followed by cards entering from the right, along the push; a zoom
-# settles). Cuts not listed here leave the per-slide rotation in charge.
+# (a push to the left is followed by content entering from the right, along the push). A cut that
+# does not move sideways — a crossfade, a push in depth, a zoom — has no axis of its own and
+# leaves the slide's layout in charge (until 2026-12 the depth cuts sent everything upward).
 TRANSITION_SCHEMES = {
-    "push":         {"card": "right", "text": "right", "from": "start"},
-    "whip-pan":     {"card": "right", "text": "right", "from": "start"},
-    "push-depth":   {"card": "up", "text": "up", "from": "center"},
-    "zoom-blur":    {"card": "up", "text": "up", "from": "center"},
-    "zoom-through": {"card": "up", "text": "up", "from": "center"},
+    "push":         ("x", "right"),
+    "whip-pan":     ("x", "right"),
 }
 # The narrative's logical connective between a slide and the one before (the brief's `Link:`
 # line) → the cut that marks it. A cut that does not mark a logical step is decoration.
@@ -216,6 +281,602 @@ def language_of(m):
             lang[dst] = e[src]
     lang["name"] = name if name in PERSONALITIES else "corporate"
     return lang
+
+
+def calm_transition(transition, lang):
+    """The cut a deck may actually play: a whole-stage zoom becomes a crossfade where the
+    personality does not let text scale."""
+    if transition in STAGE_SCALE_TRANSITIONS and not lang.get("textScale"):
+        return "crossfade"
+    return transition
+
+
+def hero_slides(slides):
+    """[(file, effect)] for the slides of a manifest (or a list of specs) that play a hero gesture."""
+    out = []
+    for s in slides or []:
+        fx = [b.get("effect") for b in s.get("beats") or [] if b.get("effect") in HERO_GESTURES]
+        if fx:
+            out.append((s.get("file"), fx[0]))
+    return out
+
+
+def hero_findings(manifest):
+    """{file: reason} for every slide whose hero gesture breaks the deck's budget: more than the
+    personality's heroBudget in the deck (the later ones are named), or one right after another."""
+    lang = manifest.get("language") if isinstance(manifest.get("language"), dict) else {}
+    name = lang.get("name") if lang.get("name") in PERSONALITIES else "corporate"
+    budget = int(lang.get("heroBudget", PERSONALITIES[name]["heroBudget"]))
+    slides = manifest.get("slides") or []
+    order = [s.get("file") for s in slides]
+    heroes = hero_slides(slides)
+    out = {}
+    for k, (f, e) in enumerate(heroes):
+        if k >= budget:
+            out[f] = (f"hero gesture `{e}` is number {k + 1} in a {name} deck (budget {budget}: "
+                      f"{', '.join(x for x, _ in heroes[:budget]) or 'none'} already used it)")
+    for (fa, ea), (fb, eb) in zip(heroes, heroes[1:]):
+        if order.index(fb) - order.index(fa) == 1 and fb not in out:
+            out[fb] = f"hero gesture `{eb}` right after `{ea}` on {fa} — never on adjacent slides"
+    if not PERSONALITIES[name]["textScale"]:
+        for s in slides:
+            bad = sorted({b.get("effect") for b in s.get("beats") or []} & TEXT_TRANSFORM_GESTURES)
+            if bad and s.get("file") not in out:
+                out[s.get("file")] = f"`{bad[0]}` transforms text — {name} text may translate and fade, nothing else"
+    return out
+
+
+# ── one axis per slide: the layout, the choice, the findings ──────────────────
+
+LAYOUT_ROLES = ("card", "svg-card", "list-item", "row", "text", "image", "chartBlock", "kpi")
+
+
+def layout_axis(regions):
+    """The axis a slide's layout asks for: "x" when its main repeated structure stands side by side
+    (a row of columns), "y" when it is stacked (rows, a list), None when the layout is free (a
+    grid, one block, nothing that repeats). The main structure is the group that covers the most
+    of the slide — a group's members, or columns paired header over body; without any group, the
+    slide's content blocks themselves."""
+    def area(b):
+        return (b or {}).get("w", 0) * (b or {}).get("h", 0)
+    cols = {}
+    for r in regions:
+        if r.get("col") and r.get("box"):
+            cols.setdefault(r["col"][0], []).append(r["box"])
+    cands = []
+    if len(cols) >= 2:
+        bands = [_union_box(v) for v in cols.values()]
+        cands.append((area(_union_box(bands)), bands))
+    for r in regions:
+        bxs = _boxes_of(r) if isinstance(r.get("sel"), list) else None
+        if bxs and len(bxs) >= 2 and r["role"] in LAYOUT_ROLES:
+            cands.append((area(_union_box(bxs)), bxs))
+    if not cands:
+        singles = [r["box"] for r in regions if r["role"] in LAYOUT_ROLES and not isinstance(r.get("sel"), list) and r.get("box")
+                   and not r.get("ordinal")]
+        if len(singles) >= 2:
+            cands.append((area(_union_box(singles)), singles))
+    if not cands:
+        return None
+    return _axis_of(max(cands, key=lambda c: c[0])[1])
+
+
+def beat_travel(b, spec=None):
+    """(axis, dir) of the direction one beat travels in, or None: it does not travel, or the axis
+    rule does not apply to it (a director's scene beat, the parts of a marked chart, an emphasis).
+    Read from the plan alone — the harness measures the same thing in the browser."""
+    if b.get("role") in AXIS_EXEMPT_ROLES:
+        return None
+    g = b.get("effect")
+    how = TRAVEL.get(g)
+    scale = (spec or {}).get("scale") or {}
+    if g == "blur-in" and (spec or {}).get("blur") == "none":
+        how = "dir"                       # no defocus allowed: the runtime plays a short travel instead
+    if g == "count-up" and scale.get("textScale"):
+        how = None                        # where text may scale the number grows in place
+    if how is None:
+        return None
+    d = b.get("dir")
+    if how == "dir":
+        d = d if d in AXIS_OF else "up"
+    elif how == "y":
+        d = "down" if d == "down" else "up"
+    elif how == "x":
+        d = "right" if d == "right" else "left"
+    else:
+        return how
+    return (AXIS_OF[d], d)
+
+
+def spec_travel(spec):
+    """Every direction a slide's plan travels in: {(axis, dir): [beat ids]}."""
+    out = {}
+    for b in spec.get("beats") or []:
+        t = beat_travel(b, spec)
+        if t:
+            out.setdefault(t, []).append(b.get("id"))
+    return out
+
+
+def _run_with(seq, i, value):
+    """Length of the run of equal neighbours through position i of seq if it held `value`."""
+    n, k = 1, i - 1
+    while k >= 0 and seq[k] == value:
+        n, k = n + 1, k - 1
+    k = i + 1
+    while k < len(seq) and seq[k] == value:
+        n, k = n + 1, k + 1
+    return n
+
+
+def pick_axis(kind, deck, file, forced=None):
+    """The axis and direction of one slide. `kind` is what the layout asks for (layout_axis),
+    `forced` what a cut or a hero gesture has already decided ((axis, dir, why)). `deck["axis"]`
+    is the deck's memory ({file: [axis, dir] | None}), `deck["order"]` its slide order: the
+    choice is the first candidate that keeps the run of equal neighbours at AXIS_STREAK or under,
+    counting the slides on both sides that are already planned. → (axis, dir, why)."""
+    if forced:
+        return forced
+    if kind in AXIS_DIRS:
+        cands = [(kind, d) for d in AXIS_DIRS[kind]]
+    else:
+        cands = [("y", "up"), ("x", "left"), ("y", "down"), ("x", "right")]
+    order = list(deck.get("order") or [])
+    known = deck.get("axis") or {}
+    if file in order:
+        seq = [tuple(known[f]) if known.get(f) else None for f in order]
+        i = order.index(file)
+    else:                                   # no deck order (a single slide, a test): the slides planned so far, in call order
+        seq = list(deck.get("axis_log") or []) + [None]
+        i = len(seq) - 1
+    runs = [_run_with(seq, i, c) for c in cands]
+    for k, c in enumerate(cands):
+        if runs[k] <= AXIS_STREAK:
+            return (c[0], c[1], "layout" if k == 0 else "streak")
+    k = min(range(len(cands)), key=lambda j: runs[j])
+    return (cands[k][0], cands[k][1], "layout" if k == 0 else "streak")
+
+
+def slide_axis_findings(spec):
+    """What one slide's plan may not do: travel along more than one axis, or both ways along one."""
+    seen = spec_travel(spec)
+    if len(seen) < 2:
+        return []
+    parts = [f"{d} ({', '.join(str(i) for i in ids[:4])})" for (a, d), ids in sorted(seen.items())]
+    if len({a for a, _ in seen}) > 1:
+        return ["mixed direction — the travelling gestures use both axes: " + "; ".join(parts) + " — one axis per slide"]
+    return ["mixed direction — the travelling gestures run both ways along one axis: " + "; ".join(parts) + " — one direction per slide"]
+
+
+def axis_of_slide(spec):
+    """(axis, dir) a planned slide travels in, or None: its recorded axis, else what its beats say."""
+    a = spec.get("axis")
+    if isinstance(a, dict) and a.get("axis") in AXIS_DIRS and a.get("dir") in AXIS_OF:
+        return (a["axis"], a["dir"])
+    seen = spec_travel(spec)
+    return next(iter(seen)) if len(seen) == 1 else None
+
+
+def judged_axis(spec):
+    """(axis, dir) the streak rule counts a slide with, or None. A slide that carries a director's
+    scene counts with what its own auto-planned beats travel in (None when they do not travel):
+    the scene's movement is exempt, so the axis recorded for the slide does not speak for it.
+    Every other slide: axis_of_slide. A check only — the planner keeps axis_of_slide."""
+    if spec.get("scene"):
+        seen = spec_travel(spec)
+        return next(iter(seen)) if len(seen) == 1 else None
+    return axis_of_slide(spec)
+
+
+def axis_stats(manifest, judged=False):
+    """The deck's directions: {"counts": {"y/up": n, …, "none": n}, "longest": the longest run of
+    consecutive slides on one axis and direction, "at": the file that run starts on}. judged=True:
+    each slide as the streak rule counts it (judged_axis); otherwise as planned (axis_of_slide)."""
+    of = judged_axis if judged else axis_of_slide
+    seq = [(s.get("file"), of(s)) for s in manifest.get("slides") or []]
+    counts, longest, at, run, start = {}, 0, None, 0, None
+    prev = None
+    for f, a in seq:
+        key = f"{a[0]}/{a[1]}" if a else "none"
+        counts[key] = counts.get(key, 0) + 1
+        if a and a == prev:
+            run += 1
+        else:
+            run, start = (1 if a else 0), f
+        if run > longest:
+            longest, at = run, start
+        prev = a
+    return {"counts": counts, "longest": longest, "at": at}
+
+
+def axis_findings(manifest):
+    """{file: reason} for a deck's plan: a slide that mixes directions, and every slide that
+    extends a run of more than AXIS_STREAK consecutive slides on one axis and direction although
+    it could have turned (a cut or a hero gesture that fixes the direction is the only excuse).
+    A director's scene beats are judged by neither rule (beat_travel, judged_axis)."""
+    out = {}
+    slides = manifest.get("slides") or []
+    for s in slides:
+        own = slide_axis_findings(s)
+        if own:
+            out[s.get("file")] = own[0]
+    run, prev = 0, None
+    for s in slides:
+        a = judged_axis(s)
+        run = run + 1 if (a and a == prev) else (1 if a else 0)
+        prev = a
+        why = (s.get("axis") or {}).get("from") if isinstance(s.get("axis"), dict) else None
+        if a and run > AXIS_STREAK and why not in ("cut", "hero", "deck-state") and s.get("file") not in out:
+            out[s.get("file")] = (f"slide {run} in a row travelling {a[0]}/{a[1]} — at most {AXIS_STREAK} consecutive slides on one axis "
+                                  f"and direction (re-run choreograph.py on the deck)")
+    return out
+
+
+# ── presenter steps (2026-12) ────────────────────────────────────────────────
+# A step is an IDEA, never an element: a column of a comparison, a stage of a process, the proof
+# after its claim. A stepped slide passes through 2–4 settled states; the first one plays on
+# arrival and always carries the title, each later one waits for a key press. The planner groups
+# the beats (and the members of a group beat) into those steps from the layout alone — no brief
+# field, no agent — and writes the grouping; the runtime re-times each step so that nothing is in
+# flight where the slide waits. A deck that is not presented with stepping on (the viewer's
+# toggle, off by default) never looks at any of this: its timeline is the auto one.
+#
+# Budget, enforced at plan time over the whole deck the way the hero budget is: about a quarter
+# of the slides are stepped, and a deck costs at most 1.5 key presses per slide on average. A
+# slide costs as many presses as it has steps: one for each step after the first, and the one
+# that leaves it — so an unstepped slide costs 1.
+STEP_MIN, STEP_MAX = 2, 4
+STEP_SHARE = 0.25
+PRESS_BUDGET = 1.5
+STEP_FRAME_ROLES = ("eyebrow", "title", "subtitle")     # the title tier is on stage from the first step
+STEP_ANCHOR_ROLES = ("card", "svg-card")
+STEP_CHART_ROLES = ("chart-frame", "chart-mark", "chart-label", "chart-note")     # a marked chart (CHART_ROLES, below)
+STEP_DATA_ROLES = ("kpi", "bar", "arc", "chartBlock", "row") + STEP_CHART_ROLES
+# what a layout is worth when the deck cannot afford every candidate: a process told stage by
+# stage first, then columns compared one after another, then stacked points and claim → proof
+STEP_SCORE = {"process": 4, "columns": 3, "rows": 2, "proof": 2, "process-bands": 2}
+# gestures that own more than their own elements (a travelling token, a frame that walks a
+# sentence, a defocus of everything else): a slide that plays one is told in one piece
+STEP_WHOLE_EFFECTS = {"travel", "spotlight", "focus-pull", "enter-from", "pulse"}
+
+
+def step_atoms(beats, boxes, mboxes, figs=None):
+    """What a step is made of: a whole beat ("b4"), or one member of a group beat ("b3#2", 1-based,
+    the harness's naming). A group gives up its members only when each has a box of its own."""
+    atoms = []
+    for b in beats:
+        sels = b["sel"] if isinstance(b["sel"], list) else [b["sel"]]
+        mb = mboxes.get(b["id"])
+        if len(sels) > 1 and mb and len(mb) == len(sels):
+            atoms += [{"a": f"{b['id']}#{k + 1}", "beat": b, "box": bx or {}} for k, bx in enumerate(mb)]
+        else:
+            atoms.append({"a": b["id"], "beat": b, "box": boxes.get(b["id"]) or {}})
+    for a in atoms:       # the figure an atom is part of: one <svg> diagram, one marked chart, or the slide's bars
+        role = a["beat"]["role"]
+        a["fig"] = ((figs or {}).get(a["beat"]["id"]) or (f"chart:{int(a['beat'].get('chart') or 0)}" if role in STEP_CHART_ROLES else None)
+                    or ("bars" if role == "bar" else None))
+    return atoms
+
+
+def _axis_of(bxs):
+    """'x' when the boxes stand side by side (a row of columns), 'y' when they are stacked, else None."""
+    def lined(lo, size, olo, osize):
+        s = sorted(bxs, key=lambda b: b[lo])
+        apart = all(s[i + 1][lo] >= s[i][lo] + 0.6 * s[i][size] for i in range(len(s) - 1))
+        across = max(b[olo] for b in bxs) < min(b[olo] + b[osize] for b in bxs)      # they share a band across
+        return apart and across
+    if lined("x", "w", "y", "h"):
+        return "x"
+    if lined("y", "h", "x", "w"):
+        return "y"
+    return None
+
+
+def _holds(outer, inner, tol=6):
+    return bool(outer and inner and inner.get("x", 0) >= outer.get("x", 0) - tol and inner.get("y", 0) >= outer.get("y", 0) - tol
+                and inner.get("x", 0) + inner.get("w", 0) <= outer.get("x", 0) + outer.get("w", 0) + tol
+                and inner.get("y", 0) + inner.get("h", 0) <= outer.get("y", 0) + outer.get("h", 0) + tol)
+
+
+def plan_steps(beats, boxes, mboxes, canvas=(1920, 1080), riders=None, figs=None):
+    """The idea-level steps of one slide, from its layout — or None when the layout has no
+    separable ideas. → {"steps": [[atom, …], …], "kind", "score"}; the first step is what plays on
+    arrival (the title tier, the frame, the first idea), every later one waits for a key press.
+
+      columns / rows   2–4 cards side by side (or stacked, each a full-width point): one per step
+      process          3–8 boxes in a line with connectors between them: one stage per step, two
+                       per step from five stages on (a step is never one of more than four)
+      proof            a title and its lead text, then the evidence — a chart (a block, or one whose
+                       parts are marked), a table, the number that counts: two steps, the claim
+                       and the proof
+
+    Everything else on the slide joins the idea it sits in (by position along the axis); what
+    spans most of the slide is the frame when it arrives before the ideas and the conclusion
+    when it arrives after. What sits inside something else arrives with it (a label with its
+    shape — never an empty chevron). `riders` (the classifier's ink that sits inside an animated
+    block without being its descendant: an icon drawn over an SVG box) are placed with the atom
+    that holds them and come back under "riders" when that is a later step, so the runtime can
+    hold them back until then. A figure — one SVG diagram, a marked chart (its frame, marks, labels
+    and annotation: place_charts), or the slide's bars — that is not the
+    ideas themselves is never shown in part (three bars of five are a different chart): it
+    arrives whole, with the idea it sits in, or as the frame / the conclusion when it runs under
+    several; only a figure with exactly one shape per idea is told with them. No title beat, a directed scene, a grid of equals → None."""
+    W, H = canvas
+    if not any(b["role"] == "title" for b in beats):
+        return None
+    if any(b.get("effect") in STEP_WHOLE_EFFECTS or b["role"] in ("scene", "visit") for b in beats):
+        return None
+    atoms = step_atoms(beats, boxes, mboxes, figs)
+    frame = [a for a in atoms if a["beat"]["role"] in STEP_FRAME_ROLES]
+    tail = [a for a in atoms if a["beat"]["role"] == "emphasis"]          # a gesture on the focal element: with the last step
+    content = [a for a in atoms if a not in frame and a not in tail]
+    if not content:
+        return None
+
+    def out(stages, kind, fixed=()):
+        # what sits inside something else arrives with it: the smallest atom that holds it decides
+        area = lambda a: a["box"].get("w", 0) * a["box"].get("h", 0) if a["box"] else 0
+        where = {a["a"]: g for g, st in enumerate(stages) for a in st}
+        for a in sorted([x for st in stages for x in st], key=area, reverse=True):
+            if a["a"] in fixed or not a["box"]:
+                continue
+            hosts = [b for st in stages for b in st if b is not a and b["box"] and area(b) > area(a) and _holds(b["box"], a["box"])]
+            if hosts:
+                where[a["a"]] = where[min(hosts, key=area)["a"]]
+        stages = [[a for st in stages for a in st if where[a["a"]] == g] for g in range(len(stages))]
+        stages = [frame + stages[0]] + [s for s in stages[1:] if s]      # (the first step may be the title tier alone: a claim)
+        if not (STEP_MIN <= len(stages) <= STEP_MAX):
+            return None
+        stages[-1] = stages[-1] + tail
+        order = {a["a"]: i for i, a in enumerate(atoms)}
+        ride = []
+        for r in riders or []:
+            hosts = [(g, a) for g, st in enumerate(stages) for a in st if a["box"] and _holds(a["box"], r.get("box"))]
+            if hosts:
+                g, a = min(hosts, key=lambda x: area(x[1]))
+                if g >= 1:
+                    ride.append([r["sel"], a["a"]])
+        return {"steps": [[a["a"] for a in sorted(s, key=lambda a: order[a["a"]])] for s in stages],
+                "kind": kind, "score": STEP_SCORE[kind], "riders": ride}
+
+    # the anchor: the slide's one repeated structure along one axis
+    best = None
+    cols = sorted({b["col"][0] for b in beats if b.get("col")})
+    if len(cols) >= 2:
+        bands = [_union_box([boxes.get(b["id"]) for b in beats if b.get("col") and b["col"][0] == c]) for c in cols]
+        if all(bands) and _axis_of(bands) == "x":
+            best = {"axis": "x", "bands": bands, "at": min(b["at"] for b in beats if b.get("col")), "area": 1e12, "beat": None}
+    for b in beats:
+        mb = mboxes.get(b["id"])
+        if best and best["area"] == 1e12:
+            break
+        if b["role"] not in STEP_ANCHOR_ROLES or not isinstance(b["sel"], list) or not mb or len(mb) != len(b["sel"]) or not all(mb):
+            continue
+        axis = _axis_of(mb)
+        u = _union_box(mb)
+        if axis == "x" and not (u["w"] >= 0.5 * W and min(m["w"] for m in mb) >= 0.08 * W and min(m["h"] for m in mb) >= 0.08 * H):
+            continue
+        if axis == "y" and not (u["h"] >= 0.3 * H and min(m["w"] for m in mb) >= 0.3 * W and min(m["h"] for m in mb) >= 0.06 * H):
+            continue
+        if axis and (best is None or u["w"] * u["h"] > best["area"]):
+            lo = "x" if axis == "x" else "y"
+            best = {"axis": axis, "bands": sorted(mb, key=lambda m: m[lo]), "at": b["at"], "area": u["w"] * u["h"], "beat": b}
+    if best:
+        lo, size = ("x", "w") if best["axis"] == "x" else ("y", "h")
+        bands = best["bands"]
+        span = _union_box(bands)
+        linked = [a for a in content if a["beat"]["role"] in ("connector", "arc") and a["box"]
+                  and a["box"].get(lo, 0) >= span[lo] - 8 and a["box"].get(lo, 0) + a["box"].get(size, 0) <= span[lo] + span[size] + 8]
+        kind = "process" if (linked and best["axis"] == "x" and len(bands) >= 3) else ("columns" if best["axis"] == "x" else "rows")
+        if len(bands) > STEP_MAX:
+            if kind != "process" or len(bands) > 2 * STEP_MAX:
+                return None                    # five cards are not five ideas, and pairs of them are not ideas either
+            bands = [_union_box(bands[i:i + 2]) for i in range(0, len(bands), 2)]
+            kind = "process-bands"
+        stages = [[] for _ in bands]
+        mid = [b[lo] + b[size] / 2.0 for b in bands]
+        # figures that are not the ideas themselves stay whole
+        own_fig = (figs or {}).get(best["beat"]["id"]) if best["beat"] else None
+        whole, by_fig = {}, {}
+        for a in content:
+            if a["fig"] and a["fig"] != own_fig and a["beat"] is not best["beat"] and not a["beat"].get("col"):
+                by_fig.setdefault(a["fig"], []).append(a)
+        for members in by_fig.values():
+            shapes = [a for a in members if a["beat"]["role"] in ("svg-card", "bar") and a["box"]] or [a for a in members if a["box"]]
+            u = _union_box([a["box"] for a in members])
+            if not u or not shapes:
+                continue
+            cs = [a["box"][lo] + a["box"][size] / 2.0 for a in shapes]
+            if len(shapes) == len(bands) and all(sum(1 for c in cs if b[lo] - 1 <= c <= b[lo] + b[size] + 1) == 1 for b in bands):
+                continue                           # one shape per idea: told with them
+            u0, u1 = u[lo], u[lo] + u[size]
+            if sum(1 for m in mid if u0 <= m <= u1) >= 2:
+                g = 0 if min(a["beat"]["at"] for a in members) < best["at"] else len(bands) - 1
+            else:
+                c = (u0 + u1) / 2.0
+                inside = [i for i, b in enumerate(bands) if b[lo] - 1 <= c <= b[lo] + b[size] + 1]
+                g = inside[0] if inside else min(range(len(bands)), key=lambda i: abs(mid[i] - c))
+            for a in members:
+                whole[a["a"]] = g
+        for a in content:
+            if a["a"] in whole:
+                stages[whole[a["a"]]].append(a)
+                continue
+            bx = a["box"]
+            if not bx:
+                stages[0 if a["beat"]["at"] < best["at"] else -1].append(a)
+                continue
+            a0, a1 = bx.get(lo, 0), bx.get(lo, 0) + bx.get(size, 0)
+            c = (a0 + a1) / 2.0
+            if sum(1 for m in mid if a0 <= m <= a1) >= 2 and (a1 - a0) >= 0.6 * span[size]:
+                stages[0 if a["beat"]["at"] < best["at"] else -1].append(a)       # spans most of the ideas: the frame, or the conclusion
+                continue
+            inside = [i for i, b in enumerate(bands) if b[lo] - 1 <= c <= b[lo] + b[size] + 1]
+            if inside:
+                k = inside[0]
+            elif a["beat"]["role"] in ("connector", "arc"):
+                after = [i for i, b in enumerate(bands) if b[lo] >= c]
+                k = after[0] if after else len(bands) - 1                           # an arrow belongs to the stage it leads to
+            else:
+                k = min(range(len(bands)), key=lambda i: abs(mid[i] - c))
+            stages[k].append(a)
+        return out(stages, kind, fixed={a["a"] for a in content if a["beat"].get("col") or a["beat"] is best["beat"] or a["a"] in whole})   # the ideas themselves stay where they are
+
+    # claim → proof
+    data = [a for a in content if a["beat"]["role"] in STEP_DATA_ROLES]
+    weighty = [a for a in data if a["beat"]["role"] in ("chartBlock", "row", "bar", "arc", "chart-mark") or a["beat"].get("effect") == "count-up"]
+    if not weighty:
+        return None
+    # (a marked chart's frame sets off with the title tier — it is the slide's structure — so the
+    #  evidence begins with the first mark, not with the axes)
+    t_data = min(a["beat"]["at"] for a in data if a["beat"]["role"] != "chart-frame")
+    claim = [a for a in content if a not in data and a["beat"]["at"] < t_data]
+    if not claim and not any(a["beat"]["role"] == "subtitle" for a in frame):
+        return None                             # a bare title is a label, not a claim someone can talk to
+    proof = [a for a in content if a not in claim]
+    return out([claim, proof], "proof", fixed={a["a"] for a in data})
+
+
+def step_budget(n_slides):
+    """(how many slides of a deck may be stepped, how many key presses the deck may cost)."""
+    return max(1, int(n_slides * STEP_SHARE + 0.5)), PRESS_BUDGET * n_slides
+
+
+def presses_of(slide):
+    """Key presses a slide costs a presenter with stepping on: its steps (1 when it has none)."""
+    return max(1, len(slide.get("steps") or []))
+
+
+def select_steps(specs, order=None, fixed=None):
+    """Decide which of this run's candidates (spec["_steps"], from plan_steps) the deck can
+    afford, and write the winners' grouping into spec["steps"]. `order` is the whole deck's file
+    order, `fixed` the slides of the deck that are not being planned in this run ({file: steps}):
+    their steps stand and count against the budget. Candidates are taken best layout first; among
+    equals the one farthest from an already stepped slide, so the steps spread over the deck
+    instead of crowding its first third."""
+    order = list(order or [s["file"] for s in specs])
+    fixed = fixed or {}
+    pos = {f: i for i, f in enumerate(order)}
+    n = len(order) or len(specs)
+    cap_slides, cap_presses = step_budget(n)
+    chosen = [f for f in order if len(fixed.get(f) or []) > 1]
+    extra = sum(len(fixed[f]) - 1 for f in chosen)
+    cands = [s for s in specs if s.get("_steps")]
+    for s in specs:
+        s["steps"] = []
+        s.pop("riders", None)
+    while cands and len(chosen) < cap_slides:
+        def rank(s):
+            p = pos.get(s["file"], 0)
+            return (s["_steps"]["score"], min([abs(p - pos.get(f, 0)) for f in chosen] or [n]), -p)
+        pick = max(cands, key=rank)
+        cands.remove(pick)
+        cost = len(pick["_steps"]["steps"]) - 1
+        if n + extra + cost > cap_presses + 1e-9:
+            continue                           # too dear for what is left: a cheaper candidate may still fit
+        pick["steps"] = pick["_steps"]["steps"]
+        pick["step_kind"] = pick["_steps"]["kind"]
+        if pick["_steps"].get("riders"):
+            pick["riders"] = pick["_steps"]["riders"]     # ink held back until the step of the block it sits in (stepping only)
+        chosen.append(pick["file"])
+        extra += cost
+    for s in specs:
+        s.pop("_steps", None)
+    return {"slides": len(chosen), "of": n, "presses": n + extra, "per_slide": round((n + extra) / float(n), 3) if n else 0.0}
+
+
+def step_stats(manifest):
+    slides = manifest.get("slides") or []
+    n = len(slides)
+    stepped = [s for s in slides if len(s.get("steps") or []) > 1]
+    presses = sum(presses_of(s) for s in slides)
+    return {"slides": len(stepped), "of": n, "presses": presses, "per_slide": round(presses / float(n), 3) if n else 0.0}
+
+
+def _atom(a):
+    """'b3#2' → ('b3', 2, 2); 'b3#2-4' → ('b3', 2, 4); 'b3' → ('b3', None, None)."""
+    m = re.match(r"^([^#]+)(?:#(\d+)(?:-(\d+))?)?$", str(a))
+    if not m:
+        return str(a), None, None
+    lo = int(m.group(2)) if m.group(2) else None
+    return m.group(1), lo, int(m.group(3)) if m.group(3) else lo
+
+
+def slide_step_findings(spec):
+    """What one slide's steps may not be, whatever wrote them (pure: no browser)."""
+    steps = spec.get("steps") or []
+    if not steps:
+        return []
+    out = []
+    if not all(isinstance(s, list) for s in steps):
+        return ["steps are in the per-beat form of an older engine — re-run choreograph.py --deck-dir D"]
+    if not (STEP_MIN <= len(steps) <= STEP_MAX):
+        out.append(f"{len(steps)} steps — a stepped slide has {STEP_MIN} to {STEP_MAX} (a step is an idea, not an element)")
+    if spec.get("scene"):
+        out.append("a directed scene is told in one piece — it takes no steps")
+    beats = {b.get("id"): b for b in spec.get("beats") or []}
+    seen = {}
+    for k, st in enumerate(steps):
+        if not st:
+            out.append(f"step {k + 1} is empty — a key press would show nothing")
+        for a in st:
+            bid, lo, hi = _atom(a)
+            b = beats.get(bid)
+            if not b:
+                out.append(f"step {k + 1} names `{a}` — no such beat")
+                continue
+            n = len(b["sel"]) if isinstance(b.get("sel"), list) and not (b["sel"] and all(isinstance(x, int) for x in b["sel"])) else 1
+            if lo is not None and (lo < 1 or hi > n):
+                out.append(f"step {k + 1} names `{a}` — beat {bid} has {n} member(s)")
+                continue
+            for i in (range(lo, hi + 1) if lo is not None else range(1, n + 1)):
+                if (bid, i) in seen and seen[(bid, i)] != k:
+                    out.append(f"`{bid}#{i}` is in step {seen[(bid, i)] + 1} and in step {k + 1}")
+                seen[(bid, i)] = k
+    # a marked chart is one figure: a pause inside it would hold the room on axes without their
+    # data, or on three bars of five (a beat no step names plays with the first)
+    charts = {}
+    for bid, b in beats.items():
+        if b.get("role") in STEP_CHART_ROLES:
+            n = len(b["sel"]) if isinstance(b.get("sel"), list) and not (b["sel"] and all(isinstance(x, int) for x in b["sel"])) else 1
+            charts.setdefault(int(b.get("chart") or 0), set()).update(seen.get((bid, i), 0) for i in range(1, n + 1))
+    for ci, where in sorted(charts.items()):
+        if len(where) > 1:
+            out.append(f"chart {ci + 1} is split across steps {', '.join(str(k + 1) for k in sorted(where))} — a settled step would show it half-built "
+                       "(a marked chart arrives whole, in one step)")
+    for r in spec.get("riders") or []:
+        if not (isinstance(r, list) and len(r) == 2 and _atom(r[1])[0] in beats):
+            out.append(f"rider {r!r} names no beat of this slide")
+    first = {_atom(a)[0] for a in steps[0]}
+    if not any(beats.get(i, {}).get("role") == "title" for i in first):
+        out.append("the first step carries no title — the slide would wait with nothing to read")
+    return out
+
+
+def step_findings(manifest):
+    """{file: reason} for every slide whose steps break a limit: its own shape (2–4 steps, a title
+    in the first, every atom real), or the deck's budget — more stepped slides than about a
+    quarter, or more than 1.5 key presses per slide on average (the later stepped slides are named)."""
+    slides = manifest.get("slides") or []
+    out = {}
+    for s in slides:
+        own = slide_step_findings(s)
+        if own:
+            out[s.get("file")] = own[0]
+    n = len(slides)
+    cap_slides, cap_presses = step_budget(n)
+    stepped = [s for s in slides if len(s.get("steps") or []) > 1]
+    for s in stepped[cap_slides:]:
+        out.setdefault(s.get("file"), f"stepped slide number {stepped.index(s) + 1} of a {n}-slide deck — about a quarter may be stepped ({cap_slides})")
+    presses = sum(presses_of(s) for s in slides)
+    for s in reversed(stepped):
+        if presses <= cap_presses + 1e-9:
+            break
+        out.setdefault(s.get("file"), f"the deck costs {sum(presses_of(x) for x in slides)} key presses for {n} slides "
+                                      f"({sum(presses_of(x) for x in slides) / float(n):.2f} per slide) — the budget is {PRESS_BUDGET} per slide")
+        presses -= len(s["steps"]) - 1
+    return out
+
 
 # Runs inside the slide (static, 1920×1080 viewport, scale 1). Returns regions with role,
 # box, nth-child selector and text; the Python side orders and times them.
@@ -285,11 +946,12 @@ CLASSIFY_JS = r"""
     return sels.length === 1 ? {role, sel: sels[0], box: u, text: texts[0]} : {role, sel: sels, n: sels.length, box: u, text: texts.filter(Boolean).join(' | ').slice(0, 160), boxes: bxs}; };
   const readingOrder = (a, b) => { const A = box(a), B = box(b); return Math.round(A.y / 24) - Math.round(B.y / 24) || A.x - B.x; };
   const svgGroups = [];
+  /*@chart-parts@*/
   root.querySelectorAll('svg').forEach(svg => {
     if (isNever(svg) || taken.has(svg) || insideTaken(svg)) return;
     const shapes = Array.from(svg.querySelectorAll('rect,circle,ellipse,polygon,path,line,polyline,text')).filter(el => !isNever(el) && !taken.has(el) && visible(el));
     if (shapes.length < 3) return;                       // an icon, not a diagram
-    const sb = box(svg); if (sb.w < 200 || sb.h < 120) return;
+    const sb = box(svg); if (sb.w < 200 || sb.h < 40) return;   // a strip of chevrons or bars (1760 × 56) is a diagram too; a glyph is not
     const byParent = new Map(); const texts = new Map(); const conns = [], arcs = [];
     shapes.forEach(el => {
       const tag = el.tagName.toLowerCase(); const b = box(el);
@@ -301,10 +963,11 @@ CLASSIFY_JS = r"""
       if (tag === 'rect' && b.w >= 40 && b.h >= 24) { const k = el.parentElement; (byParent.get(k) || byParent.set(k, []).get(k)).push(el); return; }
       if ((tag === 'circle' || tag === 'ellipse' || tag === 'polygon' || tag === 'path') && !stroked && b.w >= 40 && b.h >= 40) { const k = el.parentElement; (byParent.get(k) || byParent.set(k, []).get(k)).push(el); }
     });
-    byParent.forEach(members => { const g = groupOf(members.sort(readingOrder), 'svg-card'); if (g) svgGroups.push(g); });
-    texts.forEach(members => { const g = groupOf(members.sort(readingOrder), 'svg-text'); if (g) svgGroups.push(g); });
-    if (conns.length) { const g = groupOf(conns.sort(readingOrder), 'connector'); if (g) svgGroups.push(g); }
-    if (arcs.length) { const g = groupOf(arcs.sort(readingOrder), 'arc'); if (g) svgGroups.push(g); }
+    const fig = path(svg), figured = g => { if (g) { g.fig = fig; svgGroups.push(g); } };   // fig: the figure (this <svg>) a group was read from
+    byParent.forEach(members => figured(groupOf(members.sort(readingOrder), 'svg-card')));
+    texts.forEach(members => figured(groupOf(members.sort(readingOrder), 'svg-text')));
+    if (conns.length) figured(groupOf(conns.sort(readingOrder), 'connector'));
+    if (arcs.length) figured(groupOf(arcs.sort(readingOrder), 'arc'));
     taken.add(svg); svg.querySelectorAll('*').forEach(d => taken.add(d));
   });
   // 1c · tables: header row → text, body rows → one staggered 'row' group
@@ -398,6 +1061,84 @@ CLASSIFY_JS = r"""
             w: Math.max(...bxs.map(b => b.x + b.w)) - Math.min(...bxs.map(b => b.x)), h: Math.max(...bxs.map(b => b.y + b.h)) - Math.min(...bxs.map(b => b.y))}});
   });
 
+  // 3·· a label inside a block that is a target itself rides with that block. On its own beat an
+  //      eyebrow planned for 0.4 s stayed invisible until its container faded in at 2.1 s: the plan
+  //      said one thing and the screen another (LANDS AT THE END on the maturity wave).
+  { const held = [];
+    all.forEach(r => (Array.isArray(r.sel) ? r.sel : [r.sel]).forEach(sl => { const e = document.querySelector(sl); if (e) held.push({e, r}); }));
+    for (let i = all.length - 1; i >= 0; i--) { const r = all[i];
+      if (Array.isArray(r.sel) || !['eyebrow', 'subtitle', 'text', 'image'].includes(r.role)) continue;
+      const e = document.querySelector(r.sel);
+      if (e && held.some(h => h.r !== r && h.e !== e && !h.e.ownerSVGElement && h.e.tagName.toLowerCase() !== 'svg' && h.e.contains(e))) all.splice(i, 1); } }
+
+  // 3a · nothing sits on stage before the title. Ink no region covers (an icon beside a note, a
+  //      marker dot, a placeholder glyph, a small mark inside a diagram) used to stay visible from
+  //      frame 0 while everything around it built: 66 findings on the house templates (2026-12).
+  //      An icon whose row holds exactly one text region joins it (the row becomes the target);
+  //      anything else arrives as a quiet beat of its own: leftover diagram marks with the
+  //      diagram's labels, glyphs and markers as an image.
+  const regionEls = [];
+  all.forEach(r => (Array.isArray(r.sel) ? r.sel : [r.sel]).forEach((sl, k) => { const e = document.querySelector(sl); if (e) regionEls.push({el: e, r, k, b: box(e)}); }));
+  const covered = el => regionEls.some(x => x.el === el || x.el.contains(el));
+  const holdsRegion = el => regionEls.some(x => el.contains(x.el));
+  const within = (o, l) => l.x >= o.x - 8 && l.y >= o.y - 8 && l.x + l.w <= o.x + o.w + 8 && l.y + l.h <= o.y + o.h + 8;
+  const painted = el => { const cs = getComputedStyle(el); return (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') || cs.backgroundImage !== 'none' || cs.borderTopWidth !== '0px'; };
+  const inkLeaf = e => { const t = e.tagName.toLowerCase();
+    if (e.ownerSVGElement) return /^(rect|circle|ellipse|path|line|polyline|polygon|text|image)$/.test(t);
+    if (t === 'img') return true;
+    if (Array.from(e.childNodes).some(n => n.nodeType === 3 && n.textContent.trim().length > 1)) return true;
+    return !e.children.length && /^(div|span)$/.test(t) && painted(e); };
+  const units = [], riders = [];
+  root.querySelectorAll('*').forEach(e => {
+    if (isNever(e) || covered(e) || !inkLeaf(e) || !visible(e) || e.closest('defs, marker, clipPath, mask')) return;
+    const b = box(e);
+    if (b.w < 6 || b.h < 6 || b.y + b.h > chromeTop || b.w * b.h > 0.5 * W * H || b.x + b.w <= 0 || b.x >= W) return;
+    if (regionEls.some(x => within(x.b, b))) {             // inside an animated block's box: it reads as part of it
+      // … but it is not a descendant of it (an icon drawn over an SVG box), so it does not arrive with it. In
+      // the auto build that is a moment; with presenter steps it would sit on stage for as long as the
+      // speaker talks. Reported as a rider — the unit that carries the mark — for the step plan to place.
+      let r = e;
+      if (e.ownerSVGElement) { for (let p = e.parentElement; p && p.tagName.toLowerCase() !== 'svg' && !holdsRegion(p) && !isNever(p); p = p.parentElement) r = p; }
+      else { for (let p = e.parentElement; p && p !== root && !holdsRegion(p) && !isNever(p) && regionEls.some(x => within(x.b, box(p))); p = p.parentElement) r = p; }
+      if (!riders.includes(r)) riders.push(r);
+      return;
+    }
+    // the unit that moves: a leftover mark stays itself inside a diagram, a glyph is its whole <svg>;
+    // either climbs into a wrapper that carries its paint (a badge, a placeholder box) and holds nothing animated
+    let u = e;
+    if (e.ownerSVGElement && !holdsRegion(e.ownerSVGElement)) u = e.ownerSVGElement;
+    if (!u.ownerSVGElement) {
+      for (let p = u.parentElement; p && p !== root && !isNever(p) && !holdsRegion(p); p = p.parentElement) {
+        const pb = box(p), ub = box(u);
+        if (pb.w * pb.h > 0.5 * W * H) break;
+        if (painted(p) || pb.w * pb.h <= 2.5 * ub.w * ub.h) u = p; else break;
+      }
+    }
+    if (!units.includes(u) && !units.some(x => x.contains(u))) { for (let i = units.length - 1; i >= 0; i--) if (u.contains(units[i])) units.splice(i, 1); units.push(u); }
+  });
+  const WIDEN = new Set(['text', 'list-item', 'subtitle', 'eyebrow']);
+  const extras = new Map();
+  units.forEach(u => {
+    const ub = box(u);
+    let P = u.parentElement; while (P && P !== root && !holdsRegion(P)) P = P.parentElement;
+    if (P && P !== root && !u.ownerSVGElement) {
+      const inside = regionEls.filter(x => P.contains(x.el));
+      if (inside.length === 1 && WIDEN.has(inside[0].r.role)) {
+        const x = inside[0], pb = box(P), pp = path(P);
+        const un = {w: Math.max(x.b.x + x.b.w, ub.x + ub.w) - Math.min(x.b.x, ub.x), h: Math.max(x.b.y + x.b.h, ub.y + ub.h) - Math.min(x.b.y, ub.y)};
+        if (pp && !isNever(P) && pb.w * pb.h <= 3 * un.w * un.h) {      // the row is the icon and its line: one target
+          if (Array.isArray(x.r.sel)) { x.r.sel[x.k] = pp; if (x.r.boxes && x.r.boxes[x.k]) x.r.boxes[x.k] = pb; } else { x.r.sel = pp; x.r.box = pb; }
+          x.el = P; x.b = pb; return;
+        }
+      }
+    }
+    const svg = u.ownerSVGElement, key = svg || u.parentElement;
+    const role = svg ? 'svg-text' : (u.tagName.toLowerCase() !== 'svg' && u.tagName !== 'IMG' && (u.textContent || '').trim().length > 1 ? 'text' : 'image');
+    const g = extras.get(key) || extras.set(key, {}).get(key);
+    (g[role] = g[role] || []).push(u);
+  });
+  extras.forEach(byRole => Object.keys(byRole).forEach(role => { const g = groupOf(byRole[role].sort(readingOrder), role); if (g) all.push(g); }));
+
   // 3b · idle drift targets (decorative washes are never-animate for the ENTRANCE, but may drift while the slide is on screen)
   const driftTargets = {};
   (params.driftSelectors || []).forEach(s => { try { const list = Array.from(root.querySelectorAll(s)).map(path).filter(Boolean); if (list.length) driftTargets[s] = list; } catch (e) {} });
@@ -409,15 +1150,785 @@ CLASSIFY_JS = r"""
   const lum = el => { const c = getComputedStyle(el).backgroundColor || ''; const mm = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c);
     if (!mm || (mm[4] !== undefined && parseFloat(mm[4]) < 0.5)) return null; return (0.2126 * mm[1] + 0.7152 * mm[2] + 0.0722 * mm[3]) / 255; };
   const L0 = lum(root), L1 = lum(document.body), L = L0 !== null ? L0 : (L1 !== null ? L1 : 1);
-  return {canvas: [W, H], template: root.getAttribute('data-template') || null, regions: all, driftTargets, dark: L < 0.35,
+  const riderList = riders.filter(u => !riders.some(o => o !== u && o.contains(u))).map(u => ({sel: path(u), box: box(u)})).filter(r => r.sel).slice(0, 24);
+  return {canvas: [W, H], template: root.getAttribute('data-template') || null, regions: all, driftTargets, dark: L < 0.35, riders: riderList,
           explicitEmphasis: explicit[0] || null, loudest: kpis[0] ? kpis[0].sel : null,
           allText: regions.map(r => ({sel: r.sel, text: r.text, role: r.role, fontPx: r.fontPx || 0})).concat(memberText)};
 }
 """
 
 
+# ── charts: frame → marks in story order → value labels → annotation ─────────
+# A static SVG chart whose parts are marked is planned by its parts instead of sitting on stage
+# (or arriving as one block). The marks are in the slide, never in the pack:
+#   data-chart-part="mark"        a bar, a line, a point on a line, a donut segment
+#   data-chart-part="label"       a value label: it arrives as the mark it belongs to lands
+#   data-chart-part="annotation"  a callout (a leader line, a ring, a bracket, its text): drawn last
+#   data-chart-focus              on a mark (or its label): the point of the chart — it lands last
+# on the element or on a <g> around several; every other drawn element of that <svg> is the
+# chart's FRAME (axes, gridlines, axis labels, a donut's track). The order is fixed (research
+# 2026-12, after Heer & Robertson's staging): the frame first, so the audience sees the scale
+# before the data; then the marks in story order — reading order, unless the slide names one as
+# the point, which then lands last; each value label as its mark lands, never counting with it;
+# the annotation after a hold. What a mark does follows from what it is: a <rect> grows from the
+# baseline it stands on (`grow-bar`), an open stroke draws along its path (`trace`), a ring or
+# arc sweeps (`sweep`), a dot lands as the line reaches it.
+CHART_ROLES = ("chart-frame", "chart-mark", "chart-label", "chart-note")
+TIER.update({"chart-frame": 3, "chart-mark": 6, "chart-label": 6, "chart-note": 7})
+ROLE_DUR.update({"chart-frame": "base", "chart-mark": "base", "chart-label": "fast", "chart-note": "base"})
+CINEMATIC_DUR.update({"chart-frame": 0.4, "chart-mark": 0.45, "chart-label": 0.25, "chart-note": 0.4})
+# seconds at the corporate base unit (400 ms); the personality's baseMs scales them
+CHART_S = {"frame": 0.4, "bar": 0.45, "line": 0.6, "segment": 0.7, "point": 0.2, "shape": 0.35,
+           "label": 0.25, "note": 0.4, "note-text": 0.3}
+CHART_MARKS_S = 1.0      # from the first mark setting off to the last one landing, the focal mark's pause included
+CHART_FOCUS_PAUSE = 0.5  # of the personality's hold: the beat of stillness before the focal mark sets off
+
+# Spliced into CLASSIFY_JS (the /*@chart-parts@*/ line), after the pack's role selectors have run.
+# One region per marked chart: {role: 'chart', sel: the <svg>, members: [{sel, part, tag, box, …}]}.
+CHART_PARTS_JS = r"""
+  // 1a · static charts whose parts are marked ([data-chart-part]): the chart is planned by its parts
+  if (params.charts !== false) Array.from(root.querySelectorAll('svg')).filter(svg => svg.querySelector('[data-chart-part]')).forEach((svg, ci) => {
+    const sp = path(svg);
+    if (!sp || svg.closest('[data-motion="none"]') || (svg.parentElement !== root && never.has(svg.parentElement))) return;   // held still by hand, or inside a never-animate region
+    // The marks on the elements are the more specific statement: a generic never selector that matches
+    // the chart's own <svg> (svg[role='img'], the default for pictures) is lifted for this chart. A never
+    // selector that names something INSIDE it, and data-motion="none", still hold.
+    const inside = Array.from(svg.querySelectorAll('*'));
+    never.delete(svg); inside.forEach(d => never.delete(d));
+    (params.neverSelectors || []).forEach(s => { try { svg.querySelectorAll(s).forEach(markNever); } catch (e) {} });
+    svg.querySelectorAll('[data-motion="none"], defs, marker, clipPath, mask, pattern, symbol, style, script, title, desc').forEach(markNever);
+    // a role selector that reached into the chart (an arc, a bar), or a chart block around it: the chart's own plan owns them
+    for (let i = regions.length - 1; i >= 0; i--) { const e = document.querySelector(regions[i].sel);
+      if (e && (e === svg || svg.contains(e) || (regions[i].role === 'chartBlock' && e.contains(svg)))) { taken.delete(e); e.querySelectorAll('*').forEach(d => taken.delete(d)); regions.splice(i, 1); } }
+    const up = (el, f) => { for (let e = el; e && e !== svg; e = e.parentElement) { const v = f(e); if (v) return v; } return null; };
+    const members = [], els = [];
+    svg.querySelectorAll('rect,circle,ellipse,polygon,path,line,polyline,text,image,use').forEach(el => {
+      if (isNever(el) || !visible(el)) return;
+      const p = path(el); if (!p) return;
+      const tag = el.tagName.toLowerCase(), cs = getComputedStyle(el);
+      const part = (up(el, e => e.getAttribute('data-chart-part')) || 'frame').trim().toLowerCase();
+      const m = {sel: p, part: /^(mark|label|annotation)$/.test(part) ? part : 'frame', tag, box: box(el),
+                 stroked: !!cs.stroke && cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0,
+                 filled: tag !== 'line' && !!cs.fill && cs.fill !== 'none'};
+      if (tag === 'text') { m.text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60); m.fontPx = parseFloat(cs.fontSize) || 0; }
+      if (tag === 'path') { const d = el.getAttribute('d') || ''; m.arc = /[Aa]/.test(d) && !/[LlHhVvCcSsQqTt]/.test(d); }
+      if (up(el, e => e.hasAttribute('data-chart-focus'))) m.focus = true;
+      members.push(m); els.push(el);
+    });
+    // a dot belongs to the line whose stroke passes through its centre
+    const lines = members.map((m, i) => (m.part === 'mark' && m.stroked && !m.filled && /^(line|polyline|path)$/.test(m.tag)) ? i : -1).filter(i => i >= 0);
+    members.forEach((m, i) => { if (m.part !== 'mark' || !m.filled || !/^(circle|ellipse)$/.test(m.tag)) return;
+      try { const bb = els[i].getBBox(), pt = svg.createSVGPoint(); pt.x = bb.x + bb.width / 2; pt.y = bb.y + bb.height / 2;
+        const k = lines.find(j => els[j].isPointInStroke(pt)); if (k !== undefined) m.on = members[k].sel; } catch (e) {} });
+    if (!members.some(m => m.part !== 'frame')) return;
+    svgGroups.push({role: 'chart', sel: sp, box: box(svg), chart: ci, members, text: ''});
+    members.forEach(m => { if (m.text && m.part !== 'frame') memberText.push({sel: m.sel, text: m.text, role: m.part === 'label' ? 'chart-label' : 'chart-note', fontPx: m.fontPx || 0}); });
+    taken.add(svg); inside.forEach(d => taken.add(d));
+  });
+"""
+CLASSIFY_JS = CLASSIFY_JS.replace("  /*@chart-parts@*/\n", CHART_PARTS_JS.lstrip("\n"))
+
+
+def split_charts(regions):
+    """(regions without the marked charts, the charts): a chart runs on its own clock (place_charts)."""
+    charts = [r for r in regions if r.get("role") == "chart" and r.get("members")]
+    return [r for r in regions if r.get("role") != "chart"], charts
+
+
+def _gap(a, b):
+    """Distance in px between two boxes (0 when they touch or overlap)."""
+    dx = max(0.0, a["x"] - (b["x"] + b["w"]), b["x"] - (a["x"] + a["w"]))
+    dy = max(0.0, a["y"] - (b["y"] + b["h"]), b["y"] - (a["y"] + a["h"]))
+    return math.hypot(dx, dy)
+
+
+def _mark_kind(m):
+    """What a mark is, from what it is drawn with: bar | line | segment | point | shape."""
+    tag, open_stroke = m.get("tag"), bool(m.get("stroked")) and not m.get("filled")
+    if tag == "rect":
+        return "bar"
+    if open_stroke and (tag in ("circle", "ellipse") or (tag == "path" and m.get("arc"))):
+        return "segment"
+    if open_stroke and tag in ("line", "polyline", "path"):
+        return "line"
+    bx = m.get("box") or {}
+    if m.get("filled") and tag in ("circle", "ellipse") and max(bx.get("w", 0), bx.get("h", 0)) <= 48:
+        return "point"
+    return "shape"
+
+
+def _bar_origins(bars, frame):
+    """(horizontal?, {sel: edge the bar grows from}). Bars that share their left edges are
+    horizontal; the edge is the one the bar stands on — `bottom` / `left`, or `top` / `right`
+    for a negative value hanging from an axis line of the frame."""
+    bx = [b["box"] for b in bars]
+    lefts, bottoms = {round(b["x"]) for b in bx}, {round(b["y"] + b["h"]) for b in bx}
+    if len(bars) >= 2 and len(lefts) != len(bottoms):
+        horizontal = len(lefts) < len(bottoms)
+    else:
+        horizontal = sum(b["w"] for b in bx) > 2 * sum(b["h"] for b in bx)
+    axes = [f["box"] for f in frame if f.get("tag") == "line" and f.get("box")]
+    out = {}
+    for b in bars:
+        r = b["box"]
+        if horizontal:
+            near = [a["x"] for a in axes if a["w"] <= 2 and a["y"] <= r["y"] + 2 and a["y"] + a["h"] >= r["y"] + r["h"] - 2]
+            far = any(abs(x - (r["x"] + r["w"])) <= 2 for x in near) and not any(abs(x - r["x"]) <= 2 for x in near)
+            out[b["sel"]] = "right" if far else "left"
+        else:
+            near = [a["y"] for a in axes if a["h"] <= 2 and a["x"] <= r["x"] + 2 and a["x"] + a["w"] >= r["x"] + r["w"] - 2]
+            far = any(abs(y - r["y"]) <= 2 for y in near) and not any(abs(y - (r["y"] + r["h"])) <= 2 for y in near)
+            out[b["sel"]] = "top" if far else "bottom"
+    return horizontal, out
+
+
+def _chart_beats(ci, role, effect, members, dur, **extra):
+    """[(sel, start)] → beats. Members a constant step apart share one staggered beat; a different
+    step starts a new beat, so every beat's own `at` / `stagger` say exactly when each member sets
+    off (no per-member order table: the harness and the travel clamp read the plain form)."""
+    members = sorted(members, key=lambda x: x[1])
+    runs = []
+    for sel, start in members:
+        run = runs[-1] if runs else None
+        step = round(start - run[-1][1], 3) if run else None
+        if run and (len(run) == 1 or abs(step - round(run[1][1] - run[0][1], 3)) <= 0.0015):
+            run.append((sel, start))
+        else:
+            runs.append([(sel, start)])
+    out = []
+    for run in runs:
+        b = {"role": role, "sel": [x[0] for x in run] if len(run) > 1 else run[0][0], "effect": effect,
+             "at": round(run[0][1], 3), "dur": round(dur, 3), "chart": ci}
+        if len(run) > 1:
+            b["stagger"] = round(run[1][1] - run[0][1], 3)
+            b["n"] = len(run)
+        b.update(extra)
+        out.append(b)
+    return out
+
+
+def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
+    """One marked chart → (beats, end), on the chart's own clock: its frame starts at 0.
+    `k` scales every duration (the personality's base unit), `hold` is the stillness before the
+    annotation, `focus` names selectors the deck calls the point (the brief's Emphasis) on top of
+    the slide's own data-chart-focus marks; `rise` False keeps a bar's label to a plain fade (a
+    pack that does not allow `fade-up`). The chart gestures themselves are not asked of the pack's
+    `allowedEffects`: the marks in the slide are the opt-in (`motion.charts: false` switches the
+    reading off for a whole pack)."""
+    S = {key: v * k for key, v in CHART_S.items()}
+    ci = int(chart.get("chart") or 0)
+    members = [dict(m) for m in chart.get("members") or [] if m.get("sel") and m.get("box")]
+    frame = [m for m in members if m["part"] not in ("mark", "label", "annotation")]
+    marks = [m for m in members if m["part"] == "mark"]
+    labels = [m for m in members if m["part"] == "label"]
+    notes = [m for m in members if m["part"] == "annotation"]
+    focus = {f for f in focus if f}
+    beats, t = [], 0.0
+    if frame:
+        beats += _chart_beats(ci, "chart-frame", "fade", [(m["sel"], 0.0) for m in frame], S["frame"])
+        t = S["frame"]                                    # no mark sets off before the frame has landed
+    for m in marks:
+        m["kind"] = _mark_kind(m)
+    bars = [m for m in marks if m["kind"] == "bar"]
+    horizontal, origins = _bar_origins(bars, frame) if bars else (False, {})
+    if bars:   # bars in reading order (left to right; a horizontal chart top to bottom), whatever order they were written in
+        ordered = iter(sorted(bars, key=lambda m: (round(m["box"]["y"] / 4), m["box"]["x"]) if horizontal else (round(m["box"]["x"] / 4), m["box"]["y"])))
+        marks = [next(ordered) if m["kind"] == "bar" else m for m in marks]
+    by_sel = {m["sel"]: m for m in marks}
+    lines = [m for m in marks if m["kind"] == "line"]
+    for m in marks:    # a dot rides with its line: the one its centre sits on, else the only line it touches
+        if m["kind"] != "point":
+            continue
+        host = by_sel.get(m.get("on"))
+        if not host or host["kind"] != "line":
+            touching = [ln for ln in lines if _gap(m["box"], ln["box"]) <= 4]
+            host = touching[-1] if touching else None
+        m["host"] = host["sel"] if host else None
+    # a value label belongs to the nearest compact mark (a bar, a dot, a segment) within reach, else to the nearest line
+    for lb in labels:
+        compact = [(m, _gap(lb["box"], m["box"])) for m in marks if m["kind"] != "line"]
+        compact = [(m, g) for m, g in compact if g <= 80]
+        cands = compact or [(m, _gap(lb["box"], m["box"])) for m in marks]
+        if cands:
+            best = min(g for _, g in cands)
+            lb["of"] = [m for m, g in cands if g <= best + 0.5][-1]["sel"]      # a tie (a donut's centre figure) goes to the last mark
+    units = []         # story units: a bar, a line with its dots, a segment
+    for m in marks:
+        if m["kind"] == "point" and m.get("host"):
+            continue
+        units.append({"mark": m, "kind": m["kind"], "points": [p for p in marks if p.get("host") == m["sel"]]})
+    for u in units:
+        own = {u["mark"]["sel"]} | {p["sel"] for p in u["points"]}
+        tagged = [u["mark"]] + u["points"] + [lb for lb in labels if lb.get("of") in own]
+        u["focus"] = any(x.get("focus") or x["sel"] in focus for x in tagged)
+    units = [u for u in units if not u["focus"]] + [u for u in units if u["focus"]]     # the point lands last
+    n_bars = sum(1 for u in units if u["kind"] == "bar")
+    bar_step = min(0.18 * k, 0.7 * k / max(1, n_bars - 1))
+    gaps = [bar_step if (a["kind"] == "bar" and b["kind"] == "bar") else S[a["kind"]] * 0.65 for a, b in zip(units, units[1:])]
+    if units:
+        first_focus = next((i for i, u in enumerate(units) if u["focus"]), None)
+        pause = hold * CHART_FOCUS_PAUSE if first_focus else 0.0      # a breath before the point (not before a chart's only mark)
+        room = max(0.0, CHART_MARKS_S * k - S[units[-1]["kind"]] - pause)
+        if sum(gaps) > room:
+            f = room / sum(gaps)
+            gaps = [max(0.02, g * f) for g in gaps]
+        if first_focus:
+            gaps[first_focus - 1] += pause
+    start, timed = {}, {"bar": [], "line": [], "segment": [], "shape": [], "point": []}
+    ends = [t]
+    for i, u in enumerate(units):
+        at = t + sum(gaps[:i])
+        kind = u["kind"]
+        start[u["mark"]["sel"]] = (at, S[kind], kind)
+        timed[kind].append((u["mark"]["sel"], at))
+        ends.append(at + S[kind])
+        for p in u["points"]:                             # as the pen arrives
+            pa = at + max(0.0, S[kind] - 0.1 * k)
+            start[p["sel"]] = (pa, S["point"], "point")
+            timed["point"].append((p["sel"], pa))
+            ends.append(pa + S["point"])
+    for kind, group in timed.items():
+        if not group:
+            continue
+        effect = "grow-bar" if kind == "bar" else ("trace" if kind == "line" else ("sweep" if kind == "segment" else "fade"))
+        for b in _chart_beats(ci, "chart-mark", effect, group, S[kind]):
+            if kind == "bar":                             # the edge each bar stands on, when it is not the bottom
+                edges = [origins.get(s_, "bottom") for s_ in _sels(b)]
+                if set(edges) != {"bottom"}:
+                    b["origin"] = edges[0] if len(set(edges)) == 1 else edges
+            beats.append(b)
+    # each value label as its mark lands (after it, never counting with it)
+    lag = {"bar": 0.7, "point": 0.5, "segment": 0.6, "shape": 0.5}
+    lab = {"still": [], "up": [], "left": []}
+    for lb in labels:
+        at0, dur0, kind = start.get(lb.get("of"), (t, 0.0, None))
+        at = at0 + (max(0.0, dur0 - 0.1 * k) if kind == "line" else dur0 * lag.get(kind, 0.0))
+        way = ("left" if horizontal else "up") if (kind == "bar" and rise) else "still"      # a bar's label follows the bar's last pixels
+        lab[way].append((lb["sel"], at))
+        ends.append(at + S["label"])
+    for way, group in lab.items():
+        if group:
+            effect = "fade" if way == "still" else "fade-up"
+            beats += _chart_beats(ci, "chart-label", effect, group, S["label"], **({} if way == "still" else {"dist": 8, "dir": way}))
+    end = max(ends)
+    if notes:          # the annotation: after the marks and a hold; its strokes are drawn, its words follow the pen
+        tn = end + (hold if (marks or labels) else 0.0)
+        pen = [m for m in notes if m.get("stroked") and not m.get("filled") and m.get("tag") != "text"]
+        rest = [m for m in notes if m not in pen]
+        if pen:
+            beats += _chart_beats(ci, "chart-note", "trace", [(m["sel"], tn) for m in pen], S["note"])
+            end = tn + S["note"]
+        if rest:
+            ta = tn + (S["note"] * 0.6 if pen else 0.0)
+            beats += _chart_beats(ci, "chart-note", "fade", [(m["sel"], ta) for m in rest], S["note-text"])
+            end = max(end, ta + S["note-text"])
+    texts = {m["sel"]: m.get("text") for m in members if m.get("text")}
+    for b in beats:
+        tx = " | ".join(texts[s_] for s_ in _sels(b) if texts.get(s_))
+        if tx:
+            b["text"] = tx[:80]
+    return beats, round(end, 3)
+
+
+def place_charts(beats, charts, lang, t0, budget_ms, emph_sel=None, emphasis=None, rise=True):
+    """Put every marked chart's beats on the slide's timeline → (beats, budget_ms, total s).
+    The chart's frame sets off with the last beat of the title tier (the frame is the slide's
+    structure: it is in place while the title is being read, and the hook stays the title's); the
+    chart then runs on its own clock and the budget grows to hold it — a chart's story takes the
+    time it takes, like a director scene. The slide's point (an emphasis beat, or the focal
+    element arriving last) still comes after everything else has landed."""
+    k, hold = lang["baseMs"] / 400.0, lang["holdMs"] / 1000.0
+    tier = [b for b in beats if b["role"] in ("eyebrow", "title", "subtitle")]
+    last = max(tier, key=lambda b: b["at"]) if tier else None
+    start = last["at"] if last else t0
+    out, end, n = list(beats), 0.0, 0
+    for c in sorted(charts, key=lambda c: (round((c.get("box") or {}).get("y", 0) / 24.0), (c.get("box") or {}).get("x", 0))):
+        cb, c_end = plan_chart(c, k, hold, focus=(emph_sel,), rise=rise)
+        for b in cb:
+            n += 1
+            b["id"] = f"c{n}"
+            b["at"] = round(b["at"] + start, 3)
+        out += cb
+        end = max(end, start + c_end)
+        start += 0.15 * k                                 # a second chart follows the first by a step
+    if n:
+        for b in beats:
+            point = b["role"] == "emphasis" or (emphasis == "last" and emph_sel and b["sel"] == emph_sel)
+            if point and b["at"] < end + hold:
+                b["at"] = round(end + hold, 3)
+    tot = max((b["at"] + _span(b) for b in out), default=0.0)
+    return out, max(budget_ms, int(math.ceil(tot * 1000))), tot
+
+
+def chart_findings(spec):
+    """What a chart's plan may not do, whoever wrote it (pure: no browser): a mark or a value label
+    setting off before the chart's frame has landed; an annotation before its marks have. A
+    director scene replaces the chart's plan and is not judged here."""
+    out = []
+    if spec.get("scene"):
+        return out
+    by = {}
+    for b in spec.get("beats") or []:
+        if b.get("role") in CHART_ROLES:
+            by.setdefault(int(b.get("chart") or 0), []).append(b)
+    end = lambda b: float(b.get("at") or 0) + float(b.get("dur") or 0) + float(b.get("stagger") or 0) * max(0, int(b.get("n") or 1) - 1)
+    for ci, bs in sorted(by.items()):
+        frame_end = max((end(b) for b in bs if b["role"] == "chart-frame"), default=None)
+        data = [b for b in bs if b["role"] in ("chart-mark", "chart-label")]
+        if frame_end is not None:
+            for b in data:
+                if float(b.get("at") or 0) < frame_end - 0.005:
+                    out.append(f"chart {ci + 1}: {b.get('id')} ({b['role']}:{b.get('effect')}) sets off at {float(b.get('at') or 0):.2f} s, before the frame "
+                               f"has landed ({frame_end:.2f} s) — a chart arrives frame first, then its marks")
+        data_end = max((end(b) for b in data), default=None)
+        if data_end is not None:
+            for b in bs:
+                if b["role"] == "chart-note" and float(b.get("at") or 0) < data_end - 0.005:
+                    out.append(f"chart {ci + 1}: {b.get('id')} (the annotation) sets off at {float(b.get('at') or 0):.2f} s, before the marks have landed "
+                               f"({data_end:.2f} s) — the annotation comes last")
+    return out
+
+
+# ── an element that travels across the cut (2026-12) ─────────────────────────────────────────
+# `data-carry="<id>"` on an element of slide N and on an element of slide N+1 marks a pair: the
+# thing stays on screen through the cut and moves from its place on N to its place on N+1. Both
+# rests are measured here, at plan time, on the static slides; the runtime only gets the
+# difference (motion.js: a stand-in travels, never the element; viewer.js: the `carry` cut).
+#
+# A text element is aligned on its first line box (a Range rectangle: the glyphs' own box, which
+# does not move with line-height), anything else on its border box. A pair must pass every rule
+# below; a pair that fails one is REFUSED — the cut stays the deck's own, and the refusal is
+# reported with its reason (never dropped in silence). Measured in the spike (2026-12): a text
+# pair whose font size differs cannot be carried without scaling text or blanking the screen,
+# so it is refused whatever the mark says.
+CARRY_REASONS = {
+    "duplicate": "the id is marked more than once on one slide",
+    "kind": "text on one slide, not on the other",
+    "words": "not the same words on both slides",
+    "font-size": "the font size differs (text is never scaled)",
+    "font": "the typeface differs (family, weight, style or letter-spacing)",
+    "wrap": "the text wraps differently on the two slides",
+    "box-size": "the box is not the same size on both slides",
+    "transform": "a rotated or scaled ancestor",
+    "hidden": "not visible on the resting slide",
+    "still": "it rests in the same place on both slides: nothing to move",
+    "cap": "more than one carried element in one cut",
+    "alone": "no partner on a neighbouring slide",
+    "off": "motion is off on one of the two slides",
+}
+CARRY_MAX = 1            # carried elements per cut: one thing travels, the eye follows one thing
+CARRY_STILL_PX = 4       # a pair closer than this is `same` (it never leaves the screen), not a move
+CARRY_SIZE_PX = 1.0      # box / line-box sizes must agree within this
+CARRY_FONT_PX = 0.25     # font sizes must agree within this
+CARRY_JS = r"""
+() => {
+  const root = document.getElementById('slide'); if (!root) return [];
+  const rb = root.getBoundingClientRect(), k = rb.width / (root.offsetWidth || 1920) || 1;
+  const path = el => { const p = []; let n = el; while (n && n !== root) { p.unshift([].indexOf.call(n.parentElement.children, n) + 1); n = n.parentElement; } return p; };
+  const rel = q => ({ x: (q.left - rb.left) / k, y: (q.top - rb.top) / k, w: q.width / k, h: q.height / k });
+  const alpha = c => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return 0; const p = m[1].split(',').map(parseFloat); return p.length > 3 ? p[3] : 1; };
+  return [...root.querySelectorAll('[data-carry]')].map(el => {
+    const tn = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t;
+    while ((t = w.nextNode())) if (t.textContent.trim() && !/^(SCRIPT|STYLE)$/.test(t.parentNode.tagName)) tn.push(t);
+    let tb = null, lines = 0;
+    if (tn.length) { const rg = document.createRange(); rg.setStartBefore(tn[0]); rg.setEndAfter(tn[tn.length - 1]);
+      const rs = [...rg.getClientRects()].filter(q => q.width > 1 && q.height > 1);
+      if (rs.length) { tb = rel(rs[0]); lines = new Set(rs.map(q => Math.round(q.top / 4))).size; } }
+    const cs = getComputedStyle(el);
+    // everything between the element and #slide: a scale or a rotation there, and how much of it shows
+    let m = new DOMMatrix(), n = el, op = 1, shown = cs.visibility !== 'hidden';
+    while (n && n !== root) { const c = getComputedStyle(n); if (c.transform && c.transform !== 'none') m = new DOMMatrix(c.transform).multiply(m);
+      op *= parseFloat(c.opacity); if (c.display === 'none') shown = false; n = n.parentElement; }
+    const paints = alpha(cs.backgroundColor) > 0.02 || (cs.backgroundImage && cs.backgroundImage !== 'none' && cs.webkitBackgroundClip !== 'text' && cs.backgroundClip !== 'text') ||
+                   ['Top', 'Right', 'Bottom', 'Left'].some(s => parseFloat(cs['border' + s + 'Width']) > 0 && cs['border' + s + 'Style'] !== 'none') || (cs.boxShadow && cs.boxShadow !== 'none');
+    return { id: el.getAttribute('data-carry'), path: path(el), tag: el.tagName.toLowerCase(), hasText: tn.length > 0, lines,
+             text: el.textContent.replace(/\s+/g, ' ').trim().slice(0, 400), box: rel(el.getBoundingClientRect()), textBox: tb,
+             fontPx: parseFloat(cs.fontSize) || 0, font: [cs.fontFamily, cs.fontWeight, cs.fontStyle, cs.letterSpacing].join('|'),
+             lineHeight: cs.lineHeight, color: cs.color, paints: !!paints, inline: cs.display === 'inline',
+             scale: [Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)], rot: Math.atan2(m.b, m.a), shown: shown && op >= 0.05 };
+  });
+}
+"""
+
+
+def _carry_path_sel(path):
+    return "#slide" + "".join(f" > :nth-child({int(i)})" for i in path)
+
+
+def carry_moves(prev_els, cur_els):
+    """Pairs of [data-carry] elements across two adjacent slides.
+
+    → (here, there, refused, notes). `here` is the move table of the incoming slide, `there` its
+    mirror for the outgoing one (what it keeps on stage when it is left, and how the element
+    arrives on the way back). A move: {"id", "sel" (child-index path), "text", "dx", "dy" (where
+    the element comes FROM relative to its rest here, in whole slide px taken from the painted
+    positions), "from" / "rest" (the two rests of its alignment box, unrounded: the runtime snaps
+    the offset to device pixels on a scaled viewport)}. `refused` is [{"id", "reason" (a key of
+    CARRY_REASONS), "detail"}]; a refused pair is not in the tables. Pure: no browser."""
+    here, there, refused, notes = [], [], [], []
+    prev_els, cur_els = list(prev_els or []), list(cur_els or [])
+
+    def no(i, reason, detail=""):
+        refused.append({"id": i, "reason": reason, "detail": detail})
+
+    for i in sorted({e["id"] for e in cur_els} & {e["id"] for e in prev_els}):
+        pa, ca = [e for e in prev_els if e["id"] == i], [e for e in cur_els if e["id"] == i]
+        if len(pa) != 1 or len(ca) != 1:
+            no(i, "duplicate", f"{len(pa)} on the slide before, {len(ca)} on this one"); continue
+        a, c = pa[0], ca[0]
+        if not (a.get("shown", True) and c.get("shown", True)):
+            no(i, "hidden"); continue
+        if bool(a["hasText"]) != bool(c["hasText"]):
+            no(i, "kind"); continue
+        text = bool(a["hasText"])
+        if any(abs(s - 1) > 0.002 for e in (a, c) for s in e.get("scale") or (1, 1)) or any(abs(e.get("rot") or 0) > 0.002 for e in (a, c)):
+            no(i, "transform"); continue
+        if text:
+            if a["text"] != c["text"]:
+                no(i, "words", f"“{a['text'][:30]}” → “{c['text'][:30]}”"); continue
+            if abs(a["fontPx"] - c["fontPx"]) > CARRY_FONT_PX:
+                no(i, "font-size", f"{a['fontPx']:g} → {c['fontPx']:g} px"); continue
+            if a.get("font") != c.get("font"):
+                no(i, "font", f"{a.get('font')} → {c.get('font')}"); continue
+            ta, tc = a.get("textBox"), c.get("textBox")
+            if not ta or not tc:
+                no(i, "hidden", "no line of text to measure"); continue
+            if (a.get("lines") or 1) > 1 and (a.get("inline") or c.get("inline")):
+                no(i, "wrap", "an inline run over several lines cannot be lifted out of its paragraph: mark the block"); continue
+            if (a.get("lines") or 1) != (c.get("lines") or 1) or abs(ta["w"] - tc["w"]) > CARRY_SIZE_PX or abs(ta["h"] - tc["h"]) > CARRY_SIZE_PX:
+                no(i, "wrap", f"{a.get('lines') or 1} line(s), first {ta['w']:.0f}×{ta['h']:.0f} → {c.get('lines') or 1} line(s), first {tc['w']:.0f}×{tc['h']:.0f}"); continue
+        if not text or a.get("paints") or c.get("paints"):
+            # a shape, or text that paints a box of its own (a pill, a tile): the box travels too
+            if abs(a["box"]["w"] - c["box"]["w"]) > CARRY_SIZE_PX or abs(a["box"]["h"] - c["box"]["h"]) > CARRY_SIZE_PX:
+                no(i, "box-size", f"{a['box']['w']:.0f}×{a['box']['h']:.0f} → {c['box']['w']:.0f}×{c['box']['h']:.0f}"); continue
+            if text and (abs((ta["x"] - a["box"]["x"]) - (tc["x"] - c["box"]["x"])) > CARRY_SIZE_PX or abs((ta["y"] - a["box"]["y"]) - (tc["y"] - c["box"]["y"])) > CARRY_SIZE_PX):
+                no(i, "box-size", "the text sits elsewhere inside its box"); continue
+        ra, rc = (a["textBox"], c["textBox"]) if text else (a["box"], c["box"])
+        # whole pixels, from the PAINTED positions: a box laid out at x = 709.66 is painted at 710, and a
+        # stand-in started 629.656 px off its rest is resampled (measured: MAE 3.9 inside its box at the swap)
+        px = lambda v: math.floor(v + 0.5)          # (the browser's rounding, not Python's round-half-to-even)
+        dx, dy = float(px(ra["x"]) - px(rc["x"])), float(px(ra["y"]) - px(rc["y"]))
+        if abs(dx) <= CARRY_STILL_PX and abs(dy) <= CARRY_STILL_PX:
+            no(i, "still", f"Δ {dx:g}, {dy:g} px"); continue
+        if len(here) >= CARRY_MAX:
+            no(i, "cap", f"`{here[0]['id']}` travels in this cut"); continue
+        pa_, pc_ = [round(ra["x"], 3), round(ra["y"], 3)], [round(rc["x"], 3), round(rc["y"], 3)]
+        here.append({"id": i, "sel": list(c["path"]), "text": text, "dx": dx, "dy": dy, "from": pa_, "rest": pc_})
+        there.append({"id": i, "sel": list(a["path"]), "text": text, "dx": -dx, "dy": -dy, "from": pc_, "rest": pa_})
+        notes.append(f"`{i}` travels {math.hypot(dx, dy):.0f} px (Δ {dx:g}, {dy:g}; {'first line box' if text else 'border box'}"
+                     + (f", {a['fontPx']:g} px type" if text else f", {a['box']['w']:.0f}×{a['box']['h']:.0f}")
+                     + (f"; colour {a.get('color')} → {c.get('color')}: it dissolves on the way" if text and a.get("color") != c.get("color") else "") + ")")
+    return here, there, refused, notes
+
+
+def _carry_related(sel, target):
+    """Is the beat selector the carried element, something inside it, or something that holds it?"""
+    return isinstance(sel, str) and (sel == target or sel.startswith(target + " > ") or target.startswith(sel + " > "))
+
+
+def carry_owners(spec, moves):
+    """[(beat, member index or None)] for every beat that owns a carried element of this slide:
+    the element itself, a part of it, or what contains it (its card, its column)."""
+    out = []
+    for mv in moves or []:
+        target = _carry_path_sel(mv["sel"])
+        for b in spec.get("beats") or []:
+            if isinstance(b.get("sel"), list):
+                out += [(b, k) for k, s in enumerate(b["sel"]) if _carry_related(s, target)]
+            elif _carry_related(b.get("sel"), target):
+                out.append((b, None))
+    return out
+
+
+def apply_carry(spec, moves, prev_file, prev_hash, allowed=None, fast_s=0.3):
+    """Write a carried arrival into the incoming slide's spec: the move table, the `carry` cut,
+    and what follows for the beats that own the element.
+
+      * the element is on stage before the slide starts, so its number does not count up again
+        (a count-up there becomes the quiet arrival the planner uses for every other number);
+      * the beat that owns it plays on arrival and is not a step: in the candidate grouping
+        (spec["_steps"]) its atom moves to the first step; a grouping left with fewer than two
+        steps is no grouping."""
+    spec["carry"] = dict(spec.get("carry") or {"from": prev_file, "same": [], "place": []}, move=moves, from_hash=prev_hash)
+    spec["carry"]["from"] = prev_file
+    spec["transition_in"] = "carry"
+    owners = carry_owners(spec, moves)
+    for b, _k in owners:
+        if b.get("effect") == "count-up":
+            b["effect"] = "fade-up" if (not allowed or "fade-up" in allowed) else "fade"
+            b["dur"] = round(min(b.get("dur", fast_s), fast_s), 3)
+            b["dist"] = 10
+    if owners and spec.get("beats") and not spec.get("scene"):
+        # (a directed slide keeps the total its scene computed: _span does not know a travel's
+        #  legs or a focus-pull's hold, and read the scene 1.05 s short — 1.9.1)
+        spec["total_ms"] = int(round(max(b["at"] + _span(b) for b in spec["beats"]) * 1000))
+    plan = spec.get("_steps")
+    if plan and owners:
+        first = []          # atoms that must play on arrival
+        for g, st in enumerate(plan["steps"]):
+            for a in st:
+                bid, lo, hi = _atom(a)
+                for b, k in owners:
+                    if b["id"] == bid and (lo is None or k is None or lo <= k + 1 <= hi):
+                        first.append(a)
+        if any(a not in plan["steps"][0] for a in first):
+            steps = [list(plan["steps"][0]) + [a for st in plan["steps"][1:] for a in st if a in first]] + \
+                    [[a for a in st if a not in first] for st in plan["steps"][1:]]
+            order = {a: i for i, a in enumerate(a for st in plan["steps"] for a in st)}
+            steps = [sorted(st, key=order.get) for st in steps if st]
+            if len(steps) < STEP_MIN:
+                spec["_steps"] = None
+            else:
+                plan["steps"] = steps
+                plan["riders"] = [r for r in plan.get("riders") or [] if r[1] not in steps[0]]
+    return spec
+
+
+CARRY_MARK_RE = re.compile(r"""\bdata-carry\s*=\s*["']([^"']+)["']""")
+
+
+def carry_marks(path):
+    try:
+        return set(CARRY_MARK_RE.findall(strip_block(open(path, encoding="utf-8").read())))
+    except OSError:
+        return set()
+
+
+def carry_neighbours(files, order, old_slides):
+    """A --files run: a slide that shares a carried element with one of the named slides — by a
+    mark both carry now, or by the pair the last plan wrote — is planned again with it, because
+    each side of a pair holds the other side's layout. → (files in deck order, {added file: why})."""
+    base = os.path.dirname(files[0]) if files else ""
+    names = [os.path.basename(f) for f in files]
+    old = {s_.get("file"): s_ for s_ in old_slides or []}
+    pulled = {}
+    for name in list(names):
+        if name not in order:
+            continue
+        k = order.index(name)
+        for nb, first, second in ([(order[k - 1], order[k - 1], name)] if k > 0 else []) + ([(order[k + 1], name, order[k + 1])] if k < len(order) - 1 else []):
+            if nb in names or nb in pulled or not os.path.isfile(os.path.join(base, nb)):
+                continue
+            was = ((old.get(second) or {}).get("carry") or {})
+            if (carry_marks(os.path.join(base, name)) & carry_marks(os.path.join(base, nb))) or (was.get("move") and was.get("from") == first):
+                pulled[nb] = f"it shares a carried element with {name}"
+    if pulled:
+        key = {f: i for i, f in enumerate(order)}
+        files = sorted(set(files) | {os.path.join(base, n) for n in pulled}, key=lambda f: key.get(os.path.basename(f), 1e9))
+    return files, pulled
+
+
+def plan_carries(order, specs, carry_els, regions_of, hash_of, off_files=(), allowed=None, fast_s=0.3):
+    """Every pair of neighbours of the deck that carries a mark on both sides: measure, apply the
+    rules, write both sides. `specs` is {file: spec} of the slides planned in this run (changed
+    in place); `carry_els` / `regions_of` / `hash_of` what was measured ({file: …}). → report
+    lines. A refused pair is written into the incoming slide's spec (`carry_refused`) and said."""
+    lines = []
+    paired = {}        # file → ids that found a partner (carried or refused)
+    for a, b in zip(order, order[1:]):
+        ea, eb = carry_els.get(a), carry_els.get(b)
+        shared = {e["id"] for e in ea or []} & {e["id"] for e in eb or []}
+        if not shared:
+            continue
+        if a in off_files or b in off_files:
+            off, on = (a, b) if a in off_files else (b, a)
+            if on in specs:
+                specs[on].setdefault("carry_refused", []).extend({"id": i, "reason": "off", "detail": f"{off} has motion off"} for i in sorted(shared))
+            lines += [f"{on}: carry `{i}` refused (off) — {CARRY_REASONS['off']} ({off})" for i in sorted(shared)]
+            for f_ in (a, b):
+                paired.setdefault(f_, set()).update(shared)
+            continue
+        here, there, refused, notes = carry_moves(ea, eb)
+        for f_ in (a, b):
+            paired.setdefault(f_, set()).update(shared)
+        lines += [f"{b}: carry {n_} from {a}" for n_ in notes]
+        lines += [f"{b}: carry `{r['id']}` refused ({r['reason']}) — {CARRY_REASONS[r['reason']]}{': ' + r['detail'] if r['detail'] else ''}; the cut from {a} stays the deck's own" for r in refused]
+        sb, sa = specs.get(b), specs.get(a)
+        if sb is not None and refused:
+            sb.setdefault("carry_refused", []).extend(dict(r, **{"from": a}) for r in refused)
+        if not here:
+            continue
+        if sb is None or sa is None:
+            lines.append(f"{b}: carry — {a if sa is None else b} was not planned in this run: its side of the move is stale (re-run both)")
+        if sb is not None:
+            apply_carry(sb, here, a, hash_of.get(a), allowed=allowed, fast_s=fast_s)
+        if sa is not None:
+            # what the outgoing slide keeps on stage as it is left: the traveller, and whatever the
+            # planner found the same in the same place on both slides (it never leaves the screen)
+            keep = []
+            if sb is not None:
+                beats_b = {x["id"]: x for x in sb.get("beats") or []}
+                for bid in (sb.get("carry") or {}).get("same") or []:
+                    rb_ = next((r for r in regions_of.get(b) or [] if r.get("sel") == (beats_b.get(bid) or {}).get("sel")), None)
+                    ra_ = rb_ and next((r for r in regions_of.get(a) or [] if r.get("role") == rb_.get("role") and isinstance(r.get("sel"), str) and r.get("box") and rb_.get("box")
+                                        and (r.get("text") or "") == (rb_.get("text") or "") and all(abs(r["box"].get(k, 0) - rb_["box"].get(k, 0)) <= 4 for k in "xywh")), None)
+                    if ra_ and isinstance(sel_to_path(ra_["sel"]), list):
+                        keep.append(sel_to_path(ra_["sel"]))
+            sa["carryNext"] = {"to": b, "move": there, "to_hash": hash_of.get(b), **({"keep": keep} if keep else {})}
+    # a mark that found no partner does nothing: say so
+    for f_ in order:
+        if f_ in off_files:
+            continue
+        alone = sorted({e["id"] for e in carry_els.get(f_) or []} - paired.get(f_, set()))
+        for i in alone:
+            if f_ in specs:
+                specs[f_].setdefault("carry_refused", []).append({"id": i, "reason": "alone", "detail": ""})
+            lines.append(f"{f_}: carry `{i}` refused (alone) — {CARRY_REASONS['alone']}")
+    return lines
+
+
+def carry_marks_in(els):
+    return {e["id"] for e in els or []}
+
+
+def stale_pairs(files):
+    """[(file, why)] for every carried pair, in the specs of these slides (deck order), whose
+    other side has changed since the plan or is no longer the neighbour."""
+    names = [os.path.basename(f) for f in files]
+    html = {os.path.basename(f): open(f, encoding="utf-8").read() for f in files}
+    spec = {n: read_spec(h) or {} for n, h in html.items()}
+    now = {n: body_hash(strip_block(h)) for n, h in html.items()}
+    out = []
+    for k, n in enumerate(names):
+        c, cn = spec[n].get("carry") or {}, spec[n].get("carryNext") or {}
+        if c.get("move"):
+            before = names[k - 1] if k > 0 else None
+            if c.get("from") != before:
+                out.append((n, f"it carries `{c['move'][0].get('id')}` in from {c.get('from')}, which is no longer the slide before it"))
+            elif c.get("from_hash") and c["from_hash"] != now.get(before):
+                out.append((n, f"{before} changed since the pair was measured"))
+            elif (spec.get(before) or {}).get("carryNext", {}).get("to") != n:
+                out.append((n, f"{before} does not know it hands `{c['move'][0].get('id')}` over (plan both again)"))
+        if cn.get("move"):
+            after = names[k + 1] if k < len(names) - 1 else None
+            if cn.get("to") != after:
+                out.append((n, f"it hands `{cn['move'][0].get('id')}` to {cn.get('to')}, which is no longer the slide after it"))
+            elif cn.get("to_hash") and cn["to_hash"] != now.get(after):
+                out.append((n, f"{after} changed since the pair was measured"))
+            elif not ((spec.get(after) or {}).get("carry") or {}).get("move"):
+                out.append((n, f"{after} no longer carries `{cn['move'][0].get('id')}` in (plan both again)"))
+    return out
+
+
+def carry_findings(spec):
+    """What a spec's carried pair may not be, whatever wrote it (pure: no browser)."""
+    c, out = spec.get("carry") or {}, []
+    moves = c.get("move") or []
+    if not moves and spec.get("transition_in") == "carry":
+        out.append("the cut in is `carry` but no element is carried — re-run choreograph.py --deck-dir D")
+    if moves and spec.get("transition_in") != "carry":
+        out.append(f"an element is carried in but the cut is `{spec.get('transition_in')}` — re-run choreograph.py --deck-dir D")
+    if len(moves) > CARRY_MAX:
+        out.append(f"{len(moves)} carried elements in one cut — at most {CARRY_MAX}")
+    steps = spec.get("steps") or []
+    if moves and len(steps) > 1 and all(isinstance(s, list) for s in steps):
+        later = {(_atom(a)[0], i) for st in steps[1:] for a in st for i in ([None] if _atom(a)[1] is None else range(_atom(a)[1], _atom(a)[2] + 1))}
+        for b, k in carry_owners(spec, moves):
+            if (b["id"], None) in later or (k is not None and (b["id"], k + 1) in later):
+                out.append(f"beat {b['id']} owns the carried element and waits for a key press — a carried element moves on the slide change, its beat plays on arrival")
+                break
+    for mv in moves + ((spec.get("carryNext") or {}).get("move") or []):
+        if not (isinstance(mv.get("sel"), list) and all(isinstance(x, int) for x in mv["sel"])
+                and all(isinstance(mv.get(k), (int, float)) for k in ("dx", "dy"))):
+            out.append(f"carried element `{mv.get('id')}` has no usable move (sel / dx / dy)")
+    return out
+
+
 # Resolves a director scene's CSS selectors inside #slide to nth-child paths (the only form the
 # inline spec carries). Returns {selector: [path, …]}.
+# ── a slide is read only once it IS the slide ────────────────────────────────
+# Until 2026-12 the planner waited for `networkidle`, for the fonts and 350 ms more, and then read
+# whatever was there. Every one of those waits is also satisfied by a slide whose stylesheet never
+# arrived: when the fetch of the Tailwind runtime fails (a refused or failed request — on a machine
+# under heavy load they do fail), the page still finishes loading and the network still goes
+# quiet. The classifier then read an unstyled document and planned from it without a word: a
+# cover came out with no beats at all, a two-column slide with 1 beat for 11 (reproduced by
+# refusing that one request; a held parser and a 40× slower CPU did NOT reproduce it — the waits
+# hold against slowness, not against a failure). A different plan for the same slide is the one
+# thing this script may never produce silently, so readiness is now a set of facts, and a slide
+# that does not show them is not planned: the run stops, names the slide and the reason, exits 2
+# and writes nothing.
+#   * the document has finished loading and holds #slide;
+#   * no script, stylesheet or font the slide asked for failed to load (the browser's own report);
+#   * every <link rel="stylesheet"> has its sheet;
+#   * where the slide loads the Tailwind runtime: the runtime is there and has written its
+#     stylesheet; and nothing about the styles has changed over four looks 50 ms apart (the
+#     runtime compiles again when the document grows);
+#   * the fonts are in, and two frames have been drawn since.
+READY_S = 20
+READY_JS = r"""
+async (limitMs) => {
+  const t0 = performance.now(), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const frame = () => Promise.race([new Promise(r => requestAnimationFrame(() => r())), sleep(250)]);
+  const runtimes = [...document.querySelectorAll('script[src]')].filter(s => /tailwindcss/.test(s.src) && !/^text\/plain/i.test(s.type || ''));
+  const written = () => [...document.querySelectorAll('style')].filter(s => (s.textContent || '').includes('--tw-')).map(s => s.textContent.length).join(',');
+  const why = () => {
+    if (document.readyState !== 'complete') return 'the document has not finished loading';
+    if (!document.getElementById('slide')) return 'it has no #slide element';
+    const dead = [...document.querySelectorAll('link[rel~="stylesheet"]')].filter(l => !l.disabled && !l.sheet).map(l => l.getAttribute('href'));
+    if (dead.length) return 'a stylesheet did not load: ' + dead.join(', ');
+    if (runtimes.length) {
+      if (typeof window.tailwind === 'undefined') return 'the Tailwind runtime did not load: ' + runtimes[0].src;
+      if (!written()) return 'the Tailwind runtime has not written its stylesheet';
+    }
+    return null;
+  };
+  let last = null, same = 0, reason = why();
+  while (performance.now() - t0 < limitMs) {
+    reason = why();
+    if (!reason) {
+      const sig = written() + '|' + document.styleSheets.length + '|' + document.querySelectorAll('#slide *').length;
+      same = sig === last ? same + 1 : 0; last = sig;
+      if (same >= 3) break;
+    } else same = 0;
+    await sleep(50);
+  }
+  if (reason || same < 3) return {ok: false, why: reason || 'its styles were still changing', ms: Math.round(performance.now() - t0)};
+  if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, sleep(Math.max(1000, limitMs - (performance.now() - t0)))]);
+  const lost = document.fonts ? [...document.fonts].filter(f => f.status === 'error').map(f => f.family) : [];
+  if (lost.length) return {ok: false, why: 'a font did not load: ' + [...new Set(lost)].join(', '), ms: Math.round(performance.now() - t0)};
+  if (document.fonts && document.fonts.status === 'loading') return {ok: false, why: 'its fonts were still loading', ms: Math.round(performance.now() - t0)};
+  await frame(); await frame();
+  return {ok: true, ms: Math.round(performance.now() - t0), styles: runtimes.length ? 'tailwind runtime' : 'stylesheets', sheets: document.styleSheets.length};
+}
+"""
+
+
+class NotReady(Exception):
+    """A slide that cannot be read as itself: planning from it would give a different plan."""
+
+
+def watch_requests(page):
+    """Collect what the browser itself reports as not loaded, per navigation: [(type, url, why)].
+    Clear the list before each goto."""
+    failed = []
+    page.on("requestfailed", lambda r: failed.append((r.resource_type, r.url, r.failure or "failed")))
+    page.on("response", lambda r: failed.append((r.request.resource_type, r.url, f"HTTP {r.status}")) if r.status >= 400 else None)
+    return failed
+
+
+def open_ready(page, path_, failed, limit_s=READY_S):
+    """Load a slide static and return only when it is ready to be read (READY_JS); raise NotReady
+    with the reason otherwise. `failed` is the list watch_requests() gave for this page."""
+    name = os.path.basename(path_)
+    del failed[:]
+    try:
+        page.goto("file://" + path_ + "?static=1", wait_until="networkidle")
+    except Exception as e:        # a navigation that never settles is not a slide to plan from either
+        raise NotReady(f"{name}: the slide did not finish loading ({str(e).splitlines()[0][:160]})")
+    try:
+        ready = page.evaluate(READY_JS, int(limit_s * 1000))
+    except Exception as e:
+        raise NotReady(f"{name}: the readiness check could not run ({str(e).splitlines()[0][:160]})")
+    lost = [f for f in failed if f[0] in ("script", "stylesheet", "font", "document") and not f[1].split("?")[0].endswith("/motion/motion.js")]
+    if lost:
+        kind, url, why = lost[0]
+        raise NotReady(f"{name}: a {kind} it needs did not load: {url} ({why})" + (f" — and {len(lost) - 1} more" if len(lost) > 1 else ""))
+    if not ready.get("ok"):
+        raise NotReady(f"{name}: {ready.get('why')} (waited {ready.get('ms', 0) / 1000.0:.1f} s)")
+    return ready
+
+
 RESOLVE_JS = r"""
 (sels) => {
   const root = document.getElementById('slide'); if (!root) return {};
@@ -470,13 +1981,18 @@ def scene_selectors(scene):
     return sorted(set(out))
 
 
-def apply_scene(spec, scene, resolved, d_base):
+def apply_scene(spec, scene, resolved, d_base, carried=None):
     """Merge a director scene into an auto spec. `keep` roles stay as the opening (eyebrow, title,
     the side panel…); every other auto beat is replaced by the scene's beats, which start when
-    the kept beats are done and run on their own clock (a story takes the time it takes)."""
+    the kept beats are done and run on their own clock (a story takes the time it takes).
+
+    `carried`: the path selectors of this slide's [data-carry] elements. The auto beat that owns
+    one stays too, unless a scene beat names the element, something inside it or what holds it
+    (then the director owns it). Without it, a carried element no scene beat names had no beat
+    at all: entered by a jump, or with reduced motion, it sat on stage from frame 0 while the
+    scene built (1.9.1). It does not move the scene's start: that is still set by the kept roles."""
     keep = set(scene.get("keep") or ["eyebrow", "title", "subtitle"])
     kept = [b for b in spec["beats"] if b["role"] in keep and b["role"] != "emphasis"]
-    dropped = [b for b in spec["beats"] if b not in kept]
     kept_end = max((b["at"] + b["dur"] + b.get("stagger", 0) * max(0, b.get("n", 1) - 1) for b in kept), default=0.0)
     t0 = round(kept_end * 0.6 + float(scene.get("offset", 0.0)), 3)
 
@@ -491,6 +2007,16 @@ def apply_scene(spec, scene, resolved, d_base):
                 flat += r if r else ([x] if isinstance(x, str) else [])
             return flat
         return v
+
+    if carried:
+        sels = lambda v: v if isinstance(v, list) else [v]
+        named = [x for b in scene.get("beats", []) for x in sels(conv(b.get("sel")))]
+        for t in carried:
+            if any(_carry_related(x, t) for x in named):
+                continue                    # the director owns it
+            kept += [b for b in spec["beats"] if b not in kept and b["role"] != "emphasis"
+                     and any(_carry_related(x, t) for x in sels(b.get("sel")))]
+    dropped = [b for b in spec["beats"] if b not in kept]
 
     beats = list(kept)
     for i, b in enumerate(scene.get("beats", [])):
@@ -533,6 +2059,8 @@ def apply_scene(spec, scene, resolved, d_base):
     spec["budget_ms"] = max(spec.get("budget_ms", 0), spec["total_ms"])
     spec["peak_moving"], spec["moving"] = concurrency([b for b in beats if b["role"] != "emphasis"])   # reported, never enforced: a scene is authored
     spec["scene"] = scene.get("name") or "director"
+    spec["steps"] = []                      # a directed scene is told in one piece
+    spec.pop("_steps", None)
     spec["effects"] = dict(spec.get("effects") or {}, scene=f"{len(scene.get('beats', []))} directed beats, {len(dropped)} auto beats replaced")
     return spec
 
@@ -758,12 +2286,19 @@ def concurrency(beats, slot=0.05):
 
 
 def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text=None,
-               slide_override=None, want_steps=False, slide_n=0, prev_choices=None, variety=None, hero=False,
-               link=None):
+               slide_override=None, want_steps=None, slide_n=0, prev_choices=None, variety=None, hero=False,
+               link=None, deck=None, prev=None, canvas=None):
     """Order, time and name the beats. Returns the per-slide spec dict.
     `prev_choices` ({role: effect} from the previous slide) is updated in place so the
     rotation remembers what the deck just did. `link` is the narrative's connective to the
-    previous slide (and-also | therefore | but | proof | new-act): it picks the cut in."""
+    previous slide (and-also | therefore | but | proof | new-act): it picks the cut in.
+    `deck` is the deck-wide memory ({"hero": {file: effect}, "order": [files]}, updated in
+    place): which slides have spent the deck's hero-gesture budget. `prev` is the slide before
+    this one in the deck ({"file", "regions"}): what sits in the same place on both is carried
+    across the cut instead of being built again. `want_steps`: False = this slide is never
+    stepped, True = the owner asked for it (first in line for the deck's step budget), None = the
+    layout decides. The candidate grouping is returned under "_steps"; select_steps() turns the
+    ones the deck can afford into "steps"."""
     m = pack_motion
     lang = language_of(m)
     variety = variety or m.get("variety", "rotate")
@@ -799,8 +2334,25 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         transition_in = LINK_TRANSITIONS[link_used]
     if slide_override.get("transition_in"):
         transition_in = slide_override["transition_in"]
+    transition_in = calm_transition(transition_in, lang)
+    deck = deck if deck is not None else {}
+    hero_map = deck.setdefault("hero", {})
+    hero_map.pop(file, None)
+    deck_order = deck.get("order") or []
+
+    def hero_free():
+        """May this slide still play a hero gesture? Budget left, and no neighbour has one."""
+        if len(hero_map) >= int(lang.get("heroBudget", 1)):
+            return False
+        if file in deck_order:
+            i = deck_order.index(file)
+            return not any(deck_order[j] in hero_map for j in (i - 1, i + 1) if 0 <= j < len(deck_order))
+        return deck.get("last") not in hero_map
 
     regions = [r for r in classified.get("regions", []) if r.get("sel")]
+    regions, charts = split_charts(regions)        # a marked chart is planned by its parts, on its own clock (place_charts below)
+    if charts:                                     # … and its beats count toward the slide's beat cap
+        m = dict(m, maxBeats=max(4, int(m.get("maxBeats", MAX_BEATS)) - sum(len(plan_chart(c)[0]) for c in charts)))
     # order: tier, then row (24 px tolerance), then x
     def key(r):
         b = r.get("box") or {}
@@ -828,8 +2380,61 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
     if bars:   # in a bar chart the marker lines and arrows come after the bars they annotate
         regions.sort(key=lambda r: (6.5 if r["role"] == "connector" else TIER.get(r["role"], 4), round((r.get("box") or {}).get("y", 0) / 24.0), (r.get("box") or {}).get("x", 0)))
 
+    # emphasis — explicit attribute > deck-state override > brief text > loudest number. Chosen
+    # before the beats are named: the one number that counts is the focal one.
+    emph_sel, emph_from = None, None
+    if classified.get("explicitEmphasis"):
+        emph_sel, emph_from = classified["explicitEmphasis"], "data-motion"
+    elif slide_override.get("emphasis_sel"):
+        emph_sel, emph_from = slide_override["emphasis_sel"], "deck-state"
+    elif emphasis_text:
+        # Labels are never the eye-landing element: eyebrows, captions and small SVG labels are
+        # excluded; among the rest the brief's sentence is matched by word overlap, ties going to
+        # the larger type (a title or a number beats a body line).
+        LABEL_ROLES = {"eyebrow", "connector", "arc", "bar", "image", "chartBlock"}
+        def is_label(a):
+            return a.get("role") in LABEL_ROLES or (a.get("role") == "svg-text" and float(a.get("fontPx") or 0) < 22)
+        cands = [{"sel": r["sel"], "text": r["text"][:80] if r.get("text") else None, "role": r["role"]}
+                 for r in regions if not isinstance(r["sel"], list) and r["role"] not in LABEL_ROLES]
+        font_of = {a["sel"]: a.get("fontPx", 0) for a in classified.get("allText", [])}
+        cands += [{"sel": a["sel"], "text": a["text"], "role": a.get("role")} for a in classified.get("allText", [])
+                  if not is_label(a) and a["sel"] not in {c["sel"] for c in cands}]
+        emph_sel = match_emphasis(emphasis_text, cands, font_of)
+        emph_from = "brief" if emph_sel else None
+    if not emph_sel and classified.get("loudest"):
+        emph_sel, emph_from = classified["loudest"], "loudest"
+
+    # Only the slide's MAIN number counts (2026-12). Five counters in a row kept the numbers a
+    # speaker points at moving for three seconds, and the eye reads one moving number at a time:
+    # the focal quantity counts (else the one in the largest type, the first in reading order
+    # among equals); every other number arrives at its final value.
+    quantities = [a for a in classified.get("allText", []) if a.get("role") == "kpi" and not _is_ordinal(a.get("text"))]
+    main_kpi = None
+    if quantities:
+        main_kpi = emph_sel if emph_sel in {a["sel"] for a in quantities} else \
+            max(quantities, key=lambda a: float(a.get("fontPx") or 0))["sel"]
+        split = []
+        for r in regions:      # a merged group of numbers gives up the one that counts
+            if r["role"] == "kpi" and isinstance(r["sel"], list) and main_kpi in r["sel"]:
+                k, bxs = r["sel"].index(main_kpi), _boxes_of(r)
+                sels = [x for x in r["sel"] if x != main_kpi]
+                rest = {"role": "kpi", "sel": sels if len(sels) > 1 else sels[0], "text": r.get("text", ""),
+                        "box": _union_box([bx for j, bx in enumerate(bxs) if j != k]) if bxs else r.get("box")}
+                if len(sels) > 1:
+                    rest["n"] = len(sels)
+                    if bxs:
+                        rest["boxes"] = [bx for j, bx in enumerate(bxs) if j != k]
+                split.append(rest)
+                split.append({"role": "kpi", "sel": main_kpi, "box": bxs[k] if bxs else r.get("box"),
+                              "text": next((a.get("text") or "" for a in quantities if a["sel"] == main_kpi), "")})
+            else:
+                split.append(r)
+        regions = split
+
     beats = []
-    chosen, boxes = {}, {}
+    chosen, boxes, mboxes, figs = {}, {}, {}, {}
+    slide_hero = None
+    quick_titles = set()     # ids of hero-slide titles that play a calm gesture: on screen by 0.5 s
     # One motion language per deck (1.6.0): the personality fixes the arrival ease, the hero
     # ease and the base unit; variety lives in effect, direction and stagger origin. Craft rules
     # kept from 1.5.x: out-eases only, speed carries weight (hero 0.5–0.8 s, structure 0.3–0.5,
@@ -837,43 +2442,162 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
     # 0.5 s, nothing starts at t = 0. Entrance–exit continuity: the transition that brought the
     # slide in decides where its elements come from; otherwise directions rotate per slide.
     k_base = lang["baseMs"] / 400.0
-    n_kpi = sum(1 for r in regions if r["role"] == "kpi" and not r.get("ordinal"))
-    scheme = TRANSITION_SCHEMES.get(transition_in or "") or DIRECTION_SCHEMES[int(slide_n or 0) % len(DIRECTION_SCHEMES)]
+
+    def settle_for(r, role, words_n, calmed):
+        def settle(effect):
+            """The pack's pick, rewritten to what this element on this deck can actually play."""
+            if effect in TEXT_TRANSFORM_GESTURES and not lang["textScale"]:
+                # corporate / premium: text translates and fades, nothing else — the calmest headline reveal instead
+                effect = next((e for e in ("lines-mask", "words-mask", "fade-up") if e in allowed), "fade")
+                calmed.append(True)
+            if effect in HTML_ONLY_EFFECTS and (role.startswith("svg") or "svg" in str(r.get("sel"))):
+                effect = "fade-up"
+            # The word waterfall (binary opacity, words pop into place) is a title-card gesture: on a
+            # long, wrapping title the not-yet-arrived words read as holes in the sentence. Long titles
+            # rise line by line through a mask (the calmest headline reveal); a slam becomes a snap.
+            if role == "title" and words_n > 8:
+                if effect in ("words", "words-mask", "outline-fill"):
+                    effect = "lines-mask" if "lines-mask" in allowed else "words-mask"
+                elif effect == "slam":
+                    effect = "snap"
+            if effect == "outline-fill" and (lang["name"] != "premium" or role not in ("title", "hero-title")):
+                effect = "lines-mask" if "lines-mask" in allowed else "fade-up"   # outline-then-fill is the premium title reveal only
+            if role == "bar" and effect == "grow-y":
+                bx = r.get("box") or {}
+                if horizontal_bars or bx.get("w", 0) > 2 * max(1, bx.get("h", 1)):
+                    effect = "grow-x" if "grow-x" in allowed else effect      # horizontal bars grow from their left edge
+            if effect == "wipe-up" and "wipe-down" in allowed:
+                bxs = _boxes_of(r) or ([r["box"]] if r.get("box") else [])
+                if bxs and min(b["h"] for b in bxs) > 150:
+                    effect = "wipe-down"                                    # a block of several lines is read top to bottom: it reveals downward
+            if r.get("ordinal") and effect == "count-up":
+                effect = ("spring" if lang["textScale"] else "whip") if ("whip" in allowed) else "fade-up"
+            if effect not in allowed:
+                effect = "fade"
+            return effect
+        return settle
+
+    # One axis per slide (2026-12): decided before any beat is named. A hero gesture keeps its own
+    # rules and the slide follows it (a snap comes from the side: so does everything else); else
+    # the cut that brings the slide in; else the layout, turned when three neighbours in a row
+    # already travel the same way (pick_axis).
+    deck_axis = deck.setdefault("axis", {})
+    deck_axis.pop(file, None)
+    cut_axis = TRANSITION_SCHEMES.get(transition_in or "")
+    forced = None
+    t_r = next((x for x in regions if x["role"] == "title"), None)
+    if t_r is not None:      # will the title play a hero gesture? (the same pick the loop below makes)
+        t_role = "hero-title" if (hero and role_effects.get("hero-title")) else "title"
+        t_fx = settle_for(t_r, "title", len((t_r.get("text") or "").split()), [])(
+            pick_effect(role_effects, t_role, slide_n, prev_choices.get(t_role), variety))
+        if t_fx in HERO_GESTURES and hero_free():
+            if TRAVEL.get(t_fx) == "x":
+                forced = ("x", cut_axis[1] if cut_axis and cut_axis[0] == "x" else ("left" if (int(slide_n or 0) % 2) else "right"), "hero")
+            elif isinstance(TRAVEL.get(t_fx), tuple):
+                forced = TRAVEL[t_fx] + ("hero",)
+    if slide_override.get("dir") in AXIS_OF:
+        forced = (AXIS_OF[slide_override["dir"]], slide_override["dir"], "deck-state")
+    elif not forced and cut_axis:
+        forced = (cut_axis[0], cut_axis[1], "cut")
+    axis_a, axis_d, axis_why = pick_axis(layout_axis(regions), deck, file, forced)
+    blur_none = m.get("blur") == "none"
+
+    def fits(g):
+        """Does gesture g travel along this slide's axis and direction (or not travel at all)?"""
+        how = TRAVEL.get(g)
+        if how is None or how == "dir":
+            return True
+        if how in AXIS_DIRS:
+            return how == axis_a
+        return how == (axis_a, axis_d)
+
     for i, r in enumerate(regions):
         role = r["role"]
         eff_role = "hero-title" if (hero and role == "title" and role_effects.get("hero-title")) else role
-        effect = chosen.get(role) or pick_effect(role_effects, eff_role, slide_n, prev_choices.get(eff_role), variety)
-        if effect in HTML_ONLY_EFFECTS and (role.startswith("svg") or "svg" in str(r.get("sel"))):
-            effect = "fade-up"
-        # The word waterfall (binary opacity, words pop into place) is a title-card gesture: on a
-        # long, wrapping title the not-yet-arrived words read as holes in the sentence. Long titles
-        # rise line by line through a mask (the calmest headline reveal); a slam becomes a snap.
         words_n = len((r.get("text") or "").split())
-        if role == "title" and words_n > 8:
-            if effect in ("words", "words-mask"):
-                effect = "lines-mask" if "lines-mask" in allowed else "words-mask"
-            elif effect == "slam":
-                effect = "snap"
-        if role == "bar" and effect == "grow-y":
-            bx = r.get("box") or {}
-            if horizontal_bars or bx.get("w", 0) > 2 * max(1, bx.get("h", 1)):
-                effect = "grow-x" if "grow-x" in allowed else effect      # horizontal bars grow from their left edge
-        if effect == "wipe-up" and "wipe-down" in allowed:
+
+        calmed = []
+        settle = settle_for(r, role, words_n, calmed)
+        svg = role.startswith("svg") or "svg" in str(r.get("sel"))
+
+        def wipe_ok(g):
+            """A wipe that also moves its block (up, down) is for HTML blocks; an upward one only for a
+            short block; and a card is never wiped sideways."""
+            if g not in WIPES.values():
+                return True
+            if g == "wipe-right":
+                # a headline, a row or a chevron is revealed along its one line; a card holds lines of text,
+                # and a sideways edge cuts every one of them mid-word at once (seen in the frames of a
+                # three-column slide, 2026-12): a card on a slide that enters from the left travels instead
+                return role != "card"
+            if svg:
+                return False
             bxs = _boxes_of(r) or ([r["box"]] if r.get("box") else [])
-            if bxs and min(b["h"] for b in bxs) > 150:
-                effect = "wipe-down"                                    # a block of several lines is read top to bottom: it reveals downward
-        if r.get("ordinal") and effect == "count-up":
-            effect = ("spring" if lang["textScale"] else "whip") if ("whip" in allowed) else "fade-up"
-        if effect not in allowed:
-            effect = "fade"
-        chosen[eff_role] = effect
+            return g == "wipe-down" or not (bxs and min(b["h"] for b in bxs) > 150)   # a block of several lines is read top to bottom: it never reveals upward
+
+        def along(g):
+            """The gesture this element plays on this slide's axis: the pick itself when it does not
+            travel or follows `dir`; a wipe turned onto the axis; else the role's next variant that
+            fits; else a plain travel along the axis (a fade where the pack allows nothing else)."""
+            if fits(g) and wipe_ok(g):
+                return g
+            if g in WIPES.values() and role in ("card", "svg-card", "list-item", "row"):
+                w = WIPES.get((axis_a, axis_d))
+                if w and w in allowed and wipe_ok(w):
+                    return w
+            v = role_effects.get(eff_role)
+            variants = [x for x in (v if isinstance(v, list) else [v]) if x]
+            k0 = variants.index(g) + 1 if g in variants else 0
+            turned = [settle(variants[(k0 + k) % len(variants)]) for k in range(len(variants))]
+            turned = [c for c in turned if c not in HERO_GESTURES and fits(c) and wipe_ok(c)]
+            for c in turned:                  # a variant that travels along the axis first: the direction stays visible,
+                if TRAVEL.get(c):             # and the rotation does not drift toward fades and defocus
+                    return c
+            if turned:
+                return turned[0]
+            if role == "title" and WIPES.get((axis_a, axis_d)) == "wipe-right" and "wipe-right" in allowed:
+                return "wipe-right"           # a headline entering from the left is revealed in reading direction, not slid
+            return "fade-up" if ("fade-up" in allowed and role != "eyebrow") else "fade"
+
+        # a number's gesture is decided per number (an ordinal label before it must not hand its whip to a quantity)
+        picked = (chosen.get(role) if role != "kpi" else None) or pick_effect(role_effects, eff_role, slide_n, prev_choices.get(eff_role), variety)
+        effect = settle(picked)
+        if effect in HERO_GESTURES and effect != slide_hero:
+            if hero_free() and slide_hero is None:
+                slide_hero = effect
+            else:
+                # the deck's hero budget is spent, or the neighbouring slide just played one: the calm variants
+                v = role_effects.get(eff_role)
+                calm = [e for e in (settle(x) for x in (v if isinstance(v, list) else [v]) if x and x not in HERO_GESTURES)
+                        if e not in HERO_GESTURES]
+                effect = calm[int(slide_n or 0) % len(calm)] if calm else \
+                    settle(next((e for e in ("lines-mask", "words-mask", "fade-up") if e in allowed), "fade"))
+                calmed.append(True)
+        if (calmed or eff_role == "hero-title") and role == "title" and effect not in HERO_GESTURES:
+            # On a hero slide (cover, divider, big idea, closing) the title IS the slide. When it
+            # plays a calm gesture — its hero one may not scale or tilt here, the deck's budget is
+            # spent, or the rotation simply chose one — it must not pay for that in time: the
+            # title is on screen by 0.5 s. A word waterfall of more than three words cannot be;
+            # it rises line by line instead.
+            if effect in ("words", "words-mask") and words_n > 3:
+                effect = "lines-mask" if "lines-mask" in allowed else effect
+            quick_titles.add(f"b{i + 1}")
+        if effect not in HERO_GESTURES:
+            effect = along(effect)            # everything that travels on this slide travels along its one axis
+        counts = role == "kpi" and effect == "count-up" and r["sel"] == main_kpi
+        quiet = role == "kpi" and effect == "count-up" and not counts
+        if quiet:
+            effect = "fade-up" if "fade-up" in allowed else "fade"      # not the main number: it arrives at its value
+        chosen[eff_role] = picked if role == "kpi" else effect
         n = r.get("n", 1) if isinstance(r.get("sel"), list) else 1
         if cinematic:
             dur = CINEMATIC_DUR.get(role, 0.4) * k_base
         else:
             dur = d[ROLE_DUR.get(role, "base")]
-        if role == "kpi" and effect == "count-up" and n_kpi >= 3:
-            dur = min(dur, 0.9 * k_base)      # three or more counters settle faster so they can run one after another
+        if counts:
+            dur = max(0.9, dur)               # long enough to read as a number, not a flash
+        elif quiet:
+            dur = (CINEMATIC_DUR["subtitle"] * k_base) if cinematic else d["fast"]
         stagger = 0.0
         if n > 1:
             stagger = min(lang["staggerMs"] / 1000.0, min(stagger_cap, 0.5) / n) if cinematic else min(0.12, stagger_cap / n)
@@ -892,11 +2616,17 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             order = member_order(r)
             if order:
                 beat["order"] = order
+        if quiet:
+            beat["dist"] = 10                 # the short rise a counted number makes, without the count
+        # the slide's direction, on every beat that travels along one (a fixed gesture carries its own)
+        how = TRAVEL.get(effect)
+        if how == "dir" or how == axis_a or (effect == "blur-in" and blur_none):
+            beat["dir"] = axis_d
         if cinematic:
             if role in ("card", "svg-card", "image"):
                 beat["parallax"] = True
                 beat["dist"] = int(m.get("distancePx", 24) * 1.6)
-                if n > 1 and _vertical(r):
+                if n > 1 and _vertical(r) and axis_a == "y":
                     # stacked cards: the travel must fit the gap, or the next card rises through the
                     # one above it (seen on a 22 px gap with 55 px of parallax travel)
                     bxs = sorted(_boxes_of(r) or [], key=lambda b: b["y"])
@@ -904,14 +2634,21 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
                     gap = min(gaps) if gaps else 24
                     beat["parallax"] = False
                     beat["dist"] = int(max(6, min(beat["dist"], gap * 0.7)))
-                beat["dir"] = scheme["card"]
+                elif n > 1 and axis_a == "x" and not _vertical(r):
+                    # columns side by side entering from the left, along the row: the same rule turned on
+                    # its side (each column sets off from over the one before it, which has landed)
+                    bxs = sorted(_boxes_of(r) or [], key=lambda b: b["x"])
+                    gaps = [bxs[k + 1]["x"] - (bxs[k]["x"] + bxs[k]["w"]) for k in range(len(bxs) - 1) if bxs[k + 1]["x"] >= bxs[k]["x"] + bxs[k]["w"] - 1]
+                    gap = min(gaps) if gaps else 24
+                    if axis_d == "left":         # (from the right a column sets off over the place of one that is not there yet)
+                        beat["parallax"] = False
+                        beat["dist"] = int(max(6, min(beat["dist"], gap * 0.7)))
                 beat["ease"] = lang["ease"]
-                if n > 1 and "order" not in beat and not _vertical(r):
-                    beat["from"] = scheme["from"]            # centre-out / edges-in only on a horizontal row; a stack reads top to bottom
+                if n > 1 and "order" not in beat and not _vertical(r) and axis_a == "y":
+                    beat["from"] = STAGGER_FROM[int(slide_n or 0) % len(STAGGER_FROM)]   # centre-out / edges-in only on a rising row; a stack reads top to bottom, a row entering sideways in reading order
                 if role == "card" and m.get("followThrough", True):
                     beat["followThrough"] = True     # the card's content settles a beat after its container
             elif role in ("list-item", "row", "text", "svg-text"):
-                beat["dir"] = scheme["text"]
                 beat["ease"] = lang["ease"]
                 if role in ("list-item", "row") and effect == "whip":
                     beat["weight"] = "normal"
@@ -920,13 +2657,13 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             elif role == "title":
                 beat["dist"] = int(m.get("distancePx", 24) * 1.3)
                 beat["ease"] = lang["hero"]
-                if effect == "snap":
-                    beat["dir"] = "left" if (int(slide_n or 0) % 2) else "right"
         if r.get("text"):
             beat["text"] = r["text"][:80]
         if r.get("col"):
             beat["col"] = r["col"]
         boxes[beat["id"]] = r.get("box")
+        mboxes[beat["id"]] = _boxes_of(r)
+        figs[beat["id"]] = r.get("fig")
         beats.append(beat)
 
     t0 = 0.15 if cinematic else 0.0
@@ -950,28 +2687,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             if _below(boxes[kb["id"]], boxes[tb["id"]]) and tb["at"] < kb["at"] + kb["dur"] * 0.85:
                 tb["at"] = round(kb["at"] + kb["dur"] * 0.85, 3)
 
-    # emphasis — explicit attribute > deck-state override > brief text > loudest number
-    emph_sel, emph_from = None, None
-    if classified.get("explicitEmphasis"):
-        emph_sel, emph_from = classified["explicitEmphasis"], "data-motion"
-    elif slide_override.get("emphasis_sel"):
-        emph_sel, emph_from = slide_override["emphasis_sel"], "deck-state"
-    elif emphasis_text:
-        # Labels are never the eye-landing element: eyebrows, captions and small SVG labels are
-        # excluded; among the rest the brief's sentence is matched by word overlap, ties going to
-        # the larger type (a title or a number beats a body line).
-        LABEL_ROLES = {"eyebrow", "connector", "arc", "bar", "image", "chartBlock"}
-        def is_label(a):
-            return a.get("role") in LABEL_ROLES or (a.get("role") == "svg-text" and float(a.get("fontPx") or 0) < 22)
-        cands = [{"sel": b["sel"], "text": b.get("text"), "role": b["role"]}
-                 for b in beats if not isinstance(b["sel"], list) and b["role"] not in LABEL_ROLES]
-        font_of = {a["sel"]: a.get("fontPx", 0) for a in classified.get("allText", [])}
-        cands += [{"sel": a["sel"], "text": a["text"], "role": a.get("role")} for a in classified.get("allText", [])
-                  if not is_label(a) and a["sel"] not in {c["sel"] for c in cands}]
-        emph_sel = match_emphasis(emphasis_text, cands, font_of)
-        emph_from = "brief" if emph_sel else None
-    if not emph_sel and classified.get("loudest"):
-        emph_sel, emph_from = classified["loudest"], "loudest"
+    # the point: where the focal element (chosen above) sits in time
     if emph_sel and beats and not lang["textScale"]:
         # The point is made by ORDER and STILLNESS, never by a gesture on a landed element (corporate /
         # premium): the focal element's own arrival is moved to the end, after a hold of stillness.
@@ -992,6 +2708,10 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
                 host["order"] = [o for i, o in enumerate(host["order"]) if i != k]
             last = {kk: vv for kk, vv in host.items() if kk not in ("n", "stagger", "order", "from", "id")}
             last.update({"id": f"b{len(beats) + 1}", "sel": emph_sel, "dur": round(host["dur"] * 1.3, 3)})
+            hb = mboxes.get(host["id"])
+            if hb and len(hb) > k:               # the member's box follows it into its own beat
+                boxes[last["id"]] = hb[k]
+                mboxes[host["id"]] = [bx for i, bx in enumerate(hb) if i != k]
             last["at"] = round(max(b["at"] + _span(b) for b in beats) + lang["holdMs"] / 1000.0, 3)
             beats.append(last)
             budget_ms += int(lang["holdMs"])
@@ -1039,16 +2759,104 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
                     if _span(b) > budget:
                         b["dur"] = round(max(0.12, budget - b.get("stagger", 0) * max(0, b.get("n", 1) - 1)), 3)
         tot = total(beats)
+    # A count is over within COUNT_BY_S of the slide starting (in the viewer counters were still
+    # running 3.4 s after the key press: the number a speaker points at was not yet the number).
+    # It never starts before the member that contains it has set off; when that leaves no room for
+    # a count that reads as one, the number arrives at its value instead.
+    for cb in [x for x in beats if x["effect"] == "count-up" and isinstance(x["sel"], str)]:
+        host_at = 0.0
+        for hb in beats:
+            if hb is cb:
+                continue
+            hs = hb["sel"] if isinstance(hb["sel"], list) else [hb["sel"]]
+            for k, hsel in enumerate(hs):
+                if isinstance(hsel, str) and cb["sel"].startswith(hsel + " > "):
+                    order = hb.get("order")
+                    late = hb.get("from") in ("center", "edges", "end") and not order
+                    host_at = max(host_at, hb["at"] + ((_span(hb) - hb["dur"]) if late else
+                                                       (order[k] if order and k < len(order) else k) * hb.get("stagger", 0)))
+        dur = min(1.6, max(0.6, cb["dur"]))
+        at = max(min(cb["at"], COUNT_BY_S - dur), host_at)
+        dur = min(dur, COUNT_BY_S - at)
+        if dur < 0.6:
+            cb["effect"] = "fade-up" if "fade-up" in allowed else "fade"
+            cb["dur"] = round((CINEMATIC_DUR["subtitle"] * k_base) if cinematic else d["fast"], 3)
+            cb["dist"] = 10
+        else:
+            cb["at"], cb["dur"] = round(at, 3), round(dur, 3)
+        if cb["sel"] == emph_sel and chosen.get("emphasis") == "last" and \
+                cb["at"] < max([x["at"] + _span(x) for x in beats if x is not cb] or [0.0]) - 0.001:
+            chosen["emphasis"] = "hold"     # the focal number could not wait for the whole build: its point is the stillness after it
+    for qb in beats:
+        if qb["role"] != "title" or isinstance(qb["sel"], list):
+            continue
+        qb["at"] = round(min(qb["at"], t0), 3)                    # first on stage, with the eyebrow rather than after it
+        window = max(QUICK_TITLE_S, TITLE_BY_S - qb["at"])        # what is left of the first half second
+        if qb["id"] in quick_titles:
+            qb["dur"] = round(min(qb["dur"], QUICK_TITLE_S), 3)
+        elif qb["effect"] in KINETIC_TITLES:
+            qb["dur"] = round(min(qb["dur"], window), 3)
+        elif qb["effect"] == "snap" and not lang["textScale"]:
+            qb["dur"] = round(min(qb["dur"], SNAP_S), 3)
+        if qb["effect"] in KINETIC_TITLES:
+            # the last word or line lands inside the window: a word pops in about 0.1 s; a masked word
+            # (on the arrival ease) is within a third of a pixel of its place some 70 % of the way
+            # through its own duration, a masked line (on the hero ease) some 65 % (measured: with
+            # the unit taken as "half-way" the last masked word landed at 0.55 s)
+            unit = 0.1 if qb["effect"] == "words" else (0.72 if qb["effect"] == "words-mask" else 0.65) * max(0.35, qb["dur"])
+            qb["spread"] = round(max(0.08, window - unit - 0.02), 3)
+    tot = total(beats) if beats else tot
+    if charts:
+        beats, budget_ms, tot = place_charts(beats, charts, lang, t0, budget_ms, emph_sel, chosen.get("emphasis"), "fade-up" in allowed or not allowed)
+        chart_box = {int(c.get("chart") or 0): c.get("box") for c in charts}
+        for cb in beats:                 # for the step plan every beat of a chart sits where the chart sits: it is one figure
+            if cb["role"] in CHART_ROLES:
+                boxes[cb["id"]] = chart_box.get(int(cb.get("chart") or 0))
     if beats:
         peak, moving = concurrency([b for b in beats if b["role"] != "emphasis"])
-
-    steps = []
-    if want_steps:
-        # Build-ins: every group beat (cards, list items, text blocks) and every data beat waits
-        # for a keypress; the title tier plays on arrival. One step per such beat.
+    if slide_hero:
+        hero_map[file] = slide_hero
+    deck["last"] = file
+    # the slide's axis, as planned — None when nothing on it travels (fades, draws, a count)
+    axis = None
+    if any(beat_travel(b, {"blur": m.get("blur", "subtle"), "scale": {"textScale": bool(lang["textScale"])}}) for b in beats):
+        axis = {"axis": axis_a, "dir": axis_d, "from": axis_why}
+    deck_axis[file] = [axis_a, axis_d] if axis else None
+    deck.setdefault("axis_log", []).append((axis_a, axis_d) if axis else None)
+    # Continuity across the cut (2026-12). `lead`: the title tier, which a covering cut (a push, a
+    # hard cut) brings in already in place. `carry`: against the previous slide of the deck —
+    # `same` = same role, same box (±4 px), same words: it never leaves the screen; `place` = a
+    # title-tier element at the same origin (±12 px) with other words: it changes in place by a
+    # short fade instead of being built again. The runtime applies them only when the viewer
+    # really arrives from that slide (`enter`); a slide opened alone builds itself in full.
+    title_tier = [b["id"] for b in beats if b["role"] in ("eyebrow", "title", "subtitle")]
+    lead = title_tier or ([min(beats, key=lambda b: b["at"])["id"]] if beats else [])
+    carry = None
+    if prev and prev.get("regions"):
+        same, place = [], []
         for b in beats:
-            if b["role"] in ("card", "list-item", "text", "kpi", "bar", "arc", "chartBlock", "image"):
-                steps.append({"id": f"s{len(steps) + 1}", "beats": [b["id"]]})
+            bx = boxes.get(b["id"])
+            if isinstance(b["sel"], list) or not bx or b["id"] not in boxes:
+                continue
+            for pr in prev["regions"]:
+                pb = pr.get("box")
+                if pr.get("role") != b["role"] or isinstance(pr.get("sel"), list) or not pb:
+                    continue
+                if b.get("text") and b["text"] == (pr.get("text") or "")[:80] and all(abs(bx.get(k, 0) - pb.get(k, 0)) <= 4 for k in "xywh"):
+                    same.append(b["id"])
+                    break
+                if b["role"] in ("eyebrow", "title", "subtitle") and abs(bx.get("x", 0) - pb.get("x", 0)) <= 12 and abs(bx.get("y", 0) - pb.get("y", 0)) <= 12:
+                    place.append(b["id"])
+                    break
+        if same or place:
+            carry = {"from": prev.get("file"), "same": same, "place": place}
+
+    # Presenter steps: the candidate grouping this layout allows (see plan_steps). Whether the
+    # slide is stepped is the deck's decision (select_steps): until then "steps" stays empty.
+    step_plan = None if want_steps is False else plan_steps(beats, boxes, mboxes, tuple(canvas or classified.get("canvas") or (1920, 1080)),
+                                                             riders=classified.get("riders"), figs=figs)
+    if step_plan and want_steps is True:
+        step_plan["score"] += 10
 
     # idle motion (cinematic): camera toward the emphasis (else the title), drift on the washes
     idle = []
@@ -1079,7 +2887,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         "v": 1, "file": file, "template": template, "body_hash": body_hash, "engine": ENGINE_VERSION,
         "level": level, "idle": idle,
         "budget_ms": budget_ms, "total_ms": int(round(tot * 1000)), "transition_in": transition_in, "link": link_used,
-        "language": lang["name"],
+        "language": lang["name"], "hero": slide_hero,
         "easing": {"in": lang["ease"], "hero": lang["hero"], "move": lang["move"],
                    "transition": (m.get("easing") or {}).get("transition", "power2.inOut")},
         "scale": {"in": lang["scaleIn"], "hero": lang["heroScale"], "textScale": bool(lang["textScale"])},
@@ -1090,8 +2898,9 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         "peak_moving": peak, "moving": moving,
         "never": list((m.get("roleSelectors") or {}).get("never") or []),
         "emphasis": {"sel": emph_sel, "from": emph_from} if emph_sel else None,
+        "lead": lead, "carry": carry, "axis": axis,
         "effects": chosen,
-        "beats": beats, "steps": steps,
+        "beats": beats, "steps": [], "_steps": step_plan,
     }
 
 # ── file I/O ─────────────────────────────────────────────────────────────────
@@ -1225,6 +3034,14 @@ def summary_lines(manifest):
     if isinstance(lang, dict):
         out.append(f"language: {lang.get('name')} · ease {lang.get('ease')} · hero {lang.get('hero')} · move {lang.get('move')}"
                    f" · base {lang.get('baseMs')} ms · hold {lang.get('holdMs')} ms · stagger {lang.get('staggerMs')} ms")
+    st = manifest.get("stepping")
+    if isinstance(st, dict) and st.get("slides"):
+        out.append(f"steps: {st.get('slides')} of {st.get('of')} slides stepped · {st.get('presses')} key presses with stepping on "
+                   f"({st.get('per_slide')} per slide, budget {st.get('budget')})")
+    if any(isinstance(s.get("axis"), dict) for s in manifest.get("slides", [])):
+        ax_ = axis_stats(manifest)
+        out.append("axis: " + " · ".join(f"{k} ×{v}" for k, v in sorted(ax_["counts"].items(), key=lambda kv: -kv[1]))
+                   + f" · longest run {ax_['longest']} (limit {AXIS_STREAK})")
     for s in manifest.get("slides", []):
         e = s.get("emphasis") or {}
         beats = s.get("beats", [])
@@ -1232,14 +3049,31 @@ def summary_lines(manifest):
         idle = ",".join(b["effect"] for b in s.get("idle") or [])
         if s.get("scene"):
             idle = f"{idle or '-'}  SCENE={s['scene']}"
+        ax = s.get("axis") if isinstance(s.get("axis"), dict) else None
         out.append(f"{s['file']:34s} {s.get('template') or '?':30s} {len(beats):2d} beats {s.get('total_ms', 0):5d} ms"
-                   f"{'  steps ' + str(len(s.get('steps', []))) if s.get('steps') else ''}"
+                   f"{'  steps ' + str(len(s.get('steps', []))) + ('/' + s['step_kind'] if s.get('step_kind') else '') if s.get('steps') else ''}"
                    f"  in={s.get('transition_in') or 'deck'}{'/' + s['link'] if s.get('link') else ''}"
+                   f"  axis={(ax['axis'] + '/' + ax['dir'] + '(' + str(ax.get('from')) + ')') if ax else '-'}"
                    f"  moving={s.get('peak_moving', '-')}/{s.get('moving', '-')}  idle={idle or '-'}  emphasis={e.get('from') or '-'}  [{roles}]")
+        for mv in (s.get("carry") or {}).get("move") or []:
+            out.append(f"{'':34s} carries `{mv['id']}` in from {s['carry'].get('from')} (Δ {mv['dx']:g}, {mv['dy']:g} px)")
+        for r in s.get("carry_refused") or []:
+            out.append(f"{'':34s} carry `{r['id']}` REFUSED ({r['reason']}): {CARRY_REASONS.get(r['reason'], '')}{' — ' + r['detail'] if r.get('detail') else ''}")
     return out
 
 
 def main():
+    try:
+        return run()
+    except NotReady as e:
+        # Never a plan from a slide that was not there. A slide is injected only after every slide
+        # of the run has been read, so nothing has been written.
+        print(f"error: {e}\n       choreograph.py plans a slide only from its finished render: no slide was planned and no plan was written. "
+              f"Check the network (or assemble the deck first — assemble_deck.py makes a folder that needs none) and run it again.", file=sys.stderr)
+        return 2
+
+
+def run():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--deck-dir", default=None)
     ap.add_argument("--files", nargs="*", default=None, help="Slide files (default: deck-state slides[])")
@@ -1249,7 +3083,8 @@ def main():
     ap.add_argument("--check", action="store_true", help="Exit 1 if any injected spec is stale (body changed)")
     ap.add_argument("--summary", action="store_true", help="One line per slide from motion/motion.json")
     ap.add_argument("--stats", action="store_true", help="Print browser launches / timings on stderr")
-    ap.add_argument("--steps", action="store_true", help="Force build-in steps on (default: deck-state motion.steps)")
+    ap.add_argument("--no-steps", action="store_true", help="Plan no presenter steps for this deck (default: the layout decides, inside the deck's step budget)")
+    ap.add_argument("--steps", action="store_true", help=argparse.SUPPRESS)   # ≤ 1.8.0: one step per beat. Steps are planned for every deck now; whether they are used is the viewer's toggle.
     ap.add_argument("--design-system", default=None)
     args = ap.parse_args()
 
@@ -1304,9 +3139,16 @@ def main():
                 stale.append(os.path.basename(f))
             else:
                 clean += 1
+        # a carried pair is measured on two slides: it is stale when either of them changed, or when
+        # they are no longer neighbours (the offset in one slide's spec is the other slide's layout)
+        pairs = stale_pairs(files)
         if stale:
             print("STALE motion spec (body changed since choreography): " + ", ".join(stale))
-            print(f"re-run: choreograph.py --deck-dir D --files {' '.join(stale)}")
+        for name, why in pairs:
+            print(f"STALE carried pair: {name} — {why}")
+        if stale or pairs:
+            again = sorted(set(stale) | {n for n, _ in pairs})
+            print(f"re-run: choreograph.py --deck-dir D --files {' '.join(again)}")
             return 1
         print(f"motion specs current on {clean} slide(s)")
         return 0
@@ -1321,7 +3163,11 @@ def main():
         print(f"pack {ds.name} declares no `motion` block — nothing to do")
         return 0
     pack_m = ds.motion()
-    want_steps = bool(args.steps or dm.get("steps"))
+    # GSAP from the deck's own vendor/ copy when assemble_deck.py put one there (an offline
+    # deck), else from the pack's URL: the one place the block's data-gsap and the spec's
+    # gsapUrl are decided.
+    pack_m = dict(pack_m, gsapUrl=local_gsap_url(deck_dir, pack_m.get("gsapUrl")))
+    fixed_steps = {}      # a --files re-run: the steps of the slides not planned in this run stand
     emph = emphasis_by_slide(deck_dir) if deck_dir else {}
     links = links_by_slide(deck_dir) if deck_dir else {}
     per_slide = {s.get("file"): (s.get("motion") or {}) for s in state.get("slides", []) if isinstance(s, dict)}
@@ -1332,6 +3178,7 @@ def main():
         "neverSelectors": (pack_m.get("roleSelectors") or {}).get("never", []),
         "chromeZonePx": int(pack_m.get("chromeZonePx", 100)),
         "driftSelectors": ((pack_m.get("idle") or {}).get("drift") or {}).get("selectors", []),
+        "charts": pack_m.get("charts", True) is not False,     # false: a marked chart is read as before (one block, or left on stage)
     }
 
     from playwright.sync_api import sync_playwright
@@ -1341,60 +3188,145 @@ def main():
     prev_choices = {}
     director = load_director(deck_dir)
     variety = dm.get("variety") if isinstance(dm.get("variety"), str) else None
+    # deck-wide memory for the hero budget. A --files re-run starts from what the other slides
+    # of the deck already spent (motion.json), so one edited slide cannot buy a second hero.
+    deck = {"hero": {}, "axis": {}, "order": [os.path.basename(f) for f in files]}
+    old_slides = []
+    if args.files and manifest_path and os.path.isfile(manifest_path):
+        try:
+            old_slides = json.load(open(manifest_path, encoding="utf-8")).get("slides", [])
+            doing = set(deck["order"])
+            deck["order"] = sorted(doing | {s_["file"] for s_ in old_slides})
+            deck["hero"] = {f_: e_ for f_, e_ in hero_slides(old_slides) if f_ not in doing}
+            # … and from the direction the neighbouring slides already travel in
+            deck["axis"] = {s_["file"]: (list(axis_of_slide(s_)) if axis_of_slide(s_) else None) for s_ in old_slides if s_["file"] not in doing}
+            fixed_steps = {s_["file"]: s_.get("steps") or [] for s_ in old_slides
+                           if s_["file"] not in doing and all(isinstance(x, list) for x in s_.get("steps") or [])}
+        except (OSError, ValueError, KeyError):
+            pass
+    carry_on = dm.get("carry") is not False       # deck-state motion.carry: false — no element is carried in this deck
+    pulled = {}
+    if args.files and carry_on:
+        files, pulled = carry_neighbours(files, deck["order"], old_slides)
+        if pulled:
+            deck["hero"] = {f_: e_ for f_, e_ in deck["hero"].items() if f_ not in pulled}
+            deck["axis"] = {f_: a_ for f_, a_ in deck["axis"].items() if f_ not in pulled}      # (a pulled neighbour is planned again: its direction too)
+            fixed_steps = {f_: st_ for f_, st_ in fixed_steps.items() if f_ not in pulled}
     # hero slides (cover, dividers/breathers, closing) take the hero-title gestures (slam, snap…)
     hero_roles = {k: v for k, v in (ds.get("templateRoles") or {}).items()
                   if k in ("cover", "breather", "closing") and isinstance(v, list)}
     if isinstance(dm.get("level"), str):
         pack_m = dict(pack_m, level=dm["level"])
+    prev = None        # the slide before the current one in the deck: {"file", "regions"}
+    carry_els, regions_of, hash_of, off_files = {}, {}, {}, set()     # per file, for the carried pairs (planned after the loop)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
+        failed = watch_requests(page)
+
+        def classify(path_):
+            open_ready(page, path_, failed)       # raises NotReady: a slide that is not itself yet is never read
+            out_ = page.evaluate(CLASSIFY_JS, params)
+            name_ = os.path.basename(path_)
+            src_ = open(path_, encoding="utf-8").read()
+            hash_of[name_] = body_hash(strip_block(src_))
+            if carry_on and isinstance(out_, dict) and not out_.get("error"):
+                regions_of[name_] = out_.get("regions") or []
+                if CARRY_MARK_RE.search(src_):          # (a deck without a mark never runs the measurement)
+                    carry_els[name_] = page.evaluate(CARRY_JS)
+            return out_
+
         for f in files:
             name = os.path.basename(f)
             html = open(f, encoding="utf-8").read()
             override = per_slide.get(name) or {}
+            before = deck["order"][deck["order"].index(name) - 1] if name in deck["order"] and deck["order"].index(name) > 0 else None
+            if before and (not prev or prev["file"] != before):
+                # a --files re-run: the slide before this one was not classified in this run
+                bp = os.path.join(os.path.dirname(f), before)
+                bc = classify(bp) if os.path.isfile(bp) else {}
+                prev = {"file": before, "regions": bc.get("regions") or []} if not bc.get("error") else None
+            elif not before:
+                prev = None
             if override.get("enabled") is False:
                 if not args.dry_run and BLOCK_RE.search(html):
                     open(f, "w", encoding="utf-8").write(strip_block(html))
                 results.append(f"{name}: motion off for this slide (deck-state override)")
+                off_files.add(name)
+                carry_els[name] = [{"id": i_} for i_ in sorted(CARRY_MARK_RE.findall(strip_block(html)))]     # (its marks, so a pair across it is refused by name)
                 continue
-            page.goto("file://" + f + "?static=1", wait_until="networkidle")
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(350)
-            classified = page.evaluate(CLASSIFY_JS, params)
+            classified = classify(f)
             if classified.get("error"):
                 results.append(f"{name}: {classified['error']}")
+                prev = None
                 continue
             n = slide_number(name)
             stem = classified.get("template") or ""
             base = re.sub(r"-(focal|asymmetric|compact|enhanced|featured|minimal|dark|classic|panel|left)$", "", stem)
             hero = any(stem in v or base in v for k, v in hero_roles.items())
             spec = build_spec(classified, pack_m, name, classified.get("template"), body_hash(strip_block(html)),
-                              emphasis_text=emph.get(n), slide_override=override, want_steps=want_steps,
+                              emphasis_text=emph.get(n), slide_override=override,
+                              want_steps=False if args.no_steps else (override.get("steps") if isinstance(override.get("steps"), bool) else None),
+                              canvas=ds.canvas,
                               slide_n=n if n is not None else len(specs) + 1, prev_choices=prev_choices, variety=variety,
-                              hero=hero, link=links.get(n))
+                              hero=hero, link=links.get(n), deck=deck, prev=prev)
+            prev = {"file": name, "regions": classified.get("regions") or []}
             scene = director.get(name)
             if isinstance(scene, dict) and scene.get("beats"):
                 resolved = page.evaluate(RESOLVE_JS, scene_selectors(scene))
                 missing = [k for k, v in resolved.items() if not v]
                 if missing:
                     results.append(f"{name}: director scene — {len(missing)} selector(s) resolve to nothing: {', '.join(missing[:3])}")
-                spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0)
+                spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
+                                   carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")])
             specs.append(spec)
-            if not args.dry_run:
-                what = inject(f, spec, pack_m.get("gsapUrl"))
-                results.append(f"{name}: {what} — {len(spec['beats'])} beats, {spec['total_ms']} ms"
-                               f"{', emphasis via ' + spec['emphasis']['from'] if spec.get('emphasis') else ''}")
-            else:
-                results.append(f"{name}: {len(spec['beats'])} beats, {spec['total_ms']} ms (dry run)")
+            results.append((f, spec))
+        # a carried pair needs both rests: the neighbours of a planned slide that are not planned in this run are measured too
+        if carry_on:
+            for name in [s_["file"] for s_ in specs]:
+                k_ = deck["order"].index(name) if name in deck["order"] else -1
+                for nb in ([deck["order"][k_ + 1]] if 0 <= k_ < len(deck["order"]) - 1 else []):
+                    np_ = os.path.join(os.path.dirname(files[0]), nb)
+                    if nb not in hash_of and os.path.isfile(np_) and CARRY_MARK_RE.search(open(np_, encoding="utf-8").read()) and carry_els.get(name):
+                        classify(np_)
         browser.close()
+
+    # carried pairs: planned over the deck's neighbours once every slide of this run is measured,
+    # and before the step budget (a carried element's beat is not a step)
+    if carry_on:
+        results.extend(plan_carries(deck["order"], {s_["file"]: s_ for s_ in specs}, carry_els, regions_of, hash_of, off_files,
+                                    allowed=set(pack_m.get("allowedEffects") or []),
+                                    fast_s=((pack_m.get("durationMs") or {}).get("fast", 300) or 300) / 1000.0))
+    for name, why in sorted(pulled.items()):
+        results.append(f"{name}: planned again — {why}")
+    # a brief that asks for a carried element (a `Carry:` line) and got none: said, so the mark is not forgotten
+    if carry_on and deck_dir:
+        for s_ in specs:
+            want = brief_field(deck_dir, "Carry").get(slide_number(s_["file"]))
+            if want and not re.match(r"^\W*(none|no|n/a)\b", want.strip().lower()) and not (s_.get("carry") or {}).get("move"):
+                results.append(f"{s_['file']}: the brief asks for a carried element (Carry: {want[:60]}) and none is planned — mark the thing on this slide and on the one "
+                               "before it with the same data-carry id" + ("; a marked pair was refused (above)" if s_.get("carry_refused") else ""))
+
+    # the deck's step budget is a decision over all its slides: only now is a spec final
+    stepping = select_steps(specs, deck["order"], fixed_steps)
+    for k, r in enumerate(results):
+        if isinstance(r, str):
+            continue
+        f, spec = r
+        name, st = os.path.basename(f), (f", {len(spec['steps'])} steps ({spec.get('step_kind')})" if spec.get("steps") else "")
+        if not args.dry_run:
+            what = inject(f, spec, pack_m.get("gsapUrl"))
+            results[k] = (f"{name}: {what} — {len(spec['beats'])} beats, {spec['total_ms']} ms{st}"
+                          f"{', emphasis via ' + spec['emphasis']['from'] if spec.get('emphasis') else ''}")
+        else:
+            results[k] = f"{name}: {len(spec['beats'])} beats, {spec['total_ms']} ms{st} (dry run)"
 
     if not args.dry_run and deck_dir:
         os.makedirs(motion_dir, exist_ok=True)
         shutil.copyfile(RUNTIME_SRC, os.path.join(motion_dir, "motion.js"))
         manifest = {"v": 1, "engine": ENGINE_VERSION, "deck": state.get("deck"), "language": language_of(pack_m),
                     "transition": {**(pack_m.get("transition") or {}), **({"type": dm["transition"]} if isinstance(dm.get("transition"), str) else {})},
-                    "steps": want_steps, "slides": specs}
+                    "steps": bool(dm.get("steps")), "slides": specs}
         if manifest_path and os.path.isfile(manifest_path):
             # keep specs of slides not re-choreographed this run (--files subset)
             try:
@@ -1405,6 +3337,15 @@ def main():
             except (OSError, ValueError):
                 pass
         manifest["transitions"] = {s["file"]: s["transition_in"] for s in manifest["slides"] if s.get("transition_in")}
+        # carried pairs over the whole deck, and every pair that was marked and refused (with its reason)
+        carried = [{"from": s["carry"]["from"], "to": s["file"], "id": mv["id"], "dx": mv["dx"], "dy": mv["dy"]}
+                   for s in manifest["slides"] for mv in (s.get("carry") or {}).get("move") or []]
+        refused = [dict(r, to=s["file"]) for s in manifest["slides"] for r in s.get("carry_refused") or []]
+        if carried or refused:
+            manifest["carried"], manifest["carry_refused"] = carried, refused
+        # presenter steps over the whole deck: how many slides are stepped and what the deck costs in key presses
+        manifest["stepping"] = dict(step_stats(manifest), budget=PRESS_BUDGET, share=STEP_SHARE)
+        manifest["axes"] = dict(axis_stats(manifest), limit=AXIS_STREAK)
         json.dump(manifest, open(manifest_path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
         write_index_transitions(deck_dir, manifest["transitions"])
 
@@ -1413,6 +3354,10 @@ def main():
     else:
         for r in results:
             print(r)
+        if stepping["slides"]:
+            st_ = step_stats(manifest) if (not args.dry_run and deck_dir) else stepping
+            print(f"steps: {st_['slides']} of {st_['of']} slides stepped, {st_['presses']} key presses with stepping on "
+                  f"({st_['per_slide']:.2f} per slide; budget {PRESS_BUDGET})")
         if not args.dry_run and deck_dir:
             print(f"wrote {manifest_path}; runtime motion/motion.js")
     if args.stats:

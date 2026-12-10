@@ -1,6 +1,6 @@
 ---
 name: motion-director
-description: Writes story-driven motion scenes for the slides of a deck that carry a bespoke visual (a diagram, a pipeline, a map, a chart) — motion that tells the slide's story (a token travels from the newcomer to every island it must visit; a pipeline fills stage by stage; a connector draws as the narration reaches it) instead of merely revealing elements. Spawned once per deck by the imprimatur orchestrator at §7b when the deck opted into cinematic motion; writes motion/director.json and reports one line per scene. Never invoke it for a slide without a visual — the choreographer's auto plan already handles those.
+description: "Writes story-driven motion scenes for the slides of a deck that carry a bespoke visual (a diagram, a pipeline, a map, a chart) — motion that tells the slide's story (a token travels from the newcomer to every island it must visit; a pipeline fills stage by stage; a connector draws as the narration reaches it) instead of merely revealing elements. Spawned once per deck by the imprimatur orchestrator at §7b when the deck opted into cinematic motion; writes motion/director.json and reports one line per scene. Never invoke it for a slide without a visual — the choreographer's auto plan already handles those."
 tools: Read, Write, Bash, Grep, Glob
 model: inherit
 ---
@@ -95,6 +95,24 @@ and a scene on a slide with no story to tell is decoration.
 - `sel` / `waypoints` / `onVisit` — CSS selectors inside `#slide`; the choreographer resolves them
   to positional paths, so `:nth-of-type(n)` and attribute selectors are fine, ids are not needed.
   A selector that resolves to nothing is reported; fix it, never guess.
+- **Pick from the catalogue** (`$PLUGIN/scripts/motion/gestures.json`, the vocabulary as data and
+  linted against the runtime): use a gesture only if the deck's personality is in its
+  `personalities`, its `roles` fit the element, its `params` are the ones you set, nothing in its
+  `notWith` is on the same slide, and the deck stays within its `budgetPerDeck` (check with
+  `python3 "$PLUGIN/scripts/check_gestures.py" --deck "$DECK"` after choreographing). A gesture
+  not in the file does not exist.
+- **Hero gestures are the deck's, not the scene's.** `slam`, `snap`, `rise-rotate` and
+  `outline-fill` share one budget per deck (`heroBudget` in the catalogue: corporate 1, premium 1,
+  playful 2, energetic 3, never on adjacent slides) and the choreographer has usually spent it on
+  the cover. In a corporate or premium deck text translates and fades and nothing else: no `slam`,
+  no `rise-rotate`, no scale or rotation on anything that carries text. `check_gestures.py --deck`
+  and `qa.py` fail a scene that breaks either rule.
+- **A number counts once.** In the auto plan only the slide's main number counts, and it is over
+  within 2 s of the slide starting. A scene runs on its own clock, but the same reading holds: one
+  `count-up` per scene, on the number the story is about; the others arrive at their value.
+- **The title tier arrives with the cut.** The viewer may land a kept `eyebrow` / `title` /
+  `subtitle` beat before your scene starts (it is carried from the previous slide, or the cut
+  brings it in). Never make a scene beat depend on the title's entrance still playing.
 - Effects you may use: everything in `motion.md` plus the scene primitives `enter-from` (`dir`;
   the whole group moves one shared distance from the slide edge), `travel` and `pulse`.
   `travel`: `sel` = the element the token is born behind; `waypoints` in visiting order; `leg`,
@@ -108,6 +126,11 @@ and a scene on a slide with no story to tell is decoration.
   stroke has landed, so draw the edge, then reveal the node. The slide-3 pattern
   "the newcomer's token leaves an island at every stop" is `trail: false` + `onVisit` per stop +
   `visitEffect: "spring"` + `curve: "ring"` + `via` on the arrow tip.
+- `spotlight` — the word spotlight for a thesis or pull-quote slide whose template carries one
+  (`[data-spotlight]` on the sentence, a `[data-spotlight-frame]` inside the emphasised word): `sel`
+  = the frame; it travels the sentence word by word (`stops`, default 5 on a long sentence) to that
+  word and stays — one pass, never a loop, no text scaled. It IS the slide's point: no `emphasis`
+  gesture after it, at most two per deck.
 - The scene's `emphasis` starts `emphasisGap` seconds (default 0.35) after the last beat has
   landed — a reading beat of its own, never over an arrival.
 - `emphasis` — the last beat. Prefer `settle` or `lift`. `focus-pull` (everything else defocuses
@@ -135,7 +158,7 @@ python3 "$PLUGIN/scripts/motion_harness.py" "$DECK" NN-slug.html        # must r
 Then look at the result once, as a filmstrip, not a still:
 
 ```bash
-python3 "$PLUGIN/scripts/motion_strip.py" "$DECK/NN-slug.html" --out /tmp/NN-strip.png   # 8 frames across the scene
+python3 "$PLUGIN/scripts/motion_strip.py" "$DECK/NN-slug.html" --out "$DECK/scratch/motion-director/NN-strip.png"   # 8 frames across the scene
 ```
 
 One exact moment: open `NN-slug.html?t=2.4` in any browser — the runtime builds the timeline and

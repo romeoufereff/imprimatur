@@ -1,0 +1,23 @@
+[
+  {"query": "send the deck to the client as one file they can open offline, and keep the transitions", "should_trigger": true},
+  {"query": "export to html please. single file, no folder of assets next to it", "should_trigger": true},
+  {"query": "I want to email the animated version. one .html that works without internet", "should_trigger": true},
+  {"query": "can you give me a shareable web version of the deck with the motion scenes intact", "should_trigger": true},
+  {"query": "the exec is on a plane tomorrow. give them the deck in a file that presents like index.html, arrow keys and all", "should_trigger": true},
+  {"query": "package the deck into one self-contained html so it opens from a usb stick at the venue", "should_trigger": true},
+  {"query": "export the choreographed deck. I need the animations, so not pdf", "should_trigger": true},
+  {"query": "check the html export: no network requests, arrows work, every slide matches the original", "should_trigger": true},
+  {"query": "make a single-file html of the ops review deck that I can drop on the intranet", "should_trigger": true},
+
+  {"query": "export to pdf, it's for print", "should_trigger": false},
+  {"query": "the client wants to edit the text in powerpoint", "should_trigger": false},
+  {"query": "build a landing page for our analytics offer, html and tailwind", "should_trigger": false},
+  {"query": "make an html dashboard of tool usage by team with a leaderboard", "should_trigger": false},
+  {"query": "open the review page so I can comment on the slides", "should_trigger": false},
+  {"query": "animate the pipeline on slide 5 so it fills stage by stage as I talk", "should_trigger": false},
+  {"query": "save this web article as a pdf so I can read it offline", "should_trigger": false},
+  {"query": "build me a deck for the kickoff, 8 slides", "should_trigger": false},
+  {"query": "convert the README markdown to html for the docs site", "should_trigger": false},
+  {"query": "a colleague's deck is one big html file. critique it before it goes out", "should_trigger": false},
+  {"query": "assemble the slides into index.html so I can click through them in the browser", "should_trigger": false}
+]

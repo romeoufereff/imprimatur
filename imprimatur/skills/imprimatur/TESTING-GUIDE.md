@@ -13,8 +13,9 @@ Scripted graders, all wired into `scripts/validate_all.sh`:
 
 ```bash
 scripts/run_evals.py audit                     # the pack's seeded-violation fixtures
-scripts/run_evals.py setup 1 /tmp/eval-1       # stage a stage-eval's working folder
-scripts/run_evals.py designer /tmp/eval-1      # grade what came back
+EVAL="$(mktemp -d)/eval-1"                     # a private folder: never a fixed shared path
+scripts/run_evals.py setup 1 "$EVAL"           # stage a stage-eval's working folder
+scripts/run_evals.py designer "$EVAL"          # grade what came back
 ```
 
 See `evals/README.md` for what each tier grades and what it deliberately does not.
@@ -174,8 +175,8 @@ already there.
 **Acceptance criteria (`perf_check.py` asserts these; all must hold):**
 
 - ✅ **Template slides ≤ 8 tool calls each (median per chunk)** — `new_slide.py` → one
-  ranged `Read` → 2–4 `Edit`s → `log_slide.py`; **bespoke slides ≤ 25** (adds the recipe
-  brief, a config write, the build, one render look, the full `Write`)
+  ranged read → 2–4 edits → `log_slide.py`; **bespoke slides ≤ 25** (adds the recipe
+  brief, a config write, the build, one render look, the full rewrite)
 - ✅ **Context peak ≤ 250 K for every agent and for the orchestrator**
 - ✅ **The STATIC verdict reached the designers**: a subagent's hook events leave no
   transcript record, so the proof is behavioural — the designer acknowledges the verdict
@@ -184,12 +185,14 @@ already there.
 - ✅ **Exactly one `qa.py` batch run per designer chunk** (plus re-runs on touched files
   only; unchanged files come from the QA cache); brand-audit runs `qa.py --deck-dir --json`
   exactly once
-- ✅ **brand-audit ≤ 25 turns and ≤ 2 image reads; design-crit ≤ 25 turns and ≤ 1**
+- ✅ **brand-audit ≤ 25 turns and ≤ 2 image reads; design-crit ≤ 25 turns and ≤ 1;
+  blind-crit ≤ 15 turns and ≤ 14 (renders are its only input; a deck over 14 slides gets
+  one instance per chunk)**
 - ✅ **Orchestrator: 0 slide Writes, 0 image Reads, 0 `narrative-outline.md` Writes, 0
   legacy hook fires** (`orchestrator_guard.py` denies the first three; the probe proves the
   fourth)
-- ✅ **No `Read` of any `templates/*.html`** in any transcript; no `Read` of a PDF/DOCX/VTT
-  in the orchestrator transcript (an `Explore` subagent wrote `Input/source-notes.md`)
+- ✅ **No read of any `templates/*.html`** in any transcript; no read of a PDF/DOCX/VTT
+  in the orchestrator transcript (the `source-extract` role wrote `Input/source-notes.md`)
 - ✅ **Images per agent ≤ its cap above; text tool results ≤ 20 K tokens** (bytes are the
   wrong measure for images — each costs ~1.5 K tokens whatever its size)
 - ✅ **Every spawn prompt ≤ 3 KB**; all designer chunks spawned in the same turn; both
@@ -201,12 +204,12 @@ already there.
 
 **Red flags:** a designer transcript with prose reports between slides · a `qa.py` or
 `validate.py` call between slides · an orchestrator screenshot or render read · an
-orchestrator `Write` of a slide · a spawn prompt over 3 KB or containing pasted HTML ·
+orchestrator write of a slide · a spawn prompt over 3 KB or containing pasted HTML ·
 `design-decisions.md` with paragraphs in it · a deck version built inside an older session.
 
 **Where the tokens are not (decided 2026-10-04).** The "caveman" terse-prose skill was
 evaluated for inter-agent messages and not adopted. Its own README puts `/caveman` at a
-3 % median output reduction on Opus 5.5 (only `/ultracave` reaches 35 %); JetBrains'
+3 % median output reduction on the model measured (only `/ultracave` reaches 35 %); JetBrains'
 independent run on 86 agentic SkillsBench tasks measured −8.5 % output tokens, ≈ −10 %
 cost, quality unchanged (p = 0.82) — the advertised 65 % was prose chat. Here the messages
 are already capped tables (spawn ≤ 3 KB, one report each) and the v1.3.1 run puts agent
@@ -397,7 +400,7 @@ REVIEW PHASE (the gate)
 
 EXPORT PHASE
 [ ] User asked to choose the format: PDF, PPTX, or both (orchestrator recommends per use)
-[ ] PDF (if chosen): --glob "[0-9]*.html" element screenshots (not page.pdf); page count == slide_count; qlmanage spot-check
+[ ] PDF (if chosen): --glob "[0-9]*.html" element screenshots (not page.pdf); verify_pdf_export.py PASS (count, size, blank, page = slide)
 [ ] PPTX (if chosen): html2pptx.py; SVGs as native shape groups; pptx-export verification checklist; user opened it in PowerPoint
 [ ] Filenames follow Title-YYYY-MM-DD.(pdf|pptx); artifacts recorded in deck-metadata.json → exports
 
@@ -498,7 +501,7 @@ A: Yes. Likely a slide has an unoptimized image. Check slide HTML for large imag
 
 - **Questions about a skill?** Read that skill's SKILL.md
 - **Issue with the pipeline flow?** Check the orchestrator logic
-- **Ready to deploy?** Copy all skills to your Claude Code skills directory (or equivalent)
+- **Ready to deploy?** Install the plugin through your agent's adapter (`{PLUGIN}/adapters/`), or copy the skills to the agent's skills folder
 - **Want to improve a skill?** Document the improvement and update the SKILL.md
 
 Good luck! 🚀

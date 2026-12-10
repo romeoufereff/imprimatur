@@ -25,7 +25,7 @@ SOFTWARE.
 ## Scope note (not part of the MIT terms above)
 
 This licence covers everything in this repository: the engine (`imprimatur/`), the shipped
-**ACME Deck System** pack (`imprimatur-design-system/`), and the packs under `packs/` (Game
+**ACME Deck System** pack (`imprimatur/design-system/`), and the packs under `packs/` (Game
 Studio, Minimalist/Outline) alike. All of them are original work built with Claude Design, no
 real client brand involved — no trademarks, nothing borrowed. Each pack's own `PROVENANCE.md`
 records what was authored versus derived from evidence.

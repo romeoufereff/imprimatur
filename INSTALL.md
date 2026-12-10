@@ -5,8 +5,8 @@ audits, a visual review round, then PDF or PowerPoint export. What separates it 
 library is that every stage is checked against a design-system pack, and **nothing exports while
 a check is failing**.
 
-One plugin, two folders: the engine and the design-system pack it drives. This repo ships with
-**ACME Deck System**, a real 25-template pack built with Claude Design (MIT-safe — no client
+One folder: the engine, with its default design-system pack inside it (`imprimatur/design-system/`). This repo ships with
+**ACME Deck System**, a real 29-template pack built with Claude Design (MIT-safe — no client
 brand involved), so the pipeline runs out of the box. Two more ready-made packs live in
 `packs/` (Game Studio, Minimalist/Outline) if you want a different flavour without building one.
 Building a pack for your own brand is `skills/design-system-forge/`, which ships inside it.
@@ -43,8 +43,21 @@ Or, without the plugin mechanism (you lose the hooks — the mechanical checks s
 automatically, though everything else still works): symlink `imprimatur/skills/imprimatur` into
 `~/.claude/skills/`.
 
-The design-system pack installs alongside it, as a sibling folder of the plugin. The engine
-finds it there with no configuration — §5 covers pointing it somewhere else.
+**In another agent.** What every agent reads is agent-neutral: the skills, the role briefs
+(`imprimatur/roles/`), `imprimatur/pipeline.json` and the engine's gates. Load
+`imprimatur/skills/` the way your agent loads skills; at intake the orchestrator records how
+roles run (`imprimatur next --deck-dir D --set-runner subagents` when the agent can start a
+fresh agent per role, `sequential` when it cannot), and from then on `imprimatur next` names
+every step and the gates hold without hooks: the exporters refuse an unreviewed deck
+themselves. An adapter adds an agent's own role definitions and early checks, generated from
+`pipeline.json`: Claude Code, Codex, oh-my-pi and Pi have one, and Codex and oh-my-pi also
+start an MCP server with `doctor`, `next` and `check`. How to install each, and which checks run where:
+[`imprimatur/adapters/README.md`](imprimatur/adapters/README.md).
+
+The default design-system pack ships inside the plugin folder (`imprimatur/design-system/`), so
+any install of that folder has a pack. The engine finds it there with no configuration — §5
+covers pointing it somewhere else. The engine also finds its own folder by itself (the folder
+holding `scripts/_paths.py`); a script copied out of the tree takes `IMPRIMATUR_ROOT`.
 
 ## 3 · Install the Python toolchain
 
@@ -61,7 +74,18 @@ file; you need them only if you will build packs from brand artefacts.
 
 ## 4 · Verify
 
-One command runs everything:
+First ask the install whether it is ready:
+
+```bash
+imprimatur/bin/imprimatur doctor
+```
+
+It checks Python and its packages, Playwright's browsers, Node and the Tailwind CLI, where the
+engine root is and how it was found, which pack is in force and where it came from (the deck,
+`DECK_DESIGN_SYSTEM`, or the default), and that the engine and the pack hold no symlinks. Every
+problem it prints comes with the command that fixes it; it exits 1 while one is open.
+
+Then one command runs everything:
 
 ```bash
 imprimatur/scripts/validate_all.sh
@@ -84,20 +108,21 @@ To run the pieces by hand instead:
 
 ```bash
 cd imprimatur
-python3 scripts/validate.py       ../imprimatur-design-system/templates/*.html
-python3 scripts/check_contrast.py ../imprimatur-design-system/templates/*.html
-python3 scripts/check_overflow.py ../imprimatur-design-system/templates/*.html
+python3 scripts/validate.py       design-system/templates/*.html
+python3 scripts/check_contrast.py design-system/templates/*.html
+python3 scripts/check_overflow.py design-system/templates/*.html
 python3 skills/design-system-forge/scripts/verify_pack.py \
-        --pack ../imprimatur-design-system --orchestrator .
+        --pack design-system --orchestrator .
 ```
 
 Expected, against the shipped ACME pack:
 
 ```
-All 25 file(s) pass. [ACME Deck System]
-All 25 file(s) pass WCAG AA contrast.
-All 25 file(s) fit the 1920x1080 canvas.
-All 25 file(s) free of element collisions.
+All 29 file(s) pass. [ACME Deck System]
+All 29 file(s) pass WCAG AA contrast.
+All 29 file(s) fit the 1920x1080 canvas.
+All 29 file(s) free of element collisions.
+All 29 file(s) render their SVGs at the written size.
   templates PASS : True
   fixture  FAILS : True
 ACCEPTED.
@@ -130,7 +155,7 @@ Once a pack exists, point the pipeline at it. The durable way is an `env` block 
 Confirm it took effect — every validation run prints the active pack's name, so you will see
 `[Game Studio Deck System]` instead of `[ACME Deck System]`.
 
-You can also replace `imprimatur-design-system/` in place, which needs no environment at all
+You can also replace `imprimatur/design-system/` in place, which needs no environment at all
 but is overwritten on the next plugin update. `DECK_DESIGN_SYSTEM` is the durable route.
 
 Packs distributed as their own repository usually ship an `INSTALLATION.md` covering this — read
@@ -138,9 +163,14 @@ it rather than guessing at the path.
 
 ## Troubleshooting
 
-**"No design system found"** — the pipeline needs a pack. Either `imprimatur-design-system/`
-is missing from beside the plugin, or `DECK_DESIGN_SYSTEM` points somewhere without a
+**"No design system found"** — the pipeline needs a pack. Either `imprimatur/design-system/`
+is missing from the plugin folder, or `DECK_DESIGN_SYSTEM` points somewhere without a
 `design-system.json`. The error lists every path it searched.
+
+**Upgrading from 1.9 or earlier** — the default pack moved from `imprimatur-design-system/` at
+the repository root into `imprimatur/design-system/`. A `DECK_DESIGN_SYSTEM` that still names
+the old folder now points at nothing, and the engine falls back to the default without a word.
+`imprimatur doctor` flags it; point the variable at the new folder or remove it.
 
 **Every slide fails on font URLs** — the pack expects font files it does not have. Set
 `checkFontUrlsResolve` to `false` in its `design-system.json` if you are not shipping fonts.

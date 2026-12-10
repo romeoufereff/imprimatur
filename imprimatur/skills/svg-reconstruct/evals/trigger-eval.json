@@ -1,0 +1,23 @@
+[
+  {"query": "the donut on slide 8 clips its labels against the segment edges. rebuild it", "should_trigger": true},
+  {"query": "here's a screenshot of the cycle diagram from the old deck, recreate it as svg for slide 4", "should_trigger": true},
+  {"query": "the gauge on the kpi slide looks lopsided, the arc doesn't stop where the value is", "should_trigger": true},
+  {"query": "I need a hub-and-spoke for slide 6: platform team in the middle, five product teams around it", "should_trigger": true},
+  {"query": "draw a funnel for the conversion stages: 12k visits, 3k trials, 900 paid", "should_trigger": true},
+  {"query": "the arrowheads on the ring diagram don't land on the nodes. fix the geometry, don't nudge it by hand", "should_trigger": true},
+  {"query": "rebuild this svg, the org chart connectors are crooked and the boxes aren't evenly spaced", "should_trigger": true},
+  {"query": "turn our five-step method into a chevron process diagram for the methodology slide", "should_trigger": true},
+  {"query": "make it look like this screenshot: three overlapping circles from the partner's pdf, our colours", "should_trigger": true},
+
+  {"query": "chart monthly revenue from this csv for slide 5, it has to update when the numbers change", "should_trigger": false},
+  {"query": "build a dashboard with a leaderboard and a spend-over-time chart", "should_trigger": false},
+  {"query": "export the deck to pptx and make sure the diagrams come out as shapes", "should_trigger": false},
+  {"query": "build me a deck about our platform migration for the steering group", "should_trigger": false},
+  {"query": "design a logo for the new practice, something abstract", "should_trigger": false},
+  {"query": "convert this svg icon to png at 16, 32 and 64 px", "should_trigger": false},
+  {"query": "draw a FigJam flowchart of our onboarding process", "should_trigger": false},
+  {"query": "in the review page I want to move the diagram on slide 4 down 40px myself", "should_trigger": false},
+  {"query": "the pack's chart snippets use the wrong blue, fix it in the design system", "should_trigger": false},
+  {"query": "plot the latency distribution from this log file with matplotlib", "should_trigger": false},
+  {"query": "make a mermaid sequence diagram of the auth flow for the README", "should_trigger": false}
+]

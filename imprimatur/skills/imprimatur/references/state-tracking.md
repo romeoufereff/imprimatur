@@ -91,7 +91,7 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
 
 - `design_system` — absolute path of the pack this deck is built on (the folder holding
   `design-system.json`). **Written at 4a, read by everything.** `ds_config.py` resolves the
-  pack as explicit → this field → `$DECK_DESIGN_SYSTEM` → the shipped default, so hooks
+  pack as explicit → this field → `$DECK_DESIGN_SYSTEM` → the shipped default (`{PLUGIN}/design-system`), so hooks
   (per-write verdict, designer stop gate, template-read guard, boot header) and scripts
   judge a deck against its own brand even when the environment names another pack. A
   deck without the field falls back to the environment — fine for a single-brand machine,
@@ -114,8 +114,26 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
   question was never asked) or `{"enabled": true, "transition": "crossfade|push|zoom-through",
   "steps": true|false}`. `assemble_deck.py` picks the viewer from it and `choreograph.py`
   exits immediately when it is off; the brief's `Motion:` line is the fallback when the field
-  is missing. Per-slide overrides (`motion.enabled`, `motion.emphasis_sel`, `motion.steps`)
+  is missing. Per-slide overrides (`motion.enabled`, `motion.emphasis_sel`, `motion.steps` — `false` never steps the slide, `true` puts it first in line for the deck's step budget)
   may sit inside a `slides[]` entry; scripts other than choreograph.py ignore them.
+- `runner` — how roles run on this agent, recorded once at intake
+  (`bin/imprimatur next --set-runner …`): `subagents` (each role a fresh agent) or `sequential`
+  (one session, roles in turn; each role step ends with `handoff/<step>-<role>.md`, ≤ 2 KB, and
+  is not done until it exists — design chunks are `handoff/4b-deck-designer-<a>-<b>.md`).
+- `skeleton.approved` / `review.accepted` — the user's two decisions, recorded on their word
+  (`bin/imprimatur next --record skeleton-approved | accepted`). `next` does not pass §2 or §9
+  without them.
+- `gates` — written by the engine, never by hand: `{"deck": {...}, "motion": {...}, "audits": {...}, …}`,
+  one entry per `bin/imprimatur check <gate>` (`scripts/gates.py`), each `{"pass", "at", "files"}`.
+  The engine keeps the record itself in `.imprimatur-record.json` beside this file and mirrors it
+  here: a whole-file rewrite of `deck-state.json` cannot drop a recorded result, and the next
+  check restores the mirror. The same file holds the pack's fingerprint, taken at the first
+  passing plan check; while the pack differs every check and the door refuse, naming the files,
+  until the pack is restored or the user records `--record pack-accepted`.
+  A whole-deck `qa.py --deck-dir` run writes `gates.deck` itself, a whole-deck `motion_harness.py`
+  run writes `gates.motion`; `files` is a hash of the slides, `waivers.json` and the pack's
+  manifest (motion: the viewer and motion runtime too) at that moment. The export door accepts
+  a recorded pass only when that hash still matches the files on disk.
 - `next_action` — one sentence; the single most useful field on resume.
 - Companion files: `deck-brief.md` (intent), `design-decisions.md` (the plan and per-slide
   log, `templates/design-decisions-template.md`), `deck-metadata.json` (identity, written by
@@ -125,7 +143,9 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
 
 ## 3 · Resuming a deck
 
-When invoked on a folder that already contains `deck-state.json` + `deck-brief.md`:
+When invoked on a folder that already contains `deck-state.json` + `deck-brief.md`, start with
+`bin/imprimatur next --deck-dir <deck>`: it names the due step and lists drift (slide files the
+state does not know, rows whose file is missing). Then:
 
 1. Read both, plus `annotations.json` if present, and `log_slide.py --deck-dir D --summary`.
 2. **Reconcile against reality** — list the `NN-*.html` files actually present and diff

@@ -1,0 +1,46 @@
+{
+  "$comment": "The Codex adapter (Codex 0.174; hooks, plugin and subagent references checked 2026-12-08, the plugin layout measured live with the app server's hooks/list the same day). build.py writes the plugin's Codex manifest .codex-plugin/plugin.json (it names hooks/codex-hooks.json and .codex-plugin/mcp.json), hooks/codex-hooks.json, and one custom agent file per role in adapters/codex/agents/ (a plugin cannot ship custom agents: the user copies them into .codex/agents/ or ~/.codex/agents/). Measured, not documented: Codex reads a root plugin.json first, as an Agent Plugins manifest, which carries no hooks, so the plugin must not have one; the hooks path needs its leading ./ (without it Codex falls back to the Claude Code hooks/hooks.json); under this manifest Codex does not expand ${PLUGIN_ROOT} in an MCP server's args, so the server is started by a relative path with cwd \".\" (the plugin root). Every hook goes through hooks/codex_hook.py, which translates Codex's payload for hooks/dispatch.py. `detect`: the variable Codex sets for the commands it runs (seen live).",
+  "agent": "Codex",
+  "detect": {"env": ["CODEX_THREAD_ID"]},
+  "builder": "build.py",
+  "manifest": ".codex-plugin/plugin.json",
+  "manifest_fields": ["name", "version", "description", "author", "license", "keywords"],
+  "mcp_file": ".codex-plugin/mcp.json",
+  "mcp_servers": {
+    "imprimatur": {"command": "python3", "args": ["./scripts/mcp_server.py"], "cwd": "."}
+  },
+  "role_file": "adapters/codex/agents/imprimatur-{role}.toml",
+  "agent_prefix": "imprimatur-",
+  "builtin_roles": {
+    "source-extract": "explorer"
+  },
+  "how": {
+    "subagents": "ask Codex for subagents in plain words: one agent per role, all started before you wait, and wait for every one before the next step. With the imprimatur agent files installed (copy adapters/codex/agents/*.toml into .codex/agents/ or ~/.codex/agents/), name the agent `imprimatur-<role>`; without them, start a default agent and tell it to read roles/<role>.md first and follow it as its instructions. The source-extract role is the built-in `explorer` agent with its brief's instruction. The prompt opens with the header line and gives paths, never content. A revision of a role's own work goes to a new agent that is told which files are its own; the blind critic is always a new agent.",
+    "orchestrator": "you (the session running the pipeline) do this step; once you have trusted the plugin's hooks (/hooks), they run the shell and patch checks as you go"
+  },
+  "notes": {
+    "blind-read-guard": "On Codex no hook enforces this (Codex reads files through the shell): the rule is yours to keep.",
+    "static-verdict": "On Codex a hook runs this check after every patch that adds or changes a slide and adds `STATIC PASS <file>` or `STATIC FAIL <file>: <lines>` to your context: read that verdict instead of running the command. If no verdict arrives after a patch, run the command yourself.",
+    "stop-gate": "On Codex no hook re-runs QA when you stop: this command is the gate, so run it.",
+    "write-guards": "On Codex a hook blocks any shell command that writes slide HTML or loops over `new_slide.py`. Nothing blocks a read of a large template: read the template map, never the template."
+  },
+  "omit_notes": ["edit-needs-read"],
+  "dispatch": {
+    "events": ["before-shell", "after-shell", "before-write", "after-file-change"],
+    "unsupported": {
+      "before-read": "Codex has no file-read tool: reads go through the shell",
+      "role-start": "the header check reads Claude Code's transcripts; the header line is in the prompt",
+      "role-stop": "the designer's stop gate reads Claude Code's transcripts; the designer runs `check chunk` before it reports"
+    }
+  },
+  "events": {
+    "before-shell": {"event": "PreToolUse", "matcher": "^Bash$"},
+    "after-shell": {"event": "PostToolUse", "matcher": "^Bash$"},
+    "before-write": {"event": "PreToolUse", "matcher": "^apply_patch$"},
+    "after-file-change": {"event": "PostToolUse", "matcher": "^apply_patch$"}
+  },
+  "knows_caller": false,
+  "hook_file": "hooks/codex-hooks.json",
+  "hook_command": "python3 \"${PLUGIN_ROOT}/hooks/codex_hook.py\"",
+  "hook_timeout": 300
+}

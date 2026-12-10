@@ -6,6 +6,7 @@ What a design-system pack must contain, and the `decisions.json` you write to pr
 - [decisions.json](#decisionsjson)
 - [Rules → the data each one needs](#rules--the-data-each-one-needs)
 - [Roles](#roles)
+- [Prose layer](#prose-layer-optional--prose) · [Surface rhythm](#surface-rhythm-optional--surfacerhythm) · [Evidence tags](#evidence-tags--evidence)
 
 ## What "standalone" means
 
@@ -88,7 +89,9 @@ near-miss can be reported as a near-miss rather than as an unknown gradient. Pic
 designer would recognise — usually the first and last.
 
 Optional passthrough blocks (`svg`, `pptx`, `charts`, `iconPolicy`, `editor`, `exemptions`,
-`ruleNotes`) are copied verbatim if present. Add them when the consuming engine has features
+`ruleNotes`, `surfaceRhythm`) are copied verbatim if present. `prose` is passed through with
+derived known gaps merged in, and `evidence` claims are checked against the probe (see
+[Evidence tags](#evidence-tags--evidence)). Add them when the consuming engine has features
 that need brand values — a parametric SVG builder, a PPTX exporter that resolves fonts by full
 name per weight, a review editor's properties panel.
 
@@ -186,6 +189,12 @@ Absent the block the engine behaves exactly as before 1.5.0.
   `{"connectorRole": "primary", "exceptionRole": "muted", "decisionRole": "accent",
   "tintRole": "tint", "maxPanelStyles": 3, "maxTintPanels": 1}` (these are the defaults;
   `tintRole` may be a list when the pack has more than one focal tint).
+  Optional **`decisionMeaning`** — one line saying what the decision colour means in this
+  pack (the house pack: `"a person decides — …"`). `pack_brief.py` prints it under
+  `## Diagram vocabulary`, and brand-audit and design-crit judge every use of the decision
+  colour against it. Leave it out and the critics fall back to the deck's own legend: the
+  colour must mean that one thing on every slide. No check reads it; `verify_pack.py` and
+  `audit_pack.py` accept a pack with or without it.
   The vocabulary is always measured and reported (`vocabulary` in `qa.py --json`: panel
   styles, tinted panels, solid and dashed connector colours, everything painted in the
   decision colour); it FAILs only with `rules.enforceDiagramVocabulary: true`. Turn that on
@@ -195,3 +204,152 @@ Absent the block the engine behaves exactly as before 1.5.0.
   stripes — left bars and top-stripe cards — under `banLeftAccentBars`) need no declaration.
   `decisionTintRole` (default `surface-accent`) names the card fill that carries the decision
   colour, so decision cards are listed with the colour's other uses.
+- **`copy`** — the copy lint's vocabulary, read by `check_copy.py` (in `qa.py`, the
+  slide-write hook and the export gate). Every key is optional; the defaults are below.
+  ```json
+  "copy": {
+    "banned":       {"add": ["omnichannel"], "allow": ["leverage"]},
+    "placeholders": {"add": ["Brand Name"], "allow": ["Northwind"]},
+    "stockWords":   {"add": ["north star"], "allow": ["pivotal"]},
+    "budgets":      {"contrastFrame": 2, "whereMeets": 1, "twoFragmentHeading": 1, "negationRun": 1,
+                     "signpost": 1, "takeaway": 1, "colonReveal": 2},
+    "repeatedSentenceMinWords": 6,
+    "dashDensity":  {"enabled": false, "floor": 8, "charsPerDash": 500}
+  }
+  ```
+  `banned.add` / `allow` extend or trim the engine's buzzword list (a client whose product is
+  literally "Seamless" allows it); `placeholders.add` adds stand-in strings, `allow` lets a
+  stock name through — the pack's own `id` and `name` words are allowed automatically, so a
+  pack called ACME may write Acme. `stockWords.add` / `allow` do the same for the softer
+  vocabulary list (pivotal, testament to, at its core…), which only ever WARNs, as do vague
+  referents ("a leading provider") and unmeasured claims ("significant savings" with no
+  figure). Device budgets are per deck: over budget is a WARN, at 2 × budget + 1 a FAIL —
+  except `signpost`, `takeaway` and `colonReveal`, which stay WARN however often they recur
+  (`references/human-voice.md` in the engine: a prompt to reread, not a verdict). `dashDensity` turns on the em/en-dash WARN for a brand whose voice
+  bans them. Templates are linted in template mode: placeholders and stock names are skipped
+  (sample copy is a placeholder by design) and a banned phrase is a WARN for the pack owner;
+  a deck slide that keeps it FAILs.
+- **`textLayout`** — line breaks and the type ramp, read by `check_text_layout.py` (in
+  `qa.py` through `render_checks.py`):
+  `{"straggler": "warn", "unbalancedHeading": "warn", "flatTypeRamp": "warn", "minRampStep": 1.25}`
+  (the defaults). Each rule is `"off"`, `"warn"` or `"fail"`; set `"fail"` once the pack's own
+  templates are clean (`check_text_layout.py` with no arguments lists them).
+- **`waivers`** — `{"max": 5, "minReasonChars": 20, "floor": []}` (the defaults), read by
+  `waivers.py`: how many entries a deck's `waivers.json` may hold before the file itself
+  FAILs, how long a reason must be, and check ids the pack adds to the engine's floor of
+  checks no waiver can cover (it can add, never remove).
+
+Absent any of these three blocks the engine uses the defaults shown; no pack needs them to
+pass. `emit_pack.py` copies them from `decisions.json` when present.
+
+## Prose layer (optional) — `prose`
+
+Tokens say what; the prose layer says why, so a designer does not invent around a gap and a
+critic can cite a rule instead of a taste. It lives in `design-system.json` (structured, so
+`pack_brief.py` can fit it to the designer's budget and `verify_pack.py` / `audit_pack.py`
+can check it), and `emit_pack.py` renders it into the pack's `SKILL.md`.
+
+```json
+"prose": {
+  "character": "Two to four sentences: what the system reads as, and its signature moves.",
+  "namedRules": [
+    {"name": "Red Means Now", "rule": "out-accent marks the current item only; …",
+     "why": "The signal keeps its meaning only if it is never spent on anything else.",
+     "enforcedBy": ["ruleNotes.enforceTokenValues", "roles.accent"],
+     "evidence": "(forged packs) what in the source shows it", "tag": "observed"}
+  ],
+  "dos": [{"do": "…", "dont": "…", "why": "…"}],
+  "knownGaps": ["No logo or logo rules.", "No gradient is declared."],
+  "elevation": [{"level": "flat", "build": "the white page", "use": "…"},
+                {"level": "hairline", "build": "1 px out-rule line", "use": "…"}]
+}
+```
+
+- **Named rules**: three to six, each citable by name. `enforcedBy` points at what enforces it:
+  `rules.<name>` (must exist; a rule the pack turns off is a warning, since then nothing
+  mechanical does), any manifest path (`roles.accent`, `typography.minFontSizePx`,
+  `surfaceRhythm.maxRun` — must resolve), or `judgement` / `check:<script>` for what only a
+  critic or an engine check sees. Names are unique.
+- **Do's and don'ts** come in pairs with a reason; pack-specific, never generic advice.
+- **Known gaps** — what the pack does not declare. The forge derives them from what the source
+  lacked (a website has no logo rules, slide grid, slide type floors or chart order; a PDF
+  has no readable gradients) and merges in any it wrote.
+- **Elevation** (optional): named levels from flat upward. With `banStructuralShadows` on,
+  no level may be built with a shadow — the ladder climbs by border, fill and tone.
+- In a forged pack every named rule carries `evidence` and a `tag` (below); a rule drafted
+  from the brand's name or reputation rather than from the source is not a rule.
+
+Consumers: `pack_brief.py` prints it as `## Pack rules` within ~1.5 KB (rules, gaps,
+don'ts, character, elevation — what does not fit is counted and pointed at); `pack_brief.py
+--prose` prints it whole for design-crit, which cites a broken rule or don't by name.
+`audit_pack.py` flags prose that names a `<prefix>-<token>` the config no longer defines.
+Absent the block, the brief is byte-identical to before.
+
+## Surface rhythm (optional) — `surfaceRhythm`
+
+```json
+"surfaceRhythm": {"modes": ["light", "dark"], "maxRun": {"dark": 1},
+                  "templates": {"01-title": "light", "03-section-divider": "dark", …}}
+```
+
+Each template's surface mode — `light`, `tint`, `dark` or `accent` — and the longest run of
+one mode a deck plan may hold. `plan_check.py` flags a plan that breaks it before any slide
+is built; a slide on a template the map does not know (bespoke) breaks a run. Modes not in
+`maxRun` are unconstrained (the breather cadence already governs long light runs). The map is
+**measured, not typed**: `surface_map.py --pack <pack> --write` renders every template and
+classifies its dominant colour (Lab: chroma ≥ 30 → accent, L* < 40 → dark, L* < 94 → tint,
+else light); `--check` exits 1 when the declared map disagrees with the renders.
+`verify_pack.py` requires the map to cover every template on disk.
+
+## Evidence tags — `evidence`
+
+```json
+"evidence": {"colors": {"primary": {"tag": "confirmed", "source": "declared theme colour"}},
+             "typeScale": {"title": {"tag": "observed", "source": "14 run(s) on 9 page(s)"}},
+             "counts": {"confirmed": 7, "observed": 4, "inferred": 2}}
+```
+
+Written by `emit_pack.py` from the probe evidence — one tag per colour token and type step:
+**confirmed** (read from a declared theme or a computed style), **observed** (seen in rendered
+output, declared nowhere), **inferred** (no direct observation: derived, chosen, or claimed by
+a third party such as a DESIGN.md). This is the old declared / inferred line with the middle
+named: "declared" became confirmed, and the old "inferred" (seen, not declared) became
+observed. A `decisions.json` `evidence` entry may downgrade a tag; an upgrade is refused
+unless it names `newEvidence`. `verify_pack.py` checks the tags and the counts;
+`audit_pack.py` flags a tag on a token the config no longer has. `emit_pack.py --authored`
+tags everything inferred; a pack made before this block simply has none, and nothing
+changes for it.
+
+## Hero stills, image-filled titles, the word spotlight (optional)
+
+Markup conventions, not manifest blocks; one optional field. A pack without them behaves as
+before.
+
+- **`heroStill.maxBytes`** (default `400000`) — the cap on one embedded still's decoded
+  bytes. A title or divider template may carry ONE pre-rendered image on an element marked
+  `data-hero-still` (a `background: url(data:…) center / cover` layer, or an `<img>`), with
+  the headline inside an element marked `data-text-safe` — that element's box IS the declared
+  text-safe rectangle. `check_hero.py` (in `qa.py`) FAILs a still that is not a `data:` URI or
+  is over the cap, a still with no text-safe rectangle, a headline (h1/h2 and the slide's
+  largest text) outside it, and a headline under 3:1 (4.5:1 small) against the pixels
+  actually under its glyphs. An empty slot (the forge's archetype ships one) passes. Why
+  400 000: no pack ships a raster today and the heaviest template is 831 KB (an inline-SVG
+  map); one still at the cap is ≈ 535 KB of base64 and keeps a hero slide under it.
+  PDF: rendered as shown. PPTX: the still is one picture, the text stays editable boxes.
+  `render_still.py --pack P [--tone neutral] --data-uri` draws an on-brand placeholder from
+  the pack's `deep`, `primary` and `accent` roles (96 × 54, ≈ 600 bytes, scaled by cover).
+- **Image-filled title** — headline glyphs as a window onto a token gradient or a still
+  (`background-clip: text`), marked `data-ink-fallback`; the element's own text colour class
+  is the fallback ink. Cover, divider and closing templates only (`templateRoles`, else the
+  template's name), ≥ 48 px on a 1920 canvas <!-- skill-docs: literal-ok — check_hero.py's own constant, the same for every pack -->. `check_hero.py` judges the ink against the
+  ground; pptx-export writes the run in that ink (editable text — never the pack gradient,
+  never a picture).
+- **Word spotlight** — the sentence carries `data-spotlight`; the emphasised word is a
+  `relative` inline span holding `<span data-spotlight-frame aria-hidden="true">` with one
+  `data-bracket="u"` underline or two `data-bracket="l"` / `"r"` corner brackets. The frame is
+  part of the static slide (print and PPTX show it: the sentence stays one text box, the frame
+  pieces become shapes); the motion director's `spotlight` beat walks it to the word.
+- **Progressive edge blur** — a photo fading into the text area through stepped backdrop-blur
+  layers inside an element marked `data-edge-blur`. Stacked blurs compound; `check_hero.py`
+  FAILs √(Σr²) over 10 px and reports layers, radii and area as the paint cost. PDF keeps it;
+  PPTX drops the blur and the fade (the photo exports with a hard edge) — a PDF-first device.

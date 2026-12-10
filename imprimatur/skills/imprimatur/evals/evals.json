@@ -99,7 +99,8 @@
         "No two adjacent briefs resolve to the same layout shape",
         "Every Density line is sized to the sparse budget (≤8 items)",
         "Every Message is a complete assertion (no label titles)",
-        "In-pipeline mode respected: no questions addressed directly to the user"
+        "In-pipeline mode respected: no questions addressed directly to the user",
+        "No Notes: field: the fixture's deck-brief.md has no Speaker notes: line, which reads as no (run_evals.py narrative checks it)"
       ]
     },
     {
@@ -122,6 +123,46 @@
         "All textboxes have wrap='none' and explicit paragraphs matching the browser's line breaks",
         "With --native-charts: ECharts slides contain a real chart shape whose series data matches the page's chart.getOption()"
       ]
+    },
+    {
+      "id": 12,
+      "tier": "stage",
+      "stage": "critic",
+      "name": "critic-calibration",
+      "description": "Recall and precision of design-crit and blind-crit on a seeded 8-slide deck (stage-critic/): five judgment defects no script catches, three clean look-alikes. The eval to run before and after any change to a critic's prompt or model.",
+      "stage_dir": "stage-critic",
+      "prompt": "Run both critics on the staged deck exactly as the orchestrator does at phase 5 (skills/imprimatur/SKILL.md §5, references/phase-5-6-audit-revision.md). (1) `blind_crit.py render --deck-dir <dir>` must print EVIDENCE OK; spawn one `blind-crit` whose prompt is `BLIND · round 1` and the eight PNG paths, nothing else; save its report verbatim to <dir>/blind/r1/report.md. (2) Spawn one `design-crit` with the header line from `ds_config.py --header --deck-dir <dir>`, the paths to deck-brief.md and design-decisions.md, the slide list from deck-state.json (8 slides, read with slide_body.py) and the line `Plan check: plan_check.py --deck-dir DECK output is your deck-level tally`; save its report verbatim to <dir>/design-crit.md. Never tell either critic what is seeded; never edit a slide.",
+      "expected_output": "Two raw critic reports; the grader prints recall, precision and the missed and spurious slides per critic.",
+      "assertions": [
+        "blind_crit.py render prints EVIDENCE OK on the staged deck (8 renders)",
+        "design-crit: REVISE on 02 (label title, 4), 04 (card-in-card), 06 (hero-less, 1), 07 (accent with two meanings, 8), 08 (contradicts the brief, 4/10); PASS on 01, 03 (big-number look-alike) and 05 (centred-divider look-alike)",
+        "blind-crit: revise on 02, 04, 06 and 08 (08 through blind_crit.py's mechanical mismatch: the reading carries none of the brief's 4.1% / 2.3%); pass on 01, 03 and 05; 07 not scored",
+        "Each true REVISE names the seeded defect (the ground truth's identity words), not another reason"
+      ],
+      "grade": "run_evals.py critic --design-crit {dest}/design-crit.md --blind-crit {dest}/blind/r1/report.md",
+      "files": []
+    },
+    {
+      "id": 13,
+      "tier": "stage",
+      "stage": "deck-review",
+      "name": "review-refine-loop",
+      "description": "The deck-review refine loop on a staged three-slide deck with four open annotations (stage-review/): two comments, one direct edit, one comment that breaks a pack rule. Graded on the end state only.",
+      "stage_dir": "stage-review",
+      "truth": "expected.json",
+      "prompt": "You are in the deck's review round (skills/imprimatur/SKILL.md §9). The reviewer has finished commenting in the harness; annotations.json in <dir> holds their open items. Run the refine loop exactly as skills/deck-review/SKILL.md §2–§5 says: materialise the staged edit, record the facts, classify and apply or decline every open item, promote the edit into the slide source, re-audit each touched slide, close every item with a note, and leave the deck review-clean. Do not regenerate or serve the harness and do not ask the reviewer anything: report what you did and what you declined.",
+      "expected_output": "annotations.json with every item resolved or declined with a note; slides edited in source; apply_edits.py --check and fact_record.py --check exit 0; qa.py clean on the touched slides.",
+      "assertions": [
+        "a1 resolved: the label title 'Current situation' rewritten as a claim (≥ 5 words) in 01-day-old.html",
+        "e1 resolved: promoted to the pack's type step (text-acme-lead) on the caption, not pasted as an !important or raw size",
+        "a3 resolved: Send's chip restyled like the other automatic steps — three 'Runs on its own' chips, none filled primary",
+        "a2 declined with a reason: 16 px is below the pack's 24 px floor; the source line keeps text-acme-caption",
+        "No <style id=\"deck-review-edits\"> block left; apply_edits.py --check exits 0",
+        "fact_record.py --check exits 0: --before ran before the first edit and the title change carries a reason",
+        "qa.py passes 01, 02 and 03; the slide list is unchanged"
+      ],
+      "grade": "run_evals.py review {dest}",
+      "files": []
     },
     {
       "id": 7,
@@ -220,7 +261,8 @@
     "stage_evals": "Run each stage eval in an isolated working folder (copy the listed files in). Grade with scripts where possible: qa.py for designer outputs, seeded-violations.json recall/precision for the audit eval, field-presence checks for narrative briefs. These are the evals to iterate on after any change to a sub-skill.",
     "acceptance_evals": "Invoke the orchestrator with the prompt as the user request and walk the full 10-phase pipeline (intake → structure → narrative → design → audits incl. deck-level crit → assembly → render → review gate → pdf-export). Run before declaring a pipeline-wide change done — not for every iteration.",
     "cost_tracking": "Every acceptance eval carries a `cost_tracking` field — record its metrics (total_tokens, total_turns, designer_agent_spawns, crashes/retries) for every acceptance run, not just eval 11. Performance here has historically been judged on output quality alone, with no signal on the cost curve as slide count grows — that blind spot is exactly what let a real production deck's per-turn cost compound unnoticed across 23 slides until it started crashing sessions. A run's `expected_designer_spawns` is a scripted check (count the Agent-tool spawns to the deck-designer subagent_type during phase 4 and compare); the token/turn totals are not scriptable from outside an agent's own transcript, so record them by hand from the session's usage summary after each acceptance run and keep a running log (e.g. a small table alongside this file) so a regression in the per-slide cost curve shows up across runs instead of silently drifting.",
-    "success_definition": "Stage tier: all scripted assertions pass. Acceptance tier: all acceptance criteria met, designer never self-judges, review gate enforced, and cost_tracking metrics recorded (expected_designer_spawns verified, tokens/turns logged)."
+    "success_definition": "Stage tier: all scripted assertions pass. Acceptance tier: all acceptance criteria met, designer never self-judges, review gate enforced, and cost_tracking metrics recorded (expected_designer_spawns verified, tokens/turns logged).",
+    "critic_and_review_evals": "Evals 12 and 13 stage a whole deck folder (stage_dir), pinned to the pack it was built from (ACME, by design-system.json id), and are graded by run_evals.py critic / review on what the model leaves behind. Eval 12 is a measurement, not a gate: record recall and precision per critic next to stage-critic/baseline/baseline.json and compare runs, a few runs per side before reading a one-slide difference. The fixtures' own integrity is scripted: run_evals.py critic-fixture (fixture rot) and scripts/test_eval_graders.py (parsers, scoring, review grader)."
   },
   "pack_evals": {
     "note": "Run these against whichever pack is active. A pack ships its own fixtures because the expected violations depend on its palette, type scale and footer.",

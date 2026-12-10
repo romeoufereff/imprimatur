@@ -1,57 +1,45 @@
-# Automation — Claude Code hooks
+# Early checks (hooks) and the gates behind them
 
-Hooks ship **inside the plugin** at `{PLUGIN}/hooks/`, registered by `hooks/hooks.json` and
-pathed through `${CLAUDE_PLUGIN_ROOT}`. Installing the plugin installs them — nothing to copy
-into `~/.claude/`, no absolute path to fix up. They match by filename convention
-(`NN-slug.html`), not by deck path, so they apply to any deck this skill produces. Hooks on
-tool events are additionally scoped with the `if` field (`Edit(**/*.html)`,
-`Bash(*batch_convert.py*)` …) so a non-deck session never spawns a hook process.
+Two layers keep a deck honest. **The gates** live in the engine (`scripts/gates.py`,
+`imprimatur check <gate>`) and hold in every agent: the exporters run the export door
+themselves, and `imprimatur next` will not move past a step whose check failed. **The hooks**
+are early warnings an agent adapter wires to its own events: they catch a mistake at the
+moment it is made instead of at the next gate. An agent without hooks loses the early warning,
+never the gate.
 
-| Hook | Fires on | Enforces |
-|---|---|---|
-| `slide_write_check.py` | `PostToolUse` · `Write`/`Edit` of any `*.html` (acts on `NN-slug.html` only) | Runs **only** `scripts/validate.py` (~0.2 s, no browser) on the written file and returns `STATIC PASS <file>` or `STATIC FAIL <file>: <lines>` as `hookSpecificOutput.additionalContext`, which Claude Code injects into the model's context beside the tool result. Catches the cheap-to-fix-now class — off-palette hex, banned class, missing `data-template`, weight/size floors, a head that differs from its template's — before it is copied into the next slide |
-| `designer_stop_gate.py` | `SubagentStop` · matcher `^imprimatur:deck-designer$` | Collects the `NN-*.html` files that agent wrote or edited (from **its own** transcript, `agent_transcript_path` — not `deck-state.json`, whose `written` rows may belong to an earlier chunk) and runs `scripts/qa.py --files … --json` on exactly those. Any FAIL → `{"decision": "block", "reason": …}`, so a designer cannot hand back a chunk that has not passed the browser checks. With the QA cache, a chunk the designer already checked costs ~1 s here |
-| `orchestrator_guard.py` | `PreToolUse` · `Write`, `Read` | In the **main session only** (no `agent_type` in the hook input): denies a `Write` of a slide file, a `Write` of `narrative-outline.md` inside a deck folder, and a `Read` of an image inside a deck folder. `Edit` is untouched (text-only fixes on ≤ 3 slides stay allowed). Inside any subagent it is a no-op. The three rules were prose until the 2026-09-07 audit measured what losing them cost |
-| `agent_header.py` | `SubagentStart` · matcher `^imprimatur:` | Injects `PLUGIN=… · PACK=… · DECK=… · DS_NAME=…` as `additionalContext` into every plugin agent at spawn. `DECK` comes from the spawn prompt's `DECK=` line (payload `prompt`, else the subagent's own transcript, else the parent transcript's newest Agent call for that type), else `$DECK`, else a deck-shaped `cwd`, else `<unset>`; `PACK` follows that deck's `deck-state.json`, or the prompt's `PACK=` when no deck resolves |
-| `block_large_template_read.py` | `PreToolUse` · `Read` | **Blocks** reading any file under `{PACK}/templates/` larger than 100 KB (the two world-map templates are 827 KB each) and replies with the exact `new_slide.py` command to use instead. A body-region peek with `offset`/`limit` is allowed |
-| `block_batch_slide_write.py` | `PreToolUse` · `Bash` | **Blocks** any Bash command that writes slide HTML — redirection, heredoc, `cp` onto a slide path, `sed -i`, or a loop writing `.html`. Slide files are created only via `new_slide.py` (one slide per invocation; a loop over it is still blocked) and edited only via `Write`/`Edit`. Engine scripts are allowlisted. Note for plugin maintainers: it also blocks a *maintenance* script whose text merely mentions a loop and a slide-shaped filename — write those with the `Edit` tool |
-| `deck_consistency.py` | `PostToolUse` · `Write`/`Edit` of `deck-metadata.json` | Flags `slide_count` drift against the `NN-*.html` files actually on disk — the add/remove-a-slide checklist in `phase-7-8-assembly-preview.md` |
-| `export_gate.py` | `PreToolUse` · `Bash` matching `batch_convert.py`, `html2pptx.py`, `build_pptx.py`, `pdf_renderer.py` | **Blocks** export if `annotations.json` has any `"status": "open"`, **or** if no review round is recorded — no `annotations.json` and neither `review.offered` nor `review.fast_track` in `deck-state.json`. The §9/§10 gate, mechanically |
-| `export_notify.py` | `PostToolUse` · `Bash` matching the export scripts | macOS notification when an export finishes |
+The bindings are listed once, in neutral events, in `{PLUGIN}/pipeline.json → hooks`; each
+adapter maps them onto its agent (`{PLUGIN}/adapters/<agent>/`, which also documents the
+agent's own event names, output shapes and how to prove the hooks fire). An agent whose
+hooks describe a tool call in its own shape hands the call to `{PLUGIN}/hooks/dispatch.py`, which
+runs the same bindings with the same scripts; its adapter's `dispatch` block lists the events
+that agent can report, so the table below holds wherever the event exists. Every hook acts only
+on deck work: a folder with `deck-state.json` in it or up to two folders above. Outside a deck
+it never fires.
 
-## Output contracts — copy them from the reference, not from another hook
+| Check | When | What it does | Without hooks |
+|---|---|---|---|
+| `slide_write_check.py` | after a file write or edit, on `NN-slug.html` | `validate.py` only (~0.2 s, no browser) on the slide just written: `STATIC PASS <file>` or `STATIC FAIL <file>: <lines>` beside the result. Catches the cheap-to-fix-now class — off-palette hex, banned class, missing `data-template`, weight/size floors, a head that differs from its template's — before it is copied into the next slide | `imprimatur check slide --files NN-slug.html` after each slide (the designer's brief says so) |
+| `designer_stop_gate.py` | when a `deck-designer` role stops | runs `qa.py --files … --json` on the slides that designer wrote and refuses its report while any fails | `imprimatur check chunk --slides A-B` before the report |
+| `orchestrator_guard.py` | before a file read or write | keeps the lanes: the orchestrating session writes no slide and no `narrative-outline.md` and opens no render in a deck folder (text-only edits on ≤ 3 slides stay allowed); the blind critic opens images and `findings.md` only and writes nothing | the lanes are in the briefs; `check audits` fails when a read-only audit changed a slide; the blind pass run in the same session is labelled not isolated |
+| `agent_header.py` | when an imprimatur role starts | adds `PLUGIN=… · PACK=… · DECK=… · DS_NAME=…` to the role's context | `imprimatur next` prints the header line with every step; open every role's prompt with it |
+| `block_large_template_read.py` | before a file read | refuses a whole-file read of a pack template over 100 KB (the two world-map templates are 827 KB) and names the `new_slide.py` command instead; a ranged read is allowed | the designer brief: never read a template |
+| `block_batch_slide_write.py` | before a shell command | refuses a shell command that writes slide HTML (redirection, heredoc, `cp` onto a slide path, `sed -i`, a loop writing `.html`) or loops over `new_slide.py`. Engine scripts are allowlisted | `check chunk` fails a slide whose content has no `log_slide.py` record after it was written |
+| `deck_consistency.py` | after a write or edit of `deck-metadata.json` | flags `slide_count` drift against the `NN-*.html` files on disk (the add/remove-a-slide checklist in `phase-7-8-assembly-preview.md`) | `imprimatur check assembly` |
+| `export_gate.py` | before a shell command that runs an exporter | the export door (`gates.export_gate()`): an open annotation, no review round, an unclean fact record, a stale offline stylesheet, staged review edits not applied, a slide not `approved`, no current whole-deck QA (or motion-harness) pass, too many waivers, an unwaived copy FAIL. The hook fails open when the engine cannot run | every exporter runs the same door at entry and fails closed: nothing to add |
+| `export_notify.py` | after a shell command that ran an exporter | a desktop notification when an export finishes, and the deck's waived findings (`waivers.json`) handed back so the hand-off names them | read `waivers.json` at hand-off |
 
-Claude Code reads a different JSON shape per event, and a hook that uses the wrong one is
-recorded as healthy (`hook_success` in the transcript) while its output is silently
-dropped. Both 1.2.0 gates shipped that way and ran for a week doing nothing. The shapes
-this plugin uses, per the hooks reference (2026-09-07):
-
-| Event | Decision | Context |
-|---|---|---|
-| `PreToolUse` | `hookSpecificOutput.permissionDecision: "deny"` + `permissionDecisionReason` | `hookSpecificOutput.additionalContext` |
-| `PostToolUse` | top-level `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` |
-| `SubagentStop` / `Stop` | top-level `decision: "block"` + `reason`; print nothing to allow | `hookSpecificOutput.additionalContext` |
-| `SubagentStart` | none | `hookSpecificOutput.additionalContext` |
-
-`hooks/test_hook_contracts.py` pins these; `scripts/telemetry/hook_probe.py <session>` proves
-them on a real session — a `hook_additional_context` attachment is the only record that the
-model saw the text. After every reinstall, restart Claude Code and either run
-`scripts/telemetry/live_probe.sh` (three headless sessions; needs `claude login`) or do the
-four moves by hand in a fresh session — Edit a slide (expect `STATIC PASS`), try to Write
-one and to Read a `.png` in a deck folder (expect two `BLOCKED (orchestrator lane)`
-errors), spawn an imprimatur agent (it echoes a `PLUGIN=` header) — then run
-`hook_probe.py` on that session. Verified this way for 1.3.0 on 2026-09-07.
+`export_gate.py` and the exporters also read the deck's `fact-record.json` when one exists
+(`scripts/fact_record.py`, written at the start of a refine round): export is refused while the
+last `--check` failed or never ran, or when slide text changed after a clean check.
 
 ## What the designer actually sees
 
-The static verdict is the only per-write feedback. It arrives as a system reminder beside
-every `Write`/`Edit` result on a slide, so a designer fixes a `STATIC FAIL` before moving on
-and never needs to run `validate.py` by hand — if it ever does, the hook is broken and the
-right move is to say so. Browser checks (overflow + collision on every slide, paint on
-chart/pipeline/bespoke slides, logo geometry, gradient contrast, contrast hard-FAILs in the
+The static verdict is the only per-slide feedback: from the hook where the agent runs one,
+else from `imprimatur check slide`. Browser checks (overflow + collision on every slide, paint
+on chart/pipeline/bespoke slides, logo geometry, gradient contrast, contrast hard-FAILs in the
 orchestrator's whole-deck run) happen once per chunk via `qa.py --deck-dir D --files … --json`,
-and the stop gate re-runs them (from cache when nothing changed) before the agent's report
-is accepted.
+and the chunk check re-runs them (from cache when nothing changed) before the report is
+accepted.
 
 ## deck-motion and the hooks
 
@@ -65,10 +53,7 @@ that carry the block. A deck that declined motion at §1 never meets any of this
 
 ## Maintenance
 
-If a script moves or is renamed, update the matching `command` entry in `hooks/hooks.json`.
-Running the skill *without* installing the plugin (a bare symlink into `~/.claude/skills/`)
-means the hooks do not fire — install the plugin. Never keep a second copy of these hooks
-registered in `~/.claude/settings.json`: the pre-plugin copies double-fired on every tool
-call for two weeks and one of them errored on every write. Hook tests live in
-`hooks/test_*.py` and run from `scripts/validate_all.sh` (also `pytest hooks/` via
-`hooks/test_hooks_pytest.py`).
+A binding changes in `pipeline.json → hooks` only; `python3 scripts/build_adapters.py`
+rewrites each adapter's generated hook config, and `build_adapters.py --check` (in
+`validate_all.sh`) fails while one is out of date. Hook tests live in `hooks/test_*.py` and run
+from `scripts/validate_all.sh`.

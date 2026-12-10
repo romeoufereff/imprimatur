@@ -21,11 +21,11 @@
     },
     {
       "label": "Fill-ins",
-      "color": "#F6F6F6"
+      "color": "role:surface"
     },
     {
       "label": "Thankless Tasks",
-      "color": "#F6F6F6"
+      "color": "role:surface"
     }
   ],
   "items": [

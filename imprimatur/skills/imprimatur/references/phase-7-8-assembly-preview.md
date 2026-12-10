@@ -13,6 +13,11 @@ deck_path, `dials`, `deck_brief: "deck-brief.md"`, timestamps — sourced from
 `deck-assembly.md`. The designer never builds the viewer; if a stray `index.html` exists
 from an older run, the script overwrites it.
 
+The same call makes the folder offline (`vendor/tailwind.css`, GSAP, any CDN library a slide
+names) and prints one `offline:` line; exit 2 means no Tailwind CLI and nothing written, a
+`WARNING: … NOT fully offline` names what still needs the network. Details and the proof
+script: `deck-assembly.md`, "Offline by default".
+
 Read `deck-metadata.json` back: `slide_count` must equal the number of `NN-*.html` files
 (the `deck_consistency.py` hook flags drift on every write of this file).
 
@@ -23,7 +28,7 @@ Every item, every time:
 1. Add (`new_slide.py`) or archive (`_archive/<date>/`) the `NN-slug.html` file; update
    `deck-state.json` (`log_slide.py` for an added slide; remove the entry for an archived one).
 2. If numbering shifted, renumber the affected files and their footer page numbers
-   (`new_slide.py --page N` on re-created slides; an `Edit` on the footer otherwise).
+   (`new_slide.py --page N` on re-created slides; an edit on the footer otherwise).
 3. Re-run `assemble_deck.py` — it regenerates the `slides` array and `slide_count`.
 4. `qa.py --deck-dir D --files <touched> --json`; at export, PDF page count must equal `slide_count`.
 5. If the deck has motion (`deck-state.json` → `motion.enabled`): `choreograph.py --deck-dir D

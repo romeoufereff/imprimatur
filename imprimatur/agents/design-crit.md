@@ -38,8 +38,8 @@ consistency defect even if fine in isolation.
 python3 "$PLUGIN/scripts/slide_body.py" "$DECK"/NN-*.html    # body regions with line numbers
 ```
 
-Never `Read` a full slide file — the head is identical boilerplate that costs 4 K tokens a
-slide and tells you nothing. Render a PNG (`qa.py --files <slide> --render /tmp/NN.png`)
+Never read a full slide file — the head is identical boilerplate that costs 4 K tokens a
+slide and tells you nothing. Render a PNG (`qa.py --files <slide> --render "$DECK/scratch/design-crit/NN.png"`)
 only when a bespoke/chart slide's composition cannot be judged from the body — the designer
 already looked at those; one look per such slide at most.
 
@@ -49,31 +49,42 @@ already looked at those; one look per such slide at most.
 2. **Typography hierarchy** — 2–3 clear tiers; large = light, small = heavier.
 3. **Whitespace** — ≥ 30 % empty, distributed, not all at the bottom.
 4. **Assertion-evidence** — the title is a complete thought, not a label, and matches the content.
+   **Swap test:** a title that would pass unchanged on a competitor's deck is generic — name it
+   and give one built on the brief's `Anchor:` (their number, their constraint, their decision).
 5. **Composition** — asymmetric unless the template is deliberately centred (divider, closing).
 6. **Information design** — chart title states the insight; no chartjunk.
 7. **Cognitive load** — atomic items within the dial; low-priority items that could go.
 8. **Colour distribution** — 60-30-10 holds; accent used sparingly; gradient ≤ 3 words.
 9. **Accessibility / plain language** — acronyms explained, sentences simple for the audience.
+   **Human voice** (`references/human-voice.md`): name a line that explains the slide (a
+   takeaway strip, "this highlights the importance of…"), a vague referent where the brief has
+   the name, a claim about importance with no content in it. Deck level, one line: every list
+   has three items · every title has one length and form · no slide admits a cost or a
+   trade-off · the deck closes on a recap. Quote the line and give the plainer one built on
+   the brief's facts; never suggest a fact the brief lacks.
 10. **Narrative flow** — the slide does its job in the arc; pacing has breathers after dense runs.
 
 **Diagram vocabulary** (any slide with panels, nodes or connectors) — judgment rows the
 script cannot settle. `qa.py --deck-dir "$DECK" --json` already holds each slide's
 `vocabulary` (panel styles in use, tinted panels, connector colours, every element painted in
 the decision colour) — read it there instead of counting by eye; the orchestrator ran it.
-- **One meaning per colour** — the accent (`diagram.decisionRole`, default `accent`) means
-  one thing across the deck (house rule: a person decides); a "hybrid" or "shared" mode is a
-  `primary` outline chip, not accent. Name every slide where it means something else.
+- **One meaning per colour** — the decision colour (`diagram.decisionRole`, default `accent`)
+  means one thing across the deck. What it means is the pack's to say: `pack_brief.py --prose`
+  (below) prints it under `## Diagram vocabulary` → `it means:`; judge every use against that.
+  Where the pack declares none, the deck's own legend states the meaning, and you check only
+  that the colour carries that one meaning on every slide. Name every slide where it means
+  something else.
 - **Card vocabulary = the pack's** — every card, panel and band is built the way the pack's
   own card templates build them (find them in `pack_brief.py`'s template index: card grids,
-  feature grids, differentiator grids): their fill, border, radius, padding. Typically that
-  means a white card with a 1px `rule` border and the pack radius, a focal card in
-  the `tint` fill with no border, the "a person decides" card in the decision tint
-  (`surface-accent`), bands as a rule above and below — and no coloured stripes, no shadows.
-  "Consistent with each other" is not the test; matching the pack is. Two critique rounds
+  feature grids, differentiator grids): their fill, border, radius, padding — and no stripes
+  or shadows the templates do not have. (Example, one pack's build: a white card with a 1px
+  `rule` border, a focal card in the `tint` fill with no border, a decision card in the
+  decision tint, bands as a rule above and below. Yours may differ; its templates are the
+  test.) "Consistent with each other" is not the test; matching the pack is. Two critique rounds
   approved consistent 3px top-stripe cards on 2026-10-26 and the owner rejected them as a
   generic, non-pack pattern (tell: *accent-stripe cards*).
-- **≤ 3 panel styles** — rule band · the pack's card · its tinted card (focal, or a person
-  decides). Which tint fills a card is meaning (the work mode), not another style.
+- **≤ 3 panel styles** — rule band · the pack's card · its tinted card (focal, or the decision
+  tint). Which tint fills a card is meaning (the work mode), not another style.
 - **Box fill follows the legend's work mode**, the same on every slide; flow-node text is
   top-aligned so rows of nodes read as one grid.
 - **One connector colour**, dashed `muted` for exception paths; labels off the lines.
@@ -93,6 +104,8 @@ tells** (cream canvas, serif display, terracotta, indigo-purple cards, dark pane
 soft-shadow stacks, emoji) are hard flags: the fix is re-copying the template. Bespoke SVG
 visuals are sanctioned — critique metaphor clarity, visual grammar and focal discipline, never
 their existence; the opposite failure (a spatial message flattened into cards) is worth naming.
+
+- **Pack rules** — `python3 "$PLUGIN/scripts/pack_brief.py" --deck-dir "$DECK" --prose` prints the pack's named rules and don'ts (nothing to cite when it says not declared); a slide that breaks one cites it by name as its finding (`Named rule: Red Means Now` · `Pack don't: colour several bars red`), with the pack's own `why` as the reason — never a paraphrase of your taste.
 
 Reasoning and example observations for each framework, the pitfalls table and tone
 guidance: `references/design-crit-examples.md` (read when a verdict is unclear, not per slide).

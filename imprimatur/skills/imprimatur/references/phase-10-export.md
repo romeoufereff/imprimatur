@@ -4,27 +4,39 @@
 
 Do not proceed unless §9 is clear: a review round is on record (`review.offered` or
 `review.fast_track` in `deck-state.json`), the latest `annotations.json` (if any) has zero
-`open` annotations, `apply_edits.py --check` exits 0, and the user has accepted. If a
-comment is still open, return to §9; if no review round is recorded, §9 has not happened —
-run it. `export_gate.py` enforces the first two mechanically, but reaching the hook with the
-gate unclear means the workflow already went wrong.
+`open` annotations, `apply_edits.py --check` exits 0, every slide is `approved` in
+`deck-state.json`, a whole-deck `qa.py --deck-dir` run passed on the slides as they are now
+(an edit after it makes that pass stale), a motion deck's `motion_harness.py` passed the same
+way, and the user has accepted. If a comment is still open, return to §9; if no review round
+is recorded, §9 has not happened — run it. All but the acceptance are mechanical: every
+exporter runs the door at entry and refuses with the reason and the command that fixes it
+(`bin/imprimatur check export --deck-dir <deck>` runs the same door on its own, and
+`export_gate.py` runs it before the command). Reaching it with the gate unclear means the
+workflow already went wrong.
 
 ## Ask the format — never assume PDF
 
 > *"How do you want the deck delivered — **PDF** (pixel-perfect, presentation-grade, not
 > editable), **PPTX** (fully editable in PowerPoint — text, shapes, diagrams — with minor
-> rendering approximations), or **both**?"*
+> rendering approximations), **HTML** (one offline file that keeps the transitions and
+> motion), or **both** PDF and PPTX?"*
 
 Recommendation: presenting or distributing read-only → PDF (the fidelity reference);
-client/account team will edit or reuse → PPTX (+ PDF as reference); in doubt → both.
+client/account team will edit or reuse → PPTX (+ PDF as reference); a motion deck to send
+as it plays → HTML; in doubt → PDF and PPTX. HTML needs the motion viewer (a deck that said
+yes to motion at §1), so do not offer it on a static deck.
 
 ## Run the export in a subagent
 
-Spawn **one `general-purpose` subagent** (`run_in_background: true`) with a ≤ 2 KB prompt:
+Spawn **one fresh agent, no role brief** (in the background) with a ≤ 2 KB prompt:
 the header block, the chosen format(s), the output filenames below, and the instruction
-*"read `{PLUGIN}/skills/pdf-export/SKILL.md` and/or `{PLUGIN}/skills/pptx-export/SKILL.md`,
-run the export commands, run the verification checklist, and report: file paths, page or
-slide count vs `slide_count`, checklist results, and any `warn:`/fallback lines verbatim."*
+*"read `{PLUGIN}/skills/<format>-export/SKILL.md` for each format, run its export command,
+then its verify command — `verify_pdf_export.py --deck-dir D --pdf <file>` (PDF),
+`ir_preview.py --deck-dir D --pptx <file>` (PPTX), `verify_html_export.py --deck-dir D
+--html <file>` (HTML) — and report per format in the skill's § Report shape: absolute file
+path, page or slide count against the deck's, the verify's PASS or FAIL line with every
+reason, and every warning and fallback line verbatim."* A FAIL is not a delivered file:
+route it (a stale or orphan slide back to §9 or §4b, an exporter bug to its own session).
 Everything the exporter prints — per-slide extraction counts, IR previews, MAE loops —
 stays in that agent's context; you get one report. If the report shows an exporter
 **bug** (not a slide-authoring problem), stop: that is plugin work for a separate session
@@ -42,12 +54,18 @@ python "{PLUGIN}/skills/pdf-export/scripts/batch_convert.py" \
   --slide-selector "#slide" --glob "[0-9]*.html"
 ```
 
+```bash
+python3 "{PLUGIN}/skills/pdf-export/scripts/verify_pdf_export.py" --deck-dir "<deck>/" --pdf "<deck>/<Title>-YYYY-MM-DD.pdf"
+```
+
 Playwright element screenshots, not `page.pdf()`, so no print-media relayout (the cause of
-gradient-text clipping, font substitution and wrap breakage). The slide list comes from
-`deck-state.json` when present; the explicit glob is the fallback that keeps `index.html`
-and `slide-review.html` out. Output: one merged PDF, 20in × 11.25in pages at 192 DPI, matching
-the browser preview. Non-standard selector → pass it to `--slide-selector`. Verify: page
-count == `slide_count`; spot-check first + last page with `qlmanage -t -s 1400`.
+gradient-text clipping, font substitution and wrap breakage). The slide list is the
+`[0-9]*.html` files on disk (the glob keeps `index.html` and `slide-review.html` out;
+`batch_convert.py` does not read `deck-state.json`), so an orphan left on disk becomes a page.
+Output: one merged PDF, 20in × 11.25in pages at 192 DPI, matching the browser preview.
+Non-standard selector → pass it to `--slide-selector`. Verify: PASS from
+`verify_pdf_export.py` — page count against `deck-state.json`, page size, no blank page, each
+page against a fresh render of its slide (`pdf-export/SKILL.md` § Verify).
 
 ## PPTX (`pptx-export`)
 
@@ -60,14 +78,33 @@ Text stays editable at exact positions with the browser's line breaks; cards are
 SVG diagrams become native grouped shapes; gradient covers are native fills. Flags:
 `--native-charts`, `--svg-blip`, `--raster-fallback`. Speaker notes travel only when the
 slide carries them explicitly (`<aside class="notes">` or `<!-- notes: … -->` — see
-`pptx-export/SKILL.md`); plain HTML comments are never exported. Verify with the checklist in
-`pptx-export/SKILL.md` (content-MAE loop + slide count); the final judgment is the user
-opening it in PowerPoint. Tell them: machines without the pack's font family substitute
-fonts (layout holds, glyphs differ); the PDF remains the fidelity reference when both exist.
+`pptx-export/SKILL.md`); plain HTML comments are never exported.
+
+```bash
+python3 "{PLUGIN}/skills/pptx-export/scripts/ir_preview.py" --deck-dir "<deck>/" --pptx "<deck>/<Title>-YYYY-MM-DD.pptx"
+```
+
+Verify: PASS (content-MAE < 60 on every slide, slide count = the deck's); the final judgment
+is the user opening it in PowerPoint. Tell them: machines without the pack's font family
+substitute fonts (layout holds, glyphs differ); the PDF remains the fidelity reference when
+both exist.
+
+## HTML (`html-export`)
+
+```bash
+python3 "{PLUGIN}/skills/html-export/scripts/export_html.py" \
+  --deck-dir "<deck>/" --output "<deck>/<Title>-YYYY-MM-DD.html"
+python3 "{PLUGIN}/skills/html-export/scripts/verify_html_export.py" --deck-dir "<deck>/" --html "<deck>/<Title>-YYYY-MM-DD.html"
+```
+
+One offline file that presents like `index.html`: transitions, motion scenes, keys and the
+`?static=1` fallback. Needs the motion viewer `index.html` (a motion deck). Verify: PASS —
+no network, no console errors, navigation and transitions, per-slide MAE ≤ 1.0, static mode
+(`html-export/SKILL.md` § Verify).
 
 ## Record the artifacts
 
-`deck-metadata.json` → `"exports": { "pdf": "<file>", "pptx": "<file>" }`, whichever were produced.
+`deck-metadata.json` → `"exports": { "pdf": "<file>", "pptx": "<file>", "html": "<file>" }`, whichever were produced.
 
 ## Register the deck in the user's deck index — only if they keep one
 
@@ -92,8 +129,10 @@ pipeline was built against uses `<Slides folder>/🖼️ <Area> Slides MOC.md`, 
 ## Done when
 
 - [ ] Format(s) chosen; each chosen export ran
-- [ ] PDF: page count == `slide_count`, first/last page spot-checked, `Title-YYYY-MM-DD.pdf`
-- [ ] PPTX: slide count == `slide_count`, verification checklist run, user opened it, `Title-YYYY-MM-DD.pptx`
+- [ ] Each format's report in the § Report shape, its verify PASS
+- [ ] PDF: `verify_pdf_export.py` PASS, `Title-YYYY-MM-DD.pdf`
+- [ ] PPTX: `ir_preview.py --pptx` PASS, user opened it, `Title-YYYY-MM-DD.pptx`
+- [ ] HTML: `verify_html_export.py` PASS, `<Title>-YYYY-MM-DD.html`
 - [ ] `deck-metadata.json` → `exports` recorded
 - [ ] Deck index updated and read back (only if the user keeps one)
 - [ ] User confirms the deliverable(s) are ready

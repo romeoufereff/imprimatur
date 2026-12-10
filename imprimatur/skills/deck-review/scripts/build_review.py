@@ -50,6 +50,23 @@ from pathlib import Path
 SLIDE_RE = re.compile(r"^\d{2}-.*\.html$", re.IGNORECASE)
 
 
+def _engine_root() -> Path:
+    """The engine root: the nearest folder above this file that holds scripts/_paths.py
+    (else $IMPRIMATUR_ROOT). A marker, not a parents[N] index: this file has already moved
+    once, and a wrong index resolves to a directory that exists but holds nothing, so the
+    edit panel silently offers no tokens instead of failing."""
+    import os
+    probe = Path(__file__).resolve().parent
+    while not (probe / "scripts" / "_paths.py").is_file():
+        if probe.parent == probe:
+            env = Path(os.environ.get("IMPRIMATUR_ROOT", "/nonexistent"))
+            if (env / "scripts" / "_paths.py").is_file():
+                return env
+            raise RuntimeError(f"No scripts/_paths.py above {Path(__file__).resolve()}; set IMPRIMATUR_ROOT")
+        probe = probe.parent
+    return probe
+
+
 def collect_slides(deck_dir: Path) -> list[dict]:
     files = sorted(
         p for p in deck_dir.iterdir()
@@ -89,15 +106,7 @@ def load_vocabulary() -> dict:
     tokens. If the pack can't be read the panel simply offers nothing — Edit mode
     must never invent a value the design system doesn't sanction.
     """
-    # Anchor on the plugin marker rather than a parents[N] index: this file has already
-    # moved once, and a wrong index resolves to a directory that exists but holds nothing,
-    # so the panel silently offers no tokens instead of failing.
-    probe = Path(__file__).resolve().parent
-    while not (probe / ".claude-plugin").is_dir():
-        if probe.parent == probe:
-            raise RuntimeError(f"No .claude-plugin/ above {Path(__file__).resolve()}")
-        probe = probe.parent
-    scripts = str(probe / "scripts")
+    scripts = str(_engine_root() / "scripts")
     added = scripts not in sys.path
     if added:
         sys.path.insert(0, scripts)
@@ -161,7 +170,21 @@ def render_html(deck_dir: Path, title: str, seed: list | None = None) -> tuple[s
                          ("__OK__", _role("positive", "#1A7F37"))):
         html = html.replace(token, value)
     html = html.replace("/*__DECK_DATA__*/", data_json)
+    # waivers on record (scripts/waivers.py): one pill in the top bar, the list on hover
+    html = html.replace('<span class="pill" id="countPill">0 comments</span>',
+                        '<span class="pill" id="countPill">0 comments</span>' + _waiver_pill(deck_dir), 1)
     return html, len(slides)
+
+
+def _waiver_pill(deck_dir: Path) -> str:
+    """'' or a top-bar pill naming the deck's waivers.json entries, so the reviewer sees
+    every exception on record before signing off."""
+    sys.path.insert(0, str(_engine_root() / "scripts"))
+    try:
+        import waivers
+        return waivers.review_pill_html(str(deck_dir))
+    except Exception:  # noqa: BLE001 — a bad waivers file must not stop the review page
+        return ""
 
 
 def build(deck_dir: Path, out: Path, title: str, seed: list | None = None) -> None:

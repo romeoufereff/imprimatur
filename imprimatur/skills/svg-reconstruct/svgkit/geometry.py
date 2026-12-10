@@ -2,7 +2,7 @@
 
 Compute geometry, never eyeball it. Every radial/arc/segmented shape in this
 package is produced by trigonometry, not hand-tuned path strings — see
-../CLAUDE.md ("Critical Rule: Compute Geometry, Never Eyeball It") for why
+../SKILL.md (compute geometry, never eyeball it) for why
 this module exists: hand-authored arcs are exactly where SVG reconstructions
 break (mismatched angles, flat trapezoids standing in for rounded segments,
 labels that drift off their arc).

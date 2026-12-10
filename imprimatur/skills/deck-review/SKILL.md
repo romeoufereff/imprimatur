@@ -16,9 +16,15 @@ metadata:
 # Deck Review
 
 You run the **visual review and refinement** step. The user looks at the rendered slides,
-clicks elements, and writes what to improve. You turn those comments into precise edits, keep
-the deck brand-compliant, and loop until the user is happy — and only then is the deck allowed
-to move to PDF export.
+clicks elements, and writes what to improve. Those comments become precise edits, the deck
+stays brand-compliant, and the loop runs until the user is happy — and only then is the deck
+allowed to move to export (PDF, PPTX or HTML).
+
+**Who applies a fix and how it is re-checked is not decided here.** It is one table,
+`{PLUGIN}/skills/imprimatur/references/fix-routing.md`: on an imprimatur deck the main session
+applies at most three text-only fixes itself and everything else goes to one `deck-designer`
+pass, with script re-checks; on a foreign deck the session running this skill edits. The
+sections below say what a fix must achieve, whoever applies it.
 
 This replaces vague "looks good / flag issues" acceptance with **element-anchored feedback**.
 
@@ -28,9 +34,9 @@ assembled deck ──▶ generate slide-review.html ──┬─▶ comment on a
                                                 └─▶ EDIT it directly ──────┘         │
                                                     (staged → apply_edits.py)        │
                                                                                      │
-        regenerate harness ◀── re-audit ◀── refine / promote ◀────────────────────────┘
+        regenerate harness ◀── re-check ◀── refine / promote ◀────────────────────────┘
                                                                                      │
-                                             (zero open items + user accepts) ──▶ PDF export
+                                             (zero open items + user accepts) ──▶ export (PDF / PPTX / HTML)
 ```
 
 ---
@@ -90,13 +96,14 @@ improve. **Edit** lets the reviewer change the element themselves — and the ch
 back to you as a precise instruction rather than a description.
 
 An edit is **not** a rival editing path. It is an annotation with a diff attached:
-`"make this bigger"` arrives as `font-size: 37px → 46px (ds-h2)`. You still do the
-real work in the slide source.
+`"make this bigger"` arrives as `font-size: 37px → 46px (ds-h2)`. The real work still
+happens in the slide source, and a staged edit is routed like any targeted ask
+(`fix-routing.md`).
 
 ### What the reviewer can change
 
 Everything in the properties panel is built from the **active design system**, read through
-`../{PLUGIN}/scripts/ds_config.py` (`editor_vocabulary()`), never hardcoded:
+`{PLUGIN}/scripts/ds_config.py` (`editor_vocabulary()`), never hardcoded:
 
 | Control | Vocabulary | Source |
 |---|---|---|
@@ -147,19 +154,22 @@ on the wrong thing.
 ### Promoting an edit — the rule that keeps the deck on-brand
 
 > **The override block is a staging area, never a destination.** Only `open` edits are
-> written; resolving one means you PROMOTED it into the slide's real markup.
+> written; resolving one means it was PROMOTED into the slide's real markup.
 
-For each open edit:
+For each open edit, the promotion must achieve this (on an imprimatur deck the designer
+applies it, in the round's one batch — `fix-routing.md`; hand it the edit's id, `decl` and
+`intent`):
 
-1. Read its `decl` and `intent`. `intent` says what the reviewer meant in the pack's own
-   language (`type step -> ds-h2`, `gradient text -> ds-brand`, `moved -24px x / 16px y`).
-2. Make the change **properly in the source**: a token class (`text-ds-h2`,
-   `bg-ds-brand`), a grid or flex correction for a move, a real width — never by pasting
-   the override's `!important` declarations into the markup. A `translate` is the reviewer
-   showing you where the element belongs; the fix is usually the layout, not a transform.
-3. Run **brand-audit** on the slide. An edit that can only be satisfied off-brand is
-   `declined` with a reason, exactly like a comment.
-4. Mark it resolved, with a note on stdin saying what you folded in:
+1. `intent` says what the reviewer meant in the pack's own language (`type step -> ds-h2`,
+   `gradient text -> ds-brand`, `moved -24px x / 16px y`); `decl` is the CSS reproducing it.
+2. The change lands **properly in the source**: a token class (`text-ds-h2`,
+   `bg-ds-brand`), a grid or flex correction for a move, a real width — never the
+   override's `!important` declarations pasted into the markup. A `translate` is the
+   reviewer showing where the element belongs; the fix is usually the layout, not a transform.
+3. The re-check is the routing table's (`qa.py --deck-dir D --files <touched> --json`). An
+   edit that can only be satisfied off-brand is `declined` with a reason, exactly like a
+   comment.
+4. It is marked resolved, with a note on stdin saying what was folded in:
    ```bash
    echo "promoted to text-ds-h2 on the subhead" | python3 \
      "{PLUGIN}/skills/deck-review/scripts/annotations.py" \
@@ -168,13 +178,13 @@ For each open edit:
 5. Re-run `apply_edits.py` — the promoted rule drops out of the block on its own, and the
    block disappears when the last one goes.
 
-Never resolve an edit you have not actually folded into the markup: the override vanishes
-with it and the reviewer's change is silently lost.
+Never resolve an edit that has not actually been folded into the markup: the override
+vanishes with it and the reviewer's change is silently lost.
 
 ### The gate
 
 `export_gate.py` already blocks any export while an annotation is `open`, and a staged edit
-is open until promoted — so the deck cannot reach PDF or PPTX carrying an override block.
+is open until promoted — so the deck cannot reach PDF, PPTX or HTML carrying an override block.
 Before declaring a deck review-clean, `apply_edits.py --check` must exit 0.
 
 ---
@@ -236,43 +246,62 @@ An **edit** is the same shape plus three fields:
 
 ## 4 · Refine — the hybrid loop
 
-For each `open` annotation, first **classify** the ask, then act. Always honor the deck's taste
-dials and anti-slop tells (`{PLUGIN}/skills/imprimatur/references/taste-dials.md`,
-`{PLUGIN}/skills/imprimatur/references/anti-slop-tells.md`) and
-read `deck-brief.md` for the deck's voice and anti-references.
+**Record the facts first.** Before the first edit of a round:
 
-### Targeted asks → direct edit + brand-audit re-check
-Re-wording, resizing within the type scale, recoloring to a token, moving/removing an element,
-fixing a number, tightening copy, swapping an icon. These touch one element and don't change the
-slide's structure.
+```bash
+python3 "{PLUGIN}/scripts/fact_record.py" --deck-dir "<deck>" --before
+```
 
-1. Open `slide_file` and find the element. **`text_snippet` is whitespace-normalized** (the
+It records every slide's title, figures (currency, percentages, units, dates) and names
+(multi-word names, acronyms, quoted text). After the round's last edit, `--check` fails on
+any of them gone or altered, until each is restored or given a reason of its own —
+`echo "<why>" | fact_record.py --deck-dir "<deck>" --reason <id>` (a removed slide:
+`--reason-slide <file>`). One reason names one item; a repeated or empty one is refused, so
+quote the annotation that asked for the change. An item that moved to another slide is
+reported, not failed. `export_gate.py` blocks export while the last check failed or the text
+changed after it; a new `--before` is refused until the previous round's check is clean.
+
+For each `open` annotation, first **classify** the ask — text only, targeted, structural, or
+off-brand — then route the round as one batch by
+`{PLUGIN}/skills/imprimatur/references/fix-routing.md`, which says who edits and how each
+kind is re-checked. Whoever edits honours the deck's taste dials and anti-slop tells
+(`{PLUGIN}/skills/imprimatur/references/taste-dials.md`,
+`{PLUGIN}/skills/imprimatur/references/anti-slop-tells.md`) and `deck-brief.md`'s voice and
+anti-references.
+
+### Text-only and targeted asks — what the fix must achieve
+Re-wording, fixing a number, tightening copy (text only); resizing within the type scale,
+recoloring to a token, moving/removing an element, swapping an icon (targeted). These touch one
+element and don't change the slide's structure.
+
+1. Find the element in `slide_file`. **`text_snippet` is whitespace-normalized** (the
    harness collapses runs of whitespace to single spaces), so don't expect it to match the raw
    source verbatim — the HTML has line breaks, indentation, and sometimes inline tags (`<span>`,
    `<br>`) splitting the text. Search for a **distinctive 3–6 word fragment** of the snippet rather
    than the whole string, then confirm you have the right node using `tag`, the `classes`, and the
    `selector` path (e.g. `selector` ending in `li:nth-of-type(2)` tells you which sibling). If a
    fragment is ambiguous, walk the `selector` structurally.
-2. Make the **minimal** edit that satisfies the comment. Stay inside the design system — tokens
-   only, weights 300/400/700, body ≥20px, gradient ≤3 accent words, etc.
-3. Run **brand-audit** on that slide (its `validate.py` pre-pass + the checklist). It must
-   pass before you mark the annotation `resolved`. If the edit pushed density over the dial budget
-   or broke a rule, fix it now — don't ship a regression to satisfy a comment.
+2. The edit is the **minimal** one that satisfies the comment. It stays inside the design
+   system — tokens only, the pack's allowed weights and type floors, its gradient-text limit,
+   etc. (the values come from the active pack: `pack_brief.py --deck-dir "<deck>"`).
+3. The re-check in the routing table passes before the annotation is marked `resolved`. An
+   edit that pushed density over the dial budget or broke a rule is fixed in the same pass —
+   never ship a regression to satisfy a comment.
 
-### Structural asks → route through deck-designer
+### Structural asks — what the fix must achieve
 "Turn these 4 cards into a 2-column AS-IS/TO-BE", "split this into two slides", "this should be a
 chart / a bespoke diagram", "reorder the slide", "this needs a different template". These change
 layout or visual mode.
 
-1. Treat the comment as a **brief delta** for that slide and hand it to **deck-designer** (which
-   re-selects a template or authors a bespoke SVG), then run **brand-audit** → **design-crit**
-   per the normal revision loop. If the requested visual is (or becomes) a donut / pie / gauge /
+1. The comment is a **brief delta** for that slide, for **deck-designer** (which re-selects a
+   template or authors a bespoke SVG); the re-check, including which auditor rows are asked
+   again, is the routing table's. If the requested visual is (or becomes) a donut / pie / gauge /
    **cycle / ring** / hub-spoke / funnel / pyramid / chevron-process / matrix / venn / roadmap
    shape, deck-designer must delegate to `{PLUGIN}/skills/svg-reconstruct/` per its Bespoke SVG rules —
    it computes node positions, arc gaps, and **arrowhead landings** by trigonometry. This applies
    mid-review too: a hand-tuned ring cost a real deck 3 revision rounds (triangle → guide ring →
    arrowhead geometry) because this routing was skipped while deck-review was the active context.
-2. Mark `resolved` once the new version passes both audits.
+2. Mark `resolved` once the new version passes the routing table's re-check.
 
 ### When you won't apply a comment
 If a comment conflicts with a brand rule, the audience, or the deck brief (e.g. "make the body
@@ -280,7 +309,7 @@ text 10px", "use red for emphasis everywhere"), mark it `declined` with a one-li
 surface it to the orchestrator/user rather than silently dropping it.
 
 **Record what you did.** For every annotation, set `status` and add a short `resolution` note
-("reworded title to assertion", "split into 03a/03b", "declined: 12px below the 14px floor").
+("reworded title to assertion", "split into 03a/03b", "declined: 12px is below the pack's type floor").
 Write the updated annotations back so the next harness shows the resolved badges (green).
 
 **Use the bundled CLI — never write ad-hoc scripts for this.** `scripts/annotations.py`
@@ -292,7 +321,7 @@ python3 "{PLUGIN}/skills/deck-review/scripts/annotations.py" --file "<deck>/anno
 python3 "{PLUGIN}/skills/deck-review/scripts/annotations.py" --file "<deck>/annotations.json" show a7
 echo "Reworded title to an assertion; re-audited, passes." | \
   python3 "{PLUGIN}/skills/deck-review/scripts/annotations.py" --file "<deck>/annotations.json" resolve a7
-echo "12px is below the 14px floor — kept at 14px." | \
+echo "12px is below the pack's type floor (typography.minFontSizePx) — kept at the floor." | \
   python3 "{PLUGIN}/skills/deck-review/scripts/annotations.py" --file "<deck>/annotations.json" decline a8
 ```
 
@@ -307,12 +336,13 @@ Playwright snippets:
 
 ```bash
 # WebKit screenshot (Safari engine — catches SVG/gradient bugs Chromium tolerates):
-python3 "{PLUGIN}/skills/deck-review/scripts/render.py" "<deck>/02-slide.html" --out /tmp/s.png
+python3 "{PLUGIN}/skills/deck-review/scripts/render.py" "<deck>/02-slide.html" --out "<deck>/scratch/review/s.png"
 # Zoomed crop for connector/arrowhead geometry:
-python3 "{PLUGIN}/skills/deck-review/scripts/render.py" "<deck>/02-slide.html" --out /tmp/zoom.png \
+python3 "{PLUGIN}/skills/deck-review/scripts/render.py" "<deck>/02-slide.html" --out "<deck>/scratch/review/zoom.png" \
   --crop 680,280,580,340 --zoom 3
 # Pixel-sample a column to PROVE a stroke/gap exists (this caught the Safari
-# zero-width-bbox gradient bug — see design-system references/known-issues.md §5):
+# zero-width-bbox gradient bug — see {PLUGIN}/skills/imprimatur/references/design-craft.md
+# § Rules for all SVG, and §5 of {PACK}/references/known-issues.md where the pack keeps one):
 python3 "{PLUGIN}/skills/deck-review/scripts/render.py" "<deck>/02-slide.html" \
   --sample-column 960 --sample-range 500,620
 ```
@@ -320,12 +350,14 @@ python3 "{PLUGIN}/skills/deck-review/scripts/render.py" "<deck>/02-slide.html" \
 1. **Numeric proof:** load the slide in Playwright at 1920×1080 and compare
    `getBoundingClientRect()` values of the paired elements — for "center A against B" the
    vertical-center diff must be **0px**. If two columns must share row alignment, restructure
-   into one shared grid (design-system SKILL.md § Layout rules) instead of nudging margins
+   into one shared grid (`{PLUGIN}/skills/imprimatur/references/design-craft.md` § Layout rules) instead of nudging margins
    until it "looks close".
-2. **Visual artifact:** render just that slide to PDF (pdf-export, single-file glob), then
-   `qlmanage -t -s 1400 -o <dir> <pdf>` for a thumbnail you can show the user. The macOS
-   Quick Look thumbnail is the reliable render; browser-preview screenshot tools have produced
-   wrong-scale captures and must not be the basis of an "it's aligned now" claim.
+2. **Visual artifact:** the scripted render of that slide at its native 1920×1080
+   (`render.py … --out "<deck>/scratch/review/NN.png"` above) is the picture you show the
+   user; browser-preview screenshot tools have produced wrong-scale captures and must not be
+   the basis of an "it's aligned now" claim. Optional, macOS only, after that: a Quick Look
+   thumbnail of the slide's single-page PDF (pdf-export, single-file glob, then
+   `qlmanage -t -s 1400 -o <dir> <pdf>`) when the user wants to see the PDF itself.
 
 Never tell the user an alignment fix "looks right" based on squinting at a thumbnail — a real
 review caught up to 38px of drift behind a claim like that. Run the measurement, then show
@@ -333,29 +365,30 @@ the thumbnail.
 
 ### Step-by-step mode (on request)
 
-When the user asks to go comment-by-comment ("do it step by step"), switch cadence:
+When the user asks to go comment-by-comment ("do it step by step"), switch cadence (the
+routing stays `fix-routing.md`'s, one ask per round trip):
 
 1. Apply exactly **one** comment.
-2. Validate + measure (proof standard above), render that one slide, show the thumbnail.
+2. Measure (proof standard above), render that one slide, show the thumbnail.
 3. Wait for the user's confirmation before touching the next comment.
 4. Live-chat follow-ups during a step ("now make it 36px", "also move that box down") belong
    to the same annotation — fold them into its `resolution` note rather than minting new IDs.
 
 ---
 
-## 5 · Re-review and the PDF gate
+## 5 · Re-review and the export gate
 
 After a refine round:
 
 1. **Re-run `apply_edits.py`** (§2) so promoted edits drop out of the override block and any new
-   ones are materialised, then **regenerate** `slide-review.html` (step 1) so the user sees the
+   ones are materialised, **run `fact_record.py --check`** (§4) until it passes, then **regenerate** `slide-review.html` (step 1) so the user sees the
    updated slides with resolved comments marked. Ask them to review again — they may close out comments, reopen some, or add new.
 2. **Loop** until there are **no `open` annotations** and the user explicitly accepts.
-3. Only then is the deck cleared for **pdf-export**. The orchestrator owns the actual gate; your
+3. Only then is the deck cleared for export (**pdf-export**, **pptx-export** or **html-export**). The orchestrator owns the actual gate; your
    job is to report the deck as "review-clean" (zero open) or "still has N open comments".
 
-Never let a deck go to PDF with open comments — the whole point of this step is that the printed
-deck reflects the user's markups. And never let one go to PDF still carrying a
+Never let a deck go to export (PDF, PPTX or HTML) with open comments — the whole point of this
+step is that the exported deck reflects the user's markups. And never let one go to export still carrying a
 `<style id="deck-review-edits">` block: `apply_edits.py --check` must exit 0, which it does only
 once every staged edit has been promoted into real source.
 
@@ -366,14 +399,15 @@ once every staged edit has been promoted into real source.
 ```
 orchestrator (assembles deck, owns the gate)
   └─▶ §8 HTML preview (orchestrator, inline)
-       └─▶ YOU: deck-review (generate harness → read annotations → refine → re-review)
-            ├─▶ brand-audit        (re-check every touched slide)
-            └─▶ deck-designer → audits  (structural asks only)
-                 └─▶ [zero open + accepted] ──▶ pdf-export
+       └─▶ YOU: deck-review (generate harness → read annotations → route → re-review)
+            ├─▶ ≤ 3 text-only fixes: your own Edits      ┐ re-check: qa.py --files <touched>
+            └─▶ everything else: one deck-designer pass  ┘ (auditor rows only where layout changed)
+                 └─▶ [zero open + accepted] ──▶ pdf-export / pptx-export / html-export
 ```
 
-You don't decide the deck is done — the user does, by clearing their comments. You make their
-comments real, keep the deck on-brand, and hold the line on the PDF gate.
+You don't decide the deck is done — the user does, by clearing their comments. You see their
+comments made real, keep the deck on-brand, and hold the line on the export gate. Routing:
+`{PLUGIN}/skills/imprimatur/references/fix-routing.md`.
 
 ## Motion decks
 
@@ -394,7 +428,8 @@ engine, usually a colleague's — gets the same judgment through a different loo
 prompt and no `plan_check.py`/`qa.py`, merge the findings into one file, ask the owner for
 ≤ 4 rulings (depth, what the accent means, layout only or copy too, cover), rebuild in a
 separate per-slide stylesheet, re-critique once, then QA with `scripts/qa_deck.py` until
-every finding is fixed or accepted with a reason. The reference also lists the CSS traps of
+every finding is fixed or accepted with a reason; here the session running this skill edits
+(`fix-routing.md` § Foreign deck). The reference also lists the CSS traps of
 restyling someone else's stylesheet (id-keyed rules, `:not()`/`:has()` specificity, latent
 `gap`, a wider brand font in fixed boxes and the one type-scale factor, cover geometry,
 class-token stripping, the last `</body>`, `pipefail`, the one short card, padding for new

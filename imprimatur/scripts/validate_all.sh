@@ -43,6 +43,12 @@ echo "${bold}Imprimatur — full check${off}"
 echo "  plugin: $PLUGIN"
 "$PY" "$HERE/ds_config.py" | sed 's/^/  /'
 echo
+# The pack under test is whatever ds_config resolves (DECK_DESIGN_SYSTEM, else the default
+# pack inside the engine folder, design-system/). The browser checks and the acceptance run below used to glob the
+# sibling folder by name, so pointing the env at another pack judged one pack's slides by
+# another pack's rules (2026-10-28).
+PACK_ROOT="$("$PY" -c "import sys; sys.path.insert(0, '$HERE'); from ds_config import load; print(load().root)" 2>/dev/null)"
+[[ -n "$PACK_ROOT" ]] || PACK_ROOT="$PLUGIN/design-system"
 
 # ── 1. structure ──────────────────────────────────────────────────────────
 # Every skill must be exactly one SKILL.md at skills/<name>/, with frontmatter the
@@ -90,6 +96,20 @@ for b in bad:
 print(f"{len(found)} agent(s), {len(bad)} problem(s)")
 sys.exit(1 if bad else 0)
 EOF
+# One manifest, every agent: the generated adapter files are what pipeline.json writes now, and
+# what every agent reads (engine, roles, skills) names no agent, model or agent tool (stage 4).
+stage "adapters generated from pipeline.json"  "$PY" "$HERE/build_adapters.py" --check
+stage "adapters: drift caught, briefs verbatim" "$PY" "$HERE/test_adapters.py"
+stage "neutral hook runner: bindings, real checks, fail-open" "$PY" "$PLUGIN/hooks/test_dispatch.py"
+stage "Codex hooks: config and translator (from its docs)" "$PY" "$PLUGIN/hooks/test_codex_hook.py"
+stage "Pi / oh-my-pi extension contract (from their docs)" "$PY" "$PLUGIN/adapters/pi/test_extension.py"
+stage "MCP server: doctor, next, check over stdio" "$PY" "$HERE/test_mcp_server.py"
+stage "engine, roles, skills name no agent"    "$PY" "$HERE/check_agent_neutral.py"
+stage "agent-neutral lint: seeded words FAIL"  "$PY" "$HERE/test_check_agent_neutral.py"
+# The prose that tells agents how to use the code: dangling plugin paths, malformed roots,
+# stale agent/hook/recipe/format counts, one pack's values written as rules (2026-12-01).
+stage "skill docs match the code" "$PY" "$HERE/check_skill_docs.py"
+stage "skill-doc lint: seeded drift FAILs" "$PY" "$HERE/test_check_skill_docs.py"
 
 # ── 2. the engine must not know a brand ───────────────────────────────────
 # Nothing ever checked that the engine obeys its own brand-agnosticism rule, which is
@@ -97,6 +117,9 @@ EOF
 echo
 echo "${bold}brand firewall${off}"
 stage "no unexplained hexes in engine code" "$PY" "$HERE/check_engine_clean.py"
+# The public snapshot strips the client packs; their names must not sit in the text that
+# ships either (publish/manifest.json says which; a checkout without it passes).
+stage "no client names in published text" "$PY" "$HERE/check_client_names.py"
 
 # ── 3. the pack ───────────────────────────────────────────────────────────
 echo
@@ -112,21 +135,27 @@ if [[ $FAST -eq 0 ]]; then
   # No mapfile here: macOS ships bash 3.2. Plain globbing, with nullglob so an absent
   # directory yields nothing rather than a literal pattern.
   shopt -s nullglob
-  SLIDES=( "$REPO"/imprimatur-design-system/templates/*.html \
-           "$REPO"/imprimatur-design-system/charts/*.html \
-           "$REPO"/imprimatur-design-system/snippets/*.html )
+  SLIDES=( "$PACK_ROOT"/templates/*.html \
+           "$PACK_ROOT"/charts/*.html \
+           "$PACK_ROOT"/snippets/*.html )
   shopt -u nullglob
   if [[ ${#SLIDES[@]} -eq 0 ]]; then
-    echo "  ${red}✗${off} no slides found under $REPO/imprimatur-design-system"
+    echo "  ${red}✗${off} no slides found under $PACK_ROOT"
     fail=$((fail+1))
   else
     stage "WCAG AA contrast"         "$PY" "$HERE/check_contrast.py" "${SLIDES[@]}"
     stage "canvas bounds+collisions" "$PY" "$HERE/check_overflow.py" "${SLIDES[@]}"
     stage "silent paint"             "$PY" "$HERE/check_paint.py"    "${SLIDES[@]}"
+    # Stragglers, one-word heading tails, flat type ramp: WARN unless the pack's textLayout
+    # gates a rule, so this stage fails only on a pack that has asked for it.
+    stage "line breaks + type ramp"  "$PY" "$HERE/check_text_layout.py" "${SLIDES[@]}"
   fi
 else
   echo "  ${dim}- browser checks skipped (--fast)${off}"
 fi
+# Template sample copy (check_copy.py, template mode): placeholders are a template's job; a
+# banned phrase is a WARN for the pack owner (the deck run FAILs whatever a slide keeps).
+stage "copy lint: template sample copy" "$PY" "$HERE/check_copy.py" --templates
 stage "audit eval: recall + precision" "$PY" "$HERE/run_evals.py" audit
 # log_slide.py --deviation (1.6.5): a revision round's --append calls keep one line per slide
 stage "bookkeeping eval: one Deviations line per slide" "$PY" "$HERE/run_evals.py" bookkeeping
@@ -148,13 +177,30 @@ if [[ $FAST -eq 0 ]]; then
 fi
 stage "acceptance: templates pass, fixture fails" \
   "$PY" "$PLUGIN/skills/design-system-forge/scripts/verify_pack.py" \
-  --pack "$REPO/imprimatur-design-system" --orchestrator "$PLUGIN"
+  --pack "$PACK_ROOT" --orchestrator "$PLUGIN"
 
 # ── 4. the gates themselves ───────────────────────────────────────────────
 # A gate that cannot fail is worse than no gate, so the gates have their own tests.
 echo
 echo "${bold}gates${off}"
 stage "export gate"             "$PY" "$PLUGIN/hooks/test_export_gate.py"
+stage "imprimatur next: every step, never past a failed check" "$PY" "$HERE/test_next.py"
+if [[ $FAST -eq 0 ]]; then
+  stage "gates without hooks: check, door, exporters" "$PY" "$HERE/test_gates.py"
+else
+  stage "gates without hooks (no browser)" "$PY" "$HERE/test_gates.py" --no-browser
+fi
+# The conformance kit (stage 5): the reference deck is what the ACME templates give now, and
+# the engine part holds — the good path to a verified PDF, the reference QA reproduced, one
+# planted defect per gate refused by the check and by the exporter. Uses ACME whatever pack is
+# under test; prints SKIP in a checkout without it.
+stage "conformance: reference deck current" "$PY" "$PLUGIN/conformance/build_reference.py" --check
+if [[ $FAST -eq 0 ]]; then
+  stage "conformance kit: good path, reference QA, planted defects" "$PY" "$PLUGIN/conformance/run_conformance.py"
+else
+  stage "conformance kit (no browser)" "$PY" "$PLUGIN/conformance/run_conformance.py" --no-browser
+fi
+stage "export summary (waivers)" "$PY" "$PLUGIN/hooks/test_export_notify.py"
 stage "batch-slide-write block" "$PY" "$PLUGIN/hooks/test_block_batch_slide_write.py"
 stage "static write check (hook JSON)" "$PY" "$PLUGIN/hooks/test_slide_write_check.py"
 stage "designer stop gate"      "$PY" "$PLUGIN/hooks/test_designer_stop_gate.py"
@@ -163,13 +209,89 @@ stage "orchestrator lane guard" "$PY" "$PLUGIN/hooks/test_orchestrator_guard.py"
 stage "agent header injection"  "$PY" "$PLUGIN/hooks/test_agent_header.py"
 stage "hook output contracts (from the docs)" "$PY" "$PLUGIN/hooks/test_hook_contracts.py"
 stage "pack resolution from deck-state"  "$PY" "$PLUGIN/hooks/test_ds_config_deck_state.py"
+# 1.10: the engine finds itself and its default pack with no install manifest beside it.
+stage "doctor: this install is ready"    "$PY" "$PLUGIN/bin/imprimatur" doctor
+if [[ $FAST -eq 0 ]]; then
+  stage "engine runs from a bare copy"   "$PY" "$HERE/test_portable_root.py"
+else
+  stage "engine runs from a bare copy (no browser)" "$PY" "$HERE/test_portable_root.py" --no-browser
+fi
+stage "no symlinks tracked" bash -c '! git -C "$1" ls-files -s 2>/dev/null | grep "^120000"' _ "$REPO"
 stage "engine helper scripts smoke" "$PY" "$HERE/test_helpers.py"
+# Forge layers: prose (named rules, brief budget), surface rhythm (plan_check), evidence tags,
+# DESIGN.md and site probes, fidelity diff. Local fixtures only; the site probe and the
+# rendered fidelity pairs need the browser.
+if [[ $FAST -eq 0 ]]; then
+  stage "forge: prose, surface rhythm, evidence tags, site probe, fidelity" "$PY" "$PLUGIN/skills/design-system-forge/scripts/test_forge.py"
+else
+  stage "forge layers (no browser)" "$PY" "$PLUGIN/skills/design-system-forge/scripts/test_forge.py" --no-browser
+fi
+# Copy lint, line breaks + type ramp, waivers (2026-11-30): the pure rules always; the seeded
+# render (straggler, heading tail, flat ramp vs its fixed twin) and qa.py with and without a
+# waiver on a scratch deck from the pack's own content template only in the full run.
+if [[ $FAST -eq 0 ]]; then
+  stage "copy lint, text layout, waivers"  "$PY" "$HERE/test_text_checks.py"
+else
+  stage "copy lint, text layout, waivers (no browser)" "$PY" "$HERE/test_text_checks.py" --no-browser
+fi
+# Facts survive a restyle or a refine round (fact_record.py, read by the export gate); the deck
+# idea's anchor and swap test (plan_check.py) and the titles-only read (narrative_brief.py).
+stage "fact record: restyle keeps, changes named" "$PY" "$HERE/test_fact_record.py"
+stage "deck idea + titles-only read"     "$PY" "$HERE/test_deck_idea.py"
+if [[ $FAST -eq 0 ]]; then
+  stage "blind crit: evidence gate, verdict rule, render" "$PY" "$HERE/test_blind_crit.py"
+else
+  stage "blind crit (no browser)"        "$PY" "$HERE/test_blind_crit.py" --no-browser
+fi
 if [[ $FAST -eq 0 ]]; then
   stage "deck-motion: viewer, choreography, static equivalence" "$PY" "$HERE/test_motion.py"
 else
   stage "deck-motion (no browser)" "$PY" "$HERE/test_motion.py" --no-browser
 fi
-stage "pptx-export unit tests (svg2shapes, fonts)" env -C "$PLUGIN/skills/pptx-export" "$PY" -m pytest tests/ -q -p no:cacheprovider
+# The motion vocabulary as data (scripts/motion/gestures.json) must match the runtime, the
+# choreographer and the personality tables, or the director and the critic read a fiction.
+stage "gesture catalogue matches the code" "$PY" "$HERE/check_gestures.py"
+stage "gesture lint: seeded drift FAILs" "$PY" "$HERE/test_check_gestures.py"
+if [[ $FAST -eq 0 ]]; then
+  # motion_harness.py: dead stretch, text overlap during the build, frame-hash baseline
+  stage "motion harness: pace, overlap, baseline" "$PY" "$HERE/test_motion_harness.py"
+  # hero stills + image-filled titles (check_hero.py): seeded FAILs, and the PPTX ink fallback
+  stage "hero eval: still, text-safe, ink fallback" "$PY" "$HERE/test_check_hero.py"
+fi
+# A folder deck plays with no network (deck_offline.py, run by assemble_deck.py). Always: every
+# template goes offline and back byte for byte, the refusals, exit 2 with nothing written when
+# there is no Tailwind CLI. With node: the compile, the vendoring, the stale-stylesheet check.
+# Full run: verify_offline_deck.py on a scratch deck from the pack's own templates with the
+# network blocked (0 requests leave the folder, 0 console errors, every slide within the
+# html-export threshold of its CDN twin, motion played), and the same deck turned back to CDN
+# must FAIL it.
+if [[ $FAST -eq 0 ]]; then
+  stage "offline deck: no request leaves the folder" "$PY" "$HERE/test_deck_offline.py"
+  # The single-file export of a deck with two carried pairs (one with its own transform): planned,
+  # exported, verify_html_export.py, a key-press walk 1 → 4 → 1 with the element on show in every
+  # frame. The test's own scratch deck only: it calls export_html.build() without the export gate
+  # (a test deck has no review round), so it is never pointed at a deck.
+  stage "html export: carried pairs, verified and walked" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_carry.py"
+else
+  stage "offline deck (no browser)"      "$PY" "$HERE/test_deck_offline.py" --no-browser
+fi
+stage "pptx-export unit tests (svg2shapes, fonts, verify)" env -C "$PLUGIN/skills/pptx-export" "$PY" -m pytest tests/ -q -p no:cacheprovider
+# PDF export verify (verify_pdf_export.py): count, page size and blank pages on drawn PDFs always;
+# a real batch_convert.py export, swapped pages and a slide edited after the export in the full run.
+if [[ $FAST -eq 0 ]]; then
+  stage "pdf export verify: count, size, blank, page = slide" "$PY" "$PLUGIN/skills/pdf-export/scripts/test_verify_pdf_export.py"
+else
+  stage "pdf export verify (no browser)" "$PY" "$PLUGIN/skills/pdf-export/scripts/test_verify_pdf_export.py" --no-browser
+fi
+# Eval fixtures and graders (run_evals.py): the critic calibration deck still holds exactly its
+# seeded defects (fixture rot), and the critic-report parsers and the review end-state grader
+# still read canned reports the way they did when the baseline was recorded.
+if [[ $FAST -eq 0 ]]; then
+  stage "critic fixture: seeds intact, clean slides pass" "$PY" "$HERE/run_evals.py" critic-fixture
+else
+  stage "critic fixture (no browser)" "$PY" "$HERE/run_evals.py" critic-fixture --no-browser
+fi
+stage "eval graders: critic parsers, review end state" "$PY" "$HERE/test_eval_graders.py"
 stage "svg-reconstruct unit tests" env -C "$PLUGIN/skills/svg-reconstruct" "$PY" -m pytest tests/ -q
 stage "svg recipes build"       env -C "$PLUGIN/skills/svg-reconstruct" "$PY" -c '
 import sys, glob, json; sys.path.insert(0, ".")

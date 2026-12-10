@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ACME Deck System Slide</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        'acme-primary': '#416180',
+        'acme-primary-mid': '#597ea3',
+        'acme-accent': '#749dc4',
+        'acme-deep': '#1d2d3d',
+        'acme-support-1': '#5d5d60',
+        'acme-support-2': '#98989b',
+        'acme-ink': '#1d1f20',
+        'acme-body': '#424244',
+        'acme-muted': '#5d5d60',
+        'acme-muted-soft': '#7a7a7d',
+        'acme-rule': '#d4d4d7',
+        'acme-tint': '#f5f5f8',
+        'acme-surface': '#e9e9ea',
+        'acme-white': '#ffffff',
+      },
+
+      fontFamily: {
+        acme: ["Barlow", "system-ui", "-apple-system", "sans-serif"],
+      },
+
+      fontSize: {
+        'acme-display': ['288px', { lineHeight: '0.95', fontWeight: '600' }],
+        'acme-section': ['120px', { lineHeight: '1.0', fontWeight: '600' }],
+        'acme-title': ['96px', { lineHeight: '1.05', fontWeight: '600' }],
+        'acme-h2': ['40px', { lineHeight: '1.15', fontWeight: '600' }],
+        'acme-h3': ['34px', { lineHeight: '1.2', fontWeight: '600' }],
+        'acme-metric': ['432px', { lineHeight: '1.0', fontWeight: '600' }],
+        'acme-lead': ['34px', { lineHeight: '1.4', fontWeight: '400' }],
+        'acme-subhead': ['40px', { lineHeight: '1.3', fontWeight: '700' }],
+        'acme-body-sm': ['28px', { lineHeight: '1.4', fontWeight: '400' }],
+        'acme-label': ['24px', { lineHeight: '1.3', fontWeight: '500' }],
+        'acme-eyebrow': ['24px', { lineHeight: '1.3', fontWeight: '500' }],
+        'acme-caption': ['24px', { lineHeight: '1.3', fontWeight: '400' }],
+      },
+
+      letterSpacing: {
+        'acme-eyebrow': '0.08em',
+        'acme-label': '0.08em',
+      },
+
+      borderRadius: {
+        'acme-sm': '2px',
+        'acme-md': '4px',
+        'acme-lg': '7px',
+      },
+    },
+  },
+};
+</script>
+
+<style>
+  html, body {
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#111;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #slide {
+    width:1920px; height:1080px; position:relative; overflow:hidden; font-family:Barlow, system-ui, -apple-system, sans-serif;
+    flex-shrink:0;
+  }
+  /* transform-origin defaults to center — correct for flex centering on html/body */
+  .gradient-text {
+    background:linear-gradient(60deg, #416180 0%, #416180 100%);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+  }
+</style>
+</head>
+<body>
+
+<div id="slide" data-template="29-edge-blur" class="bg-acme-tint">
+
+  <!-- The photograph (a data: URI ≤ 400 KB, heroStill.maxBytes) fades into the text area through
+       four stepped blur layers: each blurs what is behind it inside its own band, so the blur
+       ramps up toward the text. Radii 1.5 / 3 / 5 / 7 px compound to √(Σr²) ≈ 9.2 px — inside the
+       10 px cap (check_hero.py). PDF shows it as rendered. PPTX does NOT: the photo exports as a
+       picture of itself with a hard right edge — the backdrop blurs and the fade are dropped
+       (measured: the band's last 100 px read 77–81 on blue where the browser shows 182–239);
+       the text beside it stays editable. Use it where the PDF is the deliverable. -->
+  <div data-hero-still role="img" aria-label="Photograph placeholder in the brand blues" class="absolute left-0 top-0 bottom-0 w-[1100px]"
+       style="background:url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAA2AGADASIAAhEBAxEB/8QAHAAAAgIDAQEAAAAAAAAAAAAABAUAAwECBgcI/8QAIBAAAQUBAQADAQEAAAAAAAAAAAECAwQhMREFQWESE//EABkBAAMBAQEAAAAAAAAAAAAAAAIDBAEABf/EABcRAQEBAQAAAAAAAAAAAAAAAAABAhH/2gAMAwEAAhEDEQA/APnUhDJ6SFs0IiKGhMKGwNG1k4MqzeANVo1qx8HZJ0KhaEI0zBFiYEpFnB0hVDfyYVAl0ZW5hrOqFQwWuaaKhnGvOzKGDLSJYsYmhdduoDRJofVZ6qGwNMKbPfB1Si5gBRj4P6MOJhRiEaq6vB+BSQZwJrQ4mBSQZwfITaUvh/CiSLz6HMkP4CTRdw6x0pRIwpc0YTR+AkjQRdeZmzTU3b0hWr4U0Z0m+qgvgQbUW6gWQaOfj4/fDoqEfBN8azh0dBnCnET7phWjxAv/ACzhrWbiBf8AOFEhFAyx5wCsRjaRuANlvTK6E1lnRfMmjW0grnApkeXG7ekIQLqLr/Q4oJqEIHkvTo/jU4dHQTEIQqwn0c1kCvMIQdCaqkQBsp0hDq6FNz7FNj7IQVTY/9k=) center / cover no-repeat"></div>
+  <div data-edge-blur aria-hidden="true" class="absolute left-[700px] top-0 bottom-0 w-[400px] pointer-events-none">
+    <div class="absolute inset-0" style="backdrop-filter:blur(1.5px);-webkit-backdrop-filter:blur(1.5px);-webkit-mask-image:linear-gradient(to right, transparent 0%, black 20%);mask-image:linear-gradient(to right, transparent 0%, black 20%)"></div>
+    <div class="absolute inset-0" style="backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);-webkit-mask-image:linear-gradient(to right, transparent 25%, black 45%);mask-image:linear-gradient(to right, transparent 25%, black 45%)"></div>
+    <div class="absolute inset-0" style="backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);-webkit-mask-image:linear-gradient(to right, transparent 50%, black 70%);mask-image:linear-gradient(to right, transparent 50%, black 70%)"></div>
+    <div class="absolute inset-0" style="backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);-webkit-mask-image:linear-gradient(to right, transparent 75%, black 95%);mask-image:linear-gradient(to right, transparent 75%, black 95%)"></div>
+    <div class="absolute inset-0" style="background:linear-gradient(to right, rgba(245, 245, 248, 0) 35%, #f5f5f8 100%)"></div>
+  </div>
+
+  <div data-text-safe class="absolute left-[1160px] top-[64px] w-[680px] h-[880px]">
+    <div class="text-acme-eyebrow text-acme-muted uppercase tracking-acme-eyebrow font-acme">Reliability</div>
+    <h2 class="text-acme-title text-acme-ink font-acme font-semibold mt-[80px]">What the incident taught us</h2>
+    <p class="text-acme-lead text-acme-body font-acme mt-[64px]">Failover worked; the status page did not. Customers now hear from us in 21 minutes, not four hours.</p>
+  </div>
+
+  <!-- ── END BODY ─────────────────────────────────────── -->
+
+  <!-- ── Footer chrome — DO NOT EDIT ───────────────────────── -->
+  <div class="absolute bottom-[24px] right-[80px] flex items-center gap-6
+              text-[24px] text-acme-muted font-acme">
+    <span></span>
+    <span class="font-bold text-acme-muted" id="page-number">1</span>
+  </div>
+
+</div>
+
+<!-- ── Canvas scaler — keeps 1920×1080 at any viewport size ── -->
+<script>
+  (function(){ const s=document.getElementById('slide');
+    function fit(){
+      const r=Math.min(window.innerWidth/1920, window.innerHeight/1080);
+      s.style.width='1920px';
+      s.style.height='1080px';
+      s.style.transformOrigin='center center';
+      s.style.transform='scale('+r+')';
+      document.documentElement.style.overflow='hidden';
+      document.body.style.overflow='hidden';
+    }
+    fit(); window.addEventListener('resize',fit); })();
+</script>
+
+</body>
+</html>

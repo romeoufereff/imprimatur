@@ -32,6 +32,25 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 SKIP = {'index.html', 'slide-review.html'}
 
 
+def _require_export(deck_dir, who):
+    """The export door (scripts/gates.py): refuses with exit 2 unless the deck passes every
+    check export requires, and also when the check cannot run. Hooks or no hooks."""
+    import os as _os
+    probe = _os.path.dirname(_os.path.abspath(__file__))
+    while not _os.path.isfile(_os.path.join(probe, "scripts", "_paths.py")):
+        parent = _os.path.dirname(probe)
+        if parent == probe:
+            probe = _os.environ.get("IMPRIMATUR_ROOT", "")
+            break
+        probe = parent
+    try:
+        sys.path.insert(0, _os.path.join(probe, "scripts"))
+        import gates
+    except Exception as e:  # noqa: BLE001 — fail closed: no door, no export
+        sys.exit(f"{who}: BLOCKED — the export check cannot run ({e}); run imprimatur doctor")
+    gates.require_export(deck_dir, who)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--deck-dir', required=True)
@@ -46,6 +65,7 @@ def main():
     args = ap.parse_args()
 
     deck = os.path.abspath(args.deck_dir)
+    _require_export(deck, "html2pptx.py")
     slides = sorted(f for f in globmod.glob(os.path.join(deck, args.glob))
                     if os.path.basename(f) not in SKIP)
     if not slides:

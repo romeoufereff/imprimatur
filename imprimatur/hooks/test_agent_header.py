@@ -70,7 +70,7 @@ def main():
         check("non-imprimatur agent gets nothing", run("Explore", cwd=deck) is None)
 
         # ── deck outside the cwd, declaring its own pack ─────────────────
-        default_pack = json.load(open(os.path.join(os.path.dirname(PLUGIN), "imprimatur-design-system",
+        default_pack = json.load(open(os.path.join(PLUGIN, "design-system",
                                                    "design-system.json")))
         pack = os.path.join(tmp, "packs", "client pack")      # spaces, like the vault paths
         os.makedirs(pack)

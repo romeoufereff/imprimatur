@@ -16,9 +16,22 @@ Writes, from `<deck-dir>/deck-state.json` (+ `deck-brief.md` when present):
      EXISTING deck-metadata.json's `exports`, `status`, `created_at` and
      `version` fields are preserved across a re-run (an assembled export
      record must never be silently wiped by a later re-assembly).
+  3. `vendor/` — the deck plays with NO NETWORK (deck_offline.py): the slides' Tailwind
+     compiled once into `vendor/tailwind.css` and every slide pointed at it instead of
+     the CDN runtime, GSAP copied in for a motion deck, an npm file a slide named on
+     jsdelivr copied in too. This is the default, because a deck is presented in rooms
+     whose network nobody checked; `--cdn` asks for the old network-dependent deck
+     (and turns an offline one back). When the Tailwind CLI cannot be had (no Node.js,
+     no first install) the script stops with exit 2 and writes NOTHING — it never
+     hands back a CDN deck that looks like an offline one. A URL it cannot fetch (an
+     image on someone's server) is left in place, printed as a warning and recorded in
+     deck-metadata.json `offline.remote`; `offline.complete` is then false.
+
+Run it again after any slide edit: the stylesheet is a build product, and a class added
+since is not in it (`--check-offline` says so without writing anything).
 
 Usage:
-    assemble_deck.py --deck-dir D [--title "Deck Title"]
+    assemble_deck.py --deck-dir D [--title "Deck Title"] [--cdn | --check-offline]
 """
 import argparse
 import json
@@ -29,6 +42,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ds_config import load as _load_ds  # noqa: E402  (font family comes from the pack, never hardcoded)
+import deck_offline  # noqa: E402
 
 INDEX_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
@@ -125,7 +139,7 @@ MOTION_INDEX_TEMPLATE = """<!DOCTYPE html>
     }}
     #nav button:hover {{ background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.6); }}
     #counter {{ color: rgba(255, 255, 255, 0.6); font-size: 13px; min-width: 60px; text-align: center; }}
-    #motion-toggle {{ font-size: 12px; opacity: 0.7; }}
+    #motion-toggle, #steps-toggle {{ font-size: 12px; opacity: 0.7; }}
   </style>
 </head>
 <body>
@@ -138,6 +152,7 @@ MOTION_INDEX_TEMPLATE = """<!DOCTYPE html>
     <span id="counter">1 / {count}</span>
     <button onclick="deckNext()">Next →</button>
     <button id="motion-toggle" title="S toggles motion">Motion: on</button>
+    <button id="steps-toggle" title="T toggles presenter steps: forward plays a stepped slide one idea at a time">Steps: off</button>
   </div>
 
   <script>
@@ -159,7 +174,10 @@ EASING_CSS = {
     "sine.inOut": "cubic-bezier(0.37, 0, 0.63, 1)",
     "linear": "linear", "none": "linear", "ease": "ease",
 }
-TRANSITION_TYPES = ("crossfade", "push", "zoom-through", "zoom-blur", "whip-pan", "light-leak", "push-depth", "none")
+TRANSITION_TYPES = ("crossfade", "push", "zoom-through", "zoom-blur", "whip-pan", "light-leak", "push-depth", "carry", "none")
+# `carry` is a cut between one planned pair of slides (an element travels from one to the other:
+# choreograph.py writes it per slide); it is never a deck's own transition.
+DECK_TRANSITION_TYPES = tuple(t for t in TRANSITION_TYPES if t != "carry")
 MOTION_RUNTIME_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "motion")
 
 INTAKE_FIELDS = {
@@ -227,7 +245,7 @@ def parse_motion_line(brief_path):
         return {"enabled": False}
     out = {"enabled": True}
     for p in parts[1:]:
-        if p in TRANSITION_TYPES:
+        if p in DECK_TRANSITION_TYPES:
             out["transition"] = p
         elif p in ("steps", "build-ins", "buildins"):
             out["steps"] = True
@@ -256,14 +274,25 @@ def motion_settings(state, deck_dir, ds):
     pack_m = ds.motion()
     t = dict(pack_m.get("transition") or {})
     override = deck_m.get("transition")
-    if isinstance(override, str) and override in TRANSITION_TYPES:
+    if isinstance(override, str) and override in DECK_TRANSITION_TYPES:
         t["type"] = override
     elif isinstance(override, dict):
         t.update(override)
-    if t.get("type") not in TRANSITION_TYPES:
+    if t.get("type") not in DECK_TRANSITION_TYPES:
         t["type"] = "crossfade"
     ease_name = (pack_m.get("easing") or {}).get("transition", "power2.inOut")
+    # A stage that carries text is scaled only where the deck's personality lets text scale: a
+    # whole-stage zoom becomes a crossfade for corporate / premium, and the viewer drops the small
+    # stage scales inside light-leak and push-depth (scaleStage false).
+    from choreograph import language_of, calm_transition
+    lang = language_of(pack_m)
+    t["type"] = calm_transition(t["type"], lang)
+    # the per-slide cuts choreograph.py already planned for this deck (motion/motion.json), if any
+    planned = load_json(os.path.join(deck_dir, "motion", "motion.json"), {}) or {}
+    cuts = planned.get("transitions") if isinstance(planned.get("transitions"), dict) else {}
     return {
+        "transitions": {f: calm_transition(t_, lang) for f, t_ in cuts.items() if t_ in TRANSITION_TYPES},
+        "scaleStage": bool(lang.get("textScale")),
         "transition": {"type": t["type"], "durationMs": int(t.get("durationMs", 450))},
         "easing": EASING_CSS.get(ease_name, EASING_CSS["power1.inOut"]),
         "steps": bool(deck_m.get("steps", False)),
@@ -275,8 +304,11 @@ def build_motion_index_html(title, slide_files, settings, font_family):
     deck_config = json.dumps({
         "slides": slide_files,
         "transition": settings["transition"],
-        "transitions": {},   # per-slide overrides, filled by choreograph.py from the pack's templateOverrides
+        # per-slide cuts: written by choreograph.py; kept when the deck is re-assembled after it
+        # (an empty map here silently turned every push and pan back into the deck default)
+        "transitions": {f: t for f, t in (settings.get("transitions") or {}).items() if f in slide_files},
         "blur": settings.get("blur", "subtle"),
+        "scaleStage": bool(settings.get("scaleStage", False)),
         "easing": settings["easing"],
         "steps": settings["steps"],
     }, ensure_ascii=False)
@@ -298,10 +330,42 @@ def install_motion_runtime(deck_dir):
     return copied
 
 
+def check_offline(deck_dir, slide_files):
+    """--check-offline: say whether the folder plays with no network; write nothing.
+    Exit 0 offline, 1 not (each reason on its own line), 2 the check could not run."""
+    try:
+        st = deck_offline.status(deck_dir, slide_files, recompile=True)
+    except deck_offline.OfflineError as e:
+        print(f"offline check could not run: {e}", file=sys.stderr)
+        return 2
+    why = []
+    if st["slides"]["cdn"]:
+        why.append(f"{len(st['slides']['cdn'])} slide(s) still load the Tailwind CDN runtime: "
+                   + ", ".join(st["slides"]["cdn"][:5]))
+    if st["stylesheet"] == "missing":
+        why.append(f"{deck_offline.STYLESHEET} is missing")
+    if st["stylesheet"] == "stale":
+        why.append(f"{deck_offline.STYLESHEET} is stale: a slide changed since it was compiled")
+    why += [f"{r['file']} still fetches {r['url']}" for r in st["remote"]]
+    if why:
+        print("NOT offline:\n  " + "\n  ".join(why))
+        print("re-run: assemble_deck.py --deck-dir D   (then choreograph.py --deck-dir D for a motion deck)")
+        return 1
+    print(f"offline: {len(st['slides']['offline'])} slide(s) on {deck_offline.STYLESHEET} ({st['stylesheet']}), "
+          f"{len(st['slides']['plain'])} without Tailwind, no remote reference")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--deck-dir", required=True)
     ap.add_argument("--title", default=None, help="Override the deck title")
+    ap.add_argument("--cdn", action="store_true",
+                    help="Build the network-dependent deck (Tailwind and GSAP from their CDNs); "
+                         "turns an offline deck back")
+    ap.add_argument("--check-offline", action="store_true",
+                    help="Report whether the folder plays with no network (stale stylesheet, CDN slides, "
+                         "remote references); writes nothing. Exit 1 when it does not")
     args = ap.parse_args()
 
     deck_dir = os.path.abspath(args.deck_dir)
@@ -315,6 +379,9 @@ def main():
         sys.exit(f"error: deck-state.json in {deck_dir} has no slides[] with a 'file' field — "
                  f"nothing to assemble")
 
+    if args.check_offline:
+        sys.exit(check_offline(deck_dir, slide_files))
+
     title = args.title or state.get("deck") or "Untitled Deck"
 
     # index.html — plain viewer, or the two-stage motion viewer when deck AND pack both say so
@@ -323,6 +390,37 @@ def main():
     except SystemExit:
         ds = None
     settings = motion_settings(state, deck_dir, ds)
+
+    # no network at present time (see the module docstring). First, because it is the one
+    # step that can fail: a deck that cannot be made offline is left exactly as it was.
+    if args.cdn:
+        back = deck_offline.make_cdn(deck_dir, slide_files,
+                                     pack_gsap=ds.motion().get("gsapUrl") if settings else None)
+        offline = {"enabled": False, "complete": False}
+        offline_line = f"CDN deck (--cdn): needs the network to render{f'; {back} slide(s) turned back' if back else ''}"
+    else:
+        try:
+            offline = deck_offline.make_offline(deck_dir, slide_files, gsap=bool(settings),
+                                                log=lambda m: print(f"offline: {m}", file=sys.stderr) if m.startswith("warning") else None)
+        except deck_offline.OfflineError as e:
+            print(f"error: this deck cannot be made offline — {e}\n"
+                  f"       Nothing was written. Fix the cause and re-run, or pass --cdn to build a deck "
+                  f"that needs the network every time it is opened.", file=sys.stderr)
+            sys.exit(2)
+        parts = []
+        if offline["stylesheet"]:
+            parts.append(f"Tailwind {offline['tailwind']} → {offline['stylesheet']} "
+                         f"({offline['css_bytes'] // 1024} KB, {offline['tailwind_slides']} slide(s))")
+        if offline["gsap"]:
+            parts.append(f"GSAP {deck_offline.GSAP_VERSION} → {offline['gsap']}")
+        parts += [f"{v['package']} {v['version']} → {v['file']}" for v in offline["vendored"]]
+        offline_line = "offline: " + ("; ".join(parts) if parts else "nothing to localise (no slide loads Tailwind)")
+        if offline["remote"]:
+            print(f"WARNING: this deck is NOT fully offline — {len(offline['remote'])} reference(s) still "
+                  f"need the network:", file=sys.stderr)
+            for r in offline["remote"][:20]:
+                print(f"  {r['file']}: {r['url']}", file=sys.stderr)
+
     index_path = os.path.join(deck_dir, "index.html")
     with open(index_path, "w", encoding="utf-8") as f:
         if settings:
@@ -359,6 +457,7 @@ def main():
                           "steps": settings["steps"], "viewer": "motion/viewer.js"}
     else:
         meta["motion"] = {"enabled": False}
+    meta["offline"] = {k: v for k, v in offline.items() if k not in ("css_bytes", "slides_rewritten", "tailwind_slides")}
 
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -367,6 +466,7 @@ def main():
     kind = (f"motion viewer: {settings['transition']['type']} {settings['transition']['durationMs']} ms"
             f"{', steps' if settings['steps'] else ''}; runtime {', '.join(runtime)}") if settings else "plain viewer"
     print(f"wrote {index_path} ({len(slide_files)} slide(s); {kind})")
+    print(offline_line)
     print(f"wrote {meta_path}")
 
 

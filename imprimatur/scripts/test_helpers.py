@@ -8,6 +8,8 @@
   recipe_brief     prints a recipe's doc, example config and build command; --list works.
   render_checks    second run on an unchanged file comes from the cache (no browser).
   pack_brief       --no-templates drops the template index and stays ≤ 3.5 KB (designer boot).
+                   --prose prints ## Diagram vocabulary: the pack's decisionMeaning, or the
+                   deck-legend fallback when the pack declares none.
   log_slide        --summary --slides A-B returns only that chunk's rows + deviations;
                    --deviation replaces the slide's latest line (2026-10-06), --append folds
                    into it — never a second line (1.6.5).
@@ -96,11 +98,11 @@ def main():
                     or re.search(r'id="page-number"[^>]*>\s*N\s*<', out):
                 bad.append(os.path.basename(tp))
             os.remove(dst)
-        named = [n for n in with_slot if n.split("-")[0] in
-                 {"03", "06", "07", "08", "09", "12", "28", "34", "49"}]
+        # Every slotted template of the ACTIVE pack, whatever their number or count: this
+        # used to demand ≥ 40 slotted templates and nine EPAM template numbers (2026-10-28).
         check("new_slide: every template with a page-number slot gets it set (id hook or N placeholder)",
-              len(with_slot) >= 40 and not bad and len(named) >= 9,
-              f"with_slot={len(with_slot)} named={len(named)} bad={bad[:8]}")
+              with_slot and not bad,
+              f"with_slot={len(with_slot)} bad={bad[:8]}")
         probe = "<div><span>" + (footer or "Confidential") + " &amp; Confidential.</span>" \
                 "<span class=\"font-bold\" id=\"page-number\">N</span></div>"
         check("new_slide: the id hook with the literal N placeholder is detected",
@@ -153,6 +155,26 @@ def main():
         p_full = run([os.path.join(HERE, "pack_brief.py"), "--design-system", ds.root])
         check("pack_brief: default still prints the template index (planner form)",
               p_full.returncode == 0 and "## Templates" in p_full.stdout)
+
+        # ── pack_brief.py: diagram.decisionMeaning (what the decision colour means) ──
+        # A copy of the pack with a diagram block, with and without the meaning: the brief
+        # names the declared meaning, else hands it to the deck's legend; --prose (design-
+        # crit's boot) carries the section too.
+        for meaning in ("a person decides", None):
+            pk = os.path.join(tmp, "pack-meaning" if meaning else "pack-no-meaning")
+            shutil.copytree(ds.root, pk, ignore=shutil.ignore_patterns("templates", "evals", "*.png", "*.pdf"))
+            man = json.load(open(os.path.join(pk, "design-system.json"), encoding="utf-8"))
+            dg = dict(man.get("diagram") or {}, decisionRole="accent")
+            dg.pop("decisionMeaning", None)
+            if meaning:
+                dg["decisionMeaning"] = meaning
+            man["diagram"] = dg
+            json.dump(man, open(os.path.join(pk, "design-system.json"), "w", encoding="utf-8"))
+            p = run([os.path.join(HERE, "pack_brief.py"), "--design-system", pk, "--prose"])
+            want = f"it means: {meaning}" if meaning else "it means: (not declared by this pack"
+            check(f"pack_brief --prose: decision colour meaning {'declared' if meaning else 'absent'}",
+                  p.returncode == 0 and "## Diagram vocabulary" in p.stdout and want in p.stdout,
+                  p.stdout[-400:] + p.stderr[-200:])
 
         # ── log_slide.py --summary --slides ──
         ls = os.path.join(HERE, "log_slide.py")
@@ -280,20 +302,21 @@ def main():
 
     # ── new_slide.py + cobrand: a bad declaration stops BEFORE the copy (no browser) ──
     # The applied-and-measured half is run_evals.py cobrand (validate_all.sh, browser stage).
+    content_tpl = ds.pick_template("content")   # the active pack's, never one pack's file name
     with tempfile.TemporaryDirectory() as tmp:
         cdeck = os.path.join(tmp, "cdeck")
         os.makedirs(os.path.join(cdeck, "assets"))
         state = os.path.join(cdeck, "deck-state.json")
         json.dump({"cobrand": {"logo": "assets/client.png", "position": "left"}, "slides": []},
                   open(state, "w"))
-        p = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", cdeck, "--template", "02-content-bullets",
+        p = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", cdeck, "--template", content_tpl,
                  "--n", "2", "--slug", "x"])
         check("cobrand: new_slide.py refuses a declared logo that is not on disk, and copies nothing",
               p.returncode != 0 and "cobrand.logo" in p.stderr and not glob.glob(os.path.join(cdeck, "02-*.html")),
               p.stdout + p.stderr)
         json.dump({"cobrand": {"logo": "assets/client.png", "position": "right"}, "slides": []},
                   open(state, "w"))
-        p = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", cdeck, "--template", "02-content-bullets",
+        p = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", cdeck, "--template", content_tpl,
                  "--n", "2", "--slug", "x"])
         check("cobrand: an unsupported position is rejected with a message", p.returncode != 0
               and "position" in p.stderr, p.stdout + p.stderr)

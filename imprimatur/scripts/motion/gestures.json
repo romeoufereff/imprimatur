@@ -1,0 +1,289 @@
+{
+  "$comment": [
+    "The deck-motion vocabulary as data. The motion director picks from it, the motion critic scores deck-wide variety against it.",
+    "It is a VIEW of the code, not a second source of truth: check_gestures.py (a validate_all.sh stage) fails when motion.js, viewer.js,",
+    "choreograph.py or ds_config.py know a gesture this file lacks, when this file lists one the code lacks, when an allowlist contradicts",
+    "choreograph.PERSONALITIES, or when `paints` / `cost` / `blurPx` / `params` differ from what the runtime case actually does.",
+    "roles: the motion roles a gesture is bound to (choreograph TIER roles, emphasis, hero-title, scene). personalities: where the gesture",
+    "actually plays — elsewhere `fallback` says what happens instead. scalesText: never | gated (only where the personality's textScale is",
+    "true) | heroScale (from the personality's heroScale, the one documented exception). cost: high = filter, text writes or inserted nodes;",
+    "medium = clip-path, stroke dashes, scale, `top`, background, text-stroke or an SVG shape's geometry; low = opacity and translate only.",
+    "budgetPerDeck: how many slides of one deck may use it (null = no budget). notWith: never on the same slide as these (symmetric).",
+    "The chart roles (chart-frame, chart-mark, chart-label, chart-note) are the parts of a static SVG chart marked with data-chart-part:",
+    "choreograph plans them frame → marks in story order → value labels → annotation, on the chart's own clock. Their three gestures",
+    "(grow-bar, trace, sweep) are not asked of a pack's allowedEffects: the marks in the slide are the opt-in (motion.charts: false = off).",
+    "travels: how the gesture moves across the slide — null (it does not: a fade, a draw, a bar growing from its baseline), \"dir\" (along the",
+    "beat's `dir`), \"up|down\" / \"left|right\" (one axis, the sense from `dir`), or the one direction it has (up, down, left). Everything that",
+    "travels on a slide shares ONE axis and direction (`axis`, below): choreograph picks a gesture that fits and check_gestures.py holds this",
+    "field to choreograph.TRAVEL and to what the runtime case reads."
+  ],
+  "version": 1,
+  "personalities": ["corporate", "premium", "playful", "energetic"],
+  "commonParams": {
+    "at": "seconds from the slide's start (choreograph times it; a scene beat is on the scene's clock)",
+    "dur": "seconds",
+    "stagger": "seconds between group members (cards, list items)",
+    "from": "start | center | edges | end — group order (horizontal rows only)",
+    "dir": "up | down | left | right — where the element comes from: up = from below (it rises), down = from above, left / right = from that side. ONE per slide: choreograph gives every travelling beat of a slide the same one (the slide's axis), and every gesture whose `travels` is \"dir\" honours it",
+    "dist": "travel in px (pack motion.distancePx, 24)",
+    "ease": "set by the choreographer from the deck's ONE language (personality); never authored per beat",
+    "parallax": "cinematic groups: members travel different depths",
+    "followThrough": "cinematic cards: content settles 45 % of dur after the container"
+  },
+  "gestures": {
+    "fade": {
+      "kind": "arrival", "travels": null, "roles": ["eyebrow", "subtitle", "text", "list-item", "row", "svg-text", "image", "chartBlock", "card", "scene",
+                                    "chart-frame", "chart-mark", "chart-label", "chart-note"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "fromTo opacity 0 → the element's own computed opacity; the inline style is restored at completion",
+      "scalesText": "never", "paints": ["opacity"], "cost": "low", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "note": "also the runtime's default for any unknown effect"
+    },
+    "fade-up": {
+      "kind": "arrival", "travels": "dir", "roles": ["title", "subtitle", "text", "list-item", "card", "svg-card", "svg-text", "kpi", "scene", "chart-label"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "opacity and x/y tween to the static values (an SVG node keeps its own translate as the base); travel is shortened so a text element never crosses a line already on stage",
+      "note": "the plain travel along the slide's axis (`dir`): what any role falls back to when its own variants do not fit the axis",
+      "scalesText": "never", "paints": ["opacity", "translate"], "cost": "low", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "fade-left": {
+      "kind": "arrival", "travels": "left", "roles": ["text", "list-item"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "as fade-up, travelling from the left",
+      "scalesText": "never", "paints": ["opacity", "translate"], "cost": "low", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "rise": {
+      "kind": "arrival", "travels": "dir", "roles": ["card", "svg-card"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "opacity, x/y and scale tween to static; the 1.5 % scale settle only where textScale is true",
+      "scalesText": "gated", "paints": ["opacity", "scale", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "blur-in": {
+      "kind": "arrival", "travels": null, "roles": ["title", "subtitle", "text", "svg-text", "image", "chartBlock"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "filter blur → blur(0px), then the inline style is restored (no filter left)",
+      "scalesText": "never", "paints": ["filter", "opacity", "translate"], "cost": "high", "blurPx": 10, "budgetPerDeck": null,
+      "notWith": ["focus-pull"], "fallback": "motion.blur none: a 12 px travel along `dir` instead of the defocus"
+    },
+    "wipe-right": {
+      "kind": "arrival", "travels": "left", "roles": ["eyebrow", "title", "list-item", "row", "svg-card"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "clip-path inset(-25%) at the end (nothing cut), removed by the restore",
+      "note": "the reading-direction wipe: its edge travels, so it plays only on a slide that enters from the left (a headline there is revealed, not slid); never on a card, whose lines of text it would cut mid-word",
+      "scalesText": "never", "paints": ["clip"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "wipe-up": {
+      "kind": "arrival", "travels": "up", "roles": ["card", "list-item", "row"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "clip-path and a half-distance rise end at the static box; restored at completion",
+      "scalesText": "never", "paints": ["clip", "opacity", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "wipe-down": {
+      "kind": "arrival", "travels": "down", "roles": ["card", "list-item", "row"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "as wipe-up, revealing downward: the wipe of a slide that descends (a block taller than 150 px is read top to bottom and never reveals upward)",
+      "scalesText": "never", "paints": ["clip", "opacity", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "spring": {
+      "kind": "arrival", "travels": "dir", "roles": ["card", "svg-card", "kpi", "scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "settles from scaleIn (only where textScale is true) with a small travel (at most 24 px) along `dir`; never an overshoot",
+      "scalesText": "gated", "paints": ["opacity", "scale", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "whip": {
+      "kind": "arrival", "travels": "dir", "roles": ["list-item", "row", "text", "svg-text", "kpi"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"weight": "normal"},
+      "endState": "an 80 ms opacity ramp, then x / y back to the static translate along `dir`; the 36 / 48 / 70 px travel is shortened so the text never crosses a line already on stage",
+      "scalesText": "never", "paints": ["opacity", "translate"], "cost": "low", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "htmlOnly": true
+    },
+    "slam": {
+      "kind": "hero", "travels": null, "roles": ["hero-title"],
+      "personalities": ["playful", "energetic"], "params": {},
+      "endState": "scale heroScale → 1 and blur → 0; restored at completion",
+      "scalesText": "heroScale", "paints": ["filter", "opacity", "scale", "translate"], "cost": "high", "blurPx": 16, "budgetPerDeck": 1,
+      "notWith": ["snap", "rise-rotate", "focus-pull", "outline-fill"], "htmlOnly": true,
+      "fallback": "corporate / premium (text may translate and fade, nothing else): choreograph plans lines-mask instead (words-mask, then fade-up, where the pack lacks it); the runtime plays a plain rise if a hand-written spec asks. Titles over 8 words take snap"
+    },
+    "snap": {
+      "kind": "hero", "travels": "left|right", "roles": ["hero-title"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "x → its resting place from the side (`dir`), with a motion-blur streak resolving only where the personality lets text scale; restored at completion",
+      "scalesText": "never", "paints": ["filter", "opacity", "translate"], "cost": "high", "blurPx": 14, "budgetPerDeck": 2,
+      "notWith": ["slam", "rise-rotate", "focus-pull", "outline-fill"], "htmlOnly": true,
+      "fallback": "corporate / premium (text translates and fades, nothing else): no streak — the side entrance alone, from 160 px, over at most 0.45 s"
+    },
+    "rise-rotate": {
+      "kind": "hero", "travels": "up", "roles": ["hero-title"],
+      "personalities": ["playful", "energetic"], "params": {},
+      "endState": "y and a 6° rotation tween to 0",
+      "scalesText": "gated", "paints": ["opacity", "rotate", "translate"], "cost": "low", "blurPx": null, "budgetPerDeck": 2,
+      "notWith": ["slam", "snap", "outline-fill"], "htmlOnly": true,
+      "fallback": "corporate / premium: no rotation on text — choreograph plans lines-mask instead; the runtime plays the rise alone"
+    },
+    "words": {
+      "kind": "kinetic-text", "travels": "up|down", "roles": ["title", "hero-title"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"spread": "seconds from the first word or line setting off to the last: choreograph bounds it so a title has landed by half a second (unset: the gesture's own cascade)"},
+      "endState": "inline word spans moved through `top` (pixel-identical layout), from below or — `dir` down — from above; the split markup is restored at completion",
+      "scalesText": "never", "paints": ["opacity", "top", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "htmlOnly": true, "fallback": "titles over 8 words take lines-mask; a gradient phrase moves as one unit"
+    },
+    "words-mask": {
+      "kind": "kinetic-text", "travels": "up|down", "roles": ["title"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"spread": "seconds from the first word or line setting off to the last: choreograph bounds it so a title has landed by half a second (unset: the gesture's own cascade)"},
+      "endState": "word spans lift (`dir` down: drop) through a clip window to top 0; markup restored at completion",
+      "scalesText": "never", "paints": ["clip", "opacity", "top", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "htmlOnly": true
+    },
+    "lines-mask": {
+      "kind": "kinetic-text", "travels": "up|down", "roles": ["title"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"spread": "seconds from the first word or line setting off to the last: choreograph bounds it so a title has landed by half a second (unset: the gesture's own cascade)"},
+      "endState": "each rendered line wrapped where it already broke (no reshaping), lifted (`dir` down: dropped) to top 0; markup restored at completion",
+      "scalesText": "never", "paints": ["clip", "opacity", "top", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "htmlOnly": true
+    },
+    "outline-fill": {
+      "kind": "kinetic-text", "travels": "left", "roles": ["title", "hero-title"],
+      "personalities": ["premium"], "params": {},
+      "endState": "the outlines draw (a clip wipe of stroked glyphs), the fill wipes in, the stroke thins to 0, then every property is set back to its computed static value before the entrance ends; the inline style is restored at completion — ordinary filled text",
+      "scalesText": "never", "paints": ["background", "clip", "opacity", "text-stroke", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": 1,
+      "notWith": ["slam", "snap", "rise-rotate"], "htmlOnly": true,
+      "fallback": "any other personality, a title with spans or a background of its own, or over 8 words: lines-mask (choreograph) / fade-up (runtime)"
+    },
+    "grow-y": {
+      "kind": "data", "travels": null, "roles": ["bar"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "scaleY 0 → 1 from the baseline (a shape, never text)",
+      "scalesText": "never", "paints": ["scale"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "grow-x": {
+      "kind": "data", "travels": null, "roles": ["bar"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "scaleX 0 → 1 from the left edge (horizontal bars)",
+      "scalesText": "never", "paints": ["scale"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "draw": {
+      "kind": "data", "travels": null, "roles": ["connector", "arc", "scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "stroke-dashoffset → 0 (or the static dash pattern); markers held until the stroke lands; attributes restored",
+      "scalesText": "never", "paints": ["opacity", "stroke"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "count-up": {
+      "kind": "data", "travels": "dir", "roles": ["kpi"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "the digits are a function of the timeline's time (written by the tween's setter, so a seek or a reverse shows the right number); no zero or width padding; the original string is back verbatim when the count ends; grows from 0.55 only where textScale is true, else a travel of at most 10 px along `dir`",
+      "scalesText": "gated", "paints": ["opacity", "scale", "text", "translate"], "cost": "high", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "fallback": "only the slide's main number counts, and it is done within 2 s of the slide starting — every other number arrives at its value (fade-up); an ordinal label (01, a bare step number) appears as a mark; a count that would shift a neighbour does not run"
+    },
+    "grow-bar": {
+      "kind": "data", "travels": null, "roles": ["chart-mark", "scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"origin": "bottom | top | left | right — the edge the bar stands on; one for the beat, or one per member"},
+      "endState": "an SVG <rect>'s height and y (width and x for a horizontal bar) are written by the tween's setter from nothing to the static values — geometry, never a scale, so an outlined bar keeps its stroke width; a seek shows what play shows, and at the end the original attributes are back verbatim. Anything that is not an SVG <rect> fades in instead",
+      "scalesText": "never", "paints": ["geometry", "opacity"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "note": "a value label is a beat of its own (chart-label): it arrives as its bar lands, and never counts with it"
+    },
+    "trace": {
+      "kind": "data", "travels": null, "roles": ["chart-mark", "chart-note", "scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "the stroke is revealed along its own path by the tween's setter: at each moment the dash array is the static ink up to the pen and nothing after it, so a dashed line keeps its dashes where the static chart has them; the inline dash array and offset are removed when the pen arrives. On the deck's move ease. A pattern it cannot follow (percentages, 400+ dashes) or a shape without a stroke fades in instead",
+      "scalesText": "never", "paints": ["opacity", "stroke"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "note": "a line mark, and the stroke of an annotation (a leader, a ring, a bracket): emphasis in a chart is a drawn mark, never a colour flash or a scale"
+    },
+    "sweep": {
+      "kind": "data", "travels": null, "roles": ["chart-mark", "scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "as trace, on the arrival ease: a donut segment (a ring or arc whose one dash is the segment) sweeps round from where it starts to the end of its ink, so a 71 % segment lands when the tween does; a native rotate on the ring is left alone",
+      "scalesText": "never", "paints": ["opacity", "stroke"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "enter-from": {
+      "kind": "scene", "travels": null, "roles": ["scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {},
+      "endState": "the group travels one shared distance from the slide edge back to its static translate",
+      "scalesText": "never", "paints": ["opacity", "translate"], "cost": "low", "blurPx": null, "budgetPerDeck": null, "notWith": []
+    },
+    "travel": {
+      "kind": "scene", "travels": null, "roles": ["scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"],
+      "params": {"waypoints": [], "onVisit": [], "via": [], "leg": 0.55, "dwell": 0.3, "r": "40 % of the source radius, ≥ 8", "fill": "the source's fill",
+                 "stroke": null, "trail": true, "trailOpacity": 0.55, "curve": null, "center": "centroid of the stops", "orbit": "through",
+                 "along": null, "end": "fade", "visitEffect": "fade"},
+      "endState": "the token and every trail mark are inserted nodes, removed at completion; visited nodes restored; the visit's scale only where textScale is true",
+      "scalesText": "gated", "paints": ["dom", "opacity", "scale", "translate"], "cost": "high", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "note": "one long journey per deck carries the argument (one wow per deck)"
+    },
+    "pulse": {
+      "kind": "scene", "travels": null, "roles": ["scene"],
+      "personalities": ["playful", "energetic"], "params": {"scale": 1.1},
+      "endState": "two `to` tweens out of rest and back",
+      "scalesText": "gated", "paints": ["scale"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "fallback": "corporate / premium: a no-op — a landed element never moves"
+    },
+    "spotlight": {
+      "kind": "scene", "travels": null, "roles": ["scene"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"along": "the closest [data-spotlight] sentence", "stops": 5},
+      "endState": "the frame ([data-spotlight-frame] inside the emphasised word) rests where the static DOM puts it; its brackets are only translated (the underline, a shape, also stretched) back to 0 and restored at completion; one pass, no loop, no text scaled",
+      "scalesText": "never", "paints": ["opacity", "scale", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": 2,
+      "notWith": ["focus-pull", "lift", "settle", "pop"],
+      "note": "the word spotlight for thesis and pull-quote slides: the frame travels the sentence to the emphasised word and stays there"
+    },
+    "lift": {
+      "kind": "emphasis", "travels": null, "roles": ["emphasis"],
+      "personalities": ["playful", "energetic"], "params": {},
+      "endState": "two `to` tweens from the landed state and back (never a from-state on an emphasis)",
+      "scalesText": "gated", "paints": ["scale", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": ["spotlight"],
+      "fallback": "corporate / premium: no gesture — choreograph lands the focal element last after holdMs ('last' / 'hold')"
+    },
+    "settle": {
+      "kind": "emphasis", "travels": null, "roles": ["emphasis"],
+      "personalities": ["playful", "energetic"], "params": {},
+      "endState": "as lift, 4 px",
+      "scalesText": "gated", "paints": ["scale", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": ["spotlight"],
+      "fallback": "corporate / premium: no gesture — the focal element lands last after holdMs"
+    },
+    "pop": {
+      "kind": "emphasis", "travels": null, "roles": ["emphasis"],
+      "personalities": ["playful", "energetic"], "params": {},
+      "endState": "as lift",
+      "scalesText": "gated", "paints": ["scale", "translate"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": ["spotlight"],
+      "fallback": "corporate / premium: no gesture — the focal element lands last after holdMs"
+    },
+    "focus-pull": {
+      "kind": "emphasis", "travels": null, "roles": ["emphasis"],
+      "personalities": ["corporate", "premium", "playful", "energetic"], "params": {"blur": 5, "dim": 0.55},
+      "endState": "context blurs and dims through `filter` for a beat and refocuses to blur(0) opacity(1); restored at completion",
+      "scalesText": "gated", "paints": ["filter", "opacity", "scale", "translate"], "cost": "high", "blurPx": 5, "budgetPerDeck": 1,
+      "notWith": ["blur-in", "slam", "snap", "spotlight"],
+      "fallback": "motion.blur none or motion.focusPull off: a settle (no gesture in corporate / premium)"
+    }
+  },
+  "idle": {
+    "camera": {"roles": ["title", "emphasis"], "scalesText": "pack", "notWith": ["drift", "breathe"],
+               "endState": "the content wrapper's scale is killed and restored when the slide is left", "note": "off in packs whose text shimmers (0.4 MAE/frame measured)"},
+    "drift": {"roles": [], "scalesText": "never", "notWith": ["camera"],
+              "endState": "washes ([data-decor-bleed]) translate/rotate on finite yoyos; restored when the slide is left"},
+    "breathe": {"roles": ["emphasis"], "scalesText": "pack", "notWith": ["camera"],
+                "endState": "a 1.5 % scale yoyo on the hero, finite; restored when the slide is left"}
+  },
+  "heroGestures": ["slam", "snap", "rise-rotate", "outline-fill"],
+  "heroBudget": {"corporate": 1, "premium": 1, "playful": 2, "energetic": 3,
+                 "$comment": "hero gestures per deck, all of them together, never on adjacent slides; choreograph.py enforces it while planning, check_gestures.py --deck and check_motion.py fail a plan that exceeds it"},
+  "axis": {"streak": 3,
+           "$comment": "one axis per slide: everything that travels on a slide travels along one axis, in one direction. The axis comes from the cut that brings the slide in when the cut moves sideways (push, whip-pan: from the right), else from the slide's hero gesture, else from its layout (columns side by side: horizontal; stacked rows and lists: vertical; a grid or a single block: free, vertical first). The direction is a rise or an entrance from the left until `streak` slides in a row have used it; the next one turns. choreograph.py decides it while planning (spec.axis), the harness measures it (MIXED DIRECTION), check_gestures.py --deck and check_motion.py fail a plan that mixes directions or runs past the streak"},
+  "steps": {"perSlide": [2, 4], "share": 0.25, "pressesPerSlide": 1.5,
+            "$comment": "presenter steps (the viewer's toggle, off by default). A step is an idea — a column, a process stage, the proof after its claim — never an element: 2–4 settled states on a stepped slide, the first played on arrival with the title; about a quarter of a deck's slides stepped; at most 1.5 key presses per slide averaged over the deck (a slide costs its steps). choreograph.py plans them from the layout and enforces the budget; a directed scene takes none. check_gestures.py --deck and check_motion.py fail a plan outside these limits, motion_harness.py judges every settled step"},
+  "transitions": {
+    "$comment": "scalesStage: never | gated (the viewer drops the stage scale unless the deck's personality lets text scale) | always (the cut IS a zoom: choreograph plans a crossfade instead for corporate / premium)",
+    "crossfade": {"link": "and-also", "stageBlurPx": 0, "scalesStage": "never"},
+    "push": {"link": "therefore", "stageBlurPx": 0, "scalesStage": "never"},
+    "whip-pan": {"link": "but", "stageBlurPx": 4, "scalesStage": "never", "note": "into a divider"},
+    "zoom-blur": {"link": "proof", "stageBlurPx": 4, "scalesStage": "always", "fallback": "corporate / premium: crossfade"},
+    "push-depth": {"link": "new-act", "stageBlurPx": 0, "scalesStage": "gated", "note": "into a quote or big idea; the outgoing stage's 6 % scale-down only where text may scale"},
+    "light-leak": {"link": null, "stageBlurPx": 0, "scalesStage": "gated", "note": "into the close; the incoming stage's 2 % scale-in only where text may scale"},
+    "zoom-through": {"link": null, "stageBlurPx": 0, "scalesStage": "always", "fallback": "corporate / premium: crossfade"},
+    "carry": {"link": null, "stageBlurPx": 0, "scalesStage": "never", "planned": "pair",
+              "note": "between one pair of neighbouring slides that both mark an element data-carry=\"<id>\": the element stays on screen and travels to its new place (a stand-in is translated, never scaled), the rest of the outgoing slide fades, the stages dissolve over the last 120 ms. Planned by choreograph.py only, per pair, forward and back; never a deck's own transition, never a Link. A pair that fails a rule (other words, another font size, another box size, a rotated or scaled ancestor, a second element in the same cut) is refused and reported, and the cut stays the deck's own"},
+    "none": {"link": null, "stageBlurPx": 0, "scalesStage": "never", "note": "the cover"}
+  },
+  "carry": {"perCut": 1, "moveMs": 550, "cutMs": 200, "dissolveMs": 120,
+            "$comment": "an element that travels across the cut. One per cut. Text only at the same font size and the same words; a shape only at the same box size. It moves on the slide change, never on a presenter step, and the beat that owns it plays on arrival. choreograph.py refuses any other pair by name (CARRY_REASONS) and check_motion.py fails a plan that breaks these limits"}
+}

@@ -10,8 +10,10 @@ Usage:  python3 hooks/test_block_batch_slide_write.py
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "block_batch_slide_write.py")
 
@@ -116,27 +118,103 @@ CASES = [
      '"/decks/acme/_archive/2026-09-02/$f"; done'),
     (BLOCK, "mv onto a slide path that is NOT an archive destination",
      'mv "/decks/acme/draft.html" "/decks/acme/04-solution.html"'),
+
+    # 1.7.2: the hook is installed globally, so it sees every Bash call in every
+    # project. A bare `write_text(` (plus any loop word) blocked a Python heredoc
+    # editing a .md plan file and a script writing .py files in a non-deck repo
+    # (2026-11-07). pathlib writes now count only on a .html / slide path.
+    (BLOCK, "loop redirecting into NN-*.html",
+     'for n in 01 02 03; do render "$n" > "$n-section.html"; done'),
+    (BLOCK, "open(..., 'w') on a slide",
+     "python3 -c \"open('deck/03-problem.html', 'w').write(html)\""),
+    (BLOCK, "Path('03-x.html').write_text(...)",
+     "python3 -c \"from pathlib import Path; Path('03-x.html').write_text(html)\""),
+    (BLOCK, "(deck / '05-x.html').write_text(...)",
+     "python3 -c \"(deck / '05-x.html').write_text(html)\""),
+    (BLOCK, "slide path held in a variable, then write_text",
+     "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('deck') / '06-risks.html'\np.write_text(html)\nEOF"),
+    (BLOCK, "python heredoc looping write_text over interpolated .html names",
+     "python3 - <<'EOF'\nfrom pathlib import Path\nfor n, t in enumerate(titles, 1):\n"
+     "    Path(f'deck/{n:02d}-{t}.html').write_text(render(t))\nEOF"),
+    (BLOCK, "python loop writing through a variable holding an .html path",
+     "python3 - <<'EOF'\nfor n, t in slides:\n    out = deck / f'{n}-{t}.html'\n"
+     "    out.write_text(render(t))\nEOF"),
+
+    (ALLOW, "python heredoc with a for loop writing notes.md",
+     "python3 - <<'EOF'\nfrom pathlib import Path\nlines = []\nfor item in items:\n"
+     "    lines.append(f'- {item}')\nPath('notes.md').write_text('\\n'.join(lines))\nEOF"),
+    (ALLOW, "Path('plan.md').write_text(...)",
+     "python3 -c \"from pathlib import Path; Path('plan.md').write_text(text)\""),
+    (ALLOW, "shell loop writing .py files",
+     'for m in fetch parse score; do printf "def run():\\n    pass\\n" > "src/$m.py"; done'),
+    (ALLOW, "python loop writing .py and .md files with write_text",
+     "python3 - <<'EOF'\nfrom pathlib import Path\nfor name, body in files.items():\n"
+     "    Path(f'src/{name}.py').write_text(body)\nPath('docs/plan.md').write_text(plan)\nEOF"),
+    (ALLOW, "python loop that reads .html files and writes a .md summary",
+     "python3 - <<'EOF'\nfrom pathlib import Path\nrows = []\nfor f in sorted(Path('deck').glob('*.html')):\n"
+     "    rows.append(f.name)\nPath('summary.md').write_text('\\n'.join(rows))\nEOF"),
+
+    # No .html path anywhere in the command → allowed before any shape is checked.
+    (ALLOW, "no .html path: loop, tee and write_text together",
+     "for f in a b; do echo x | tee \"out/$f.txt\"; done; "
+     "python3 -c \"import pathlib; [pathlib.Path(p).write_text('') for p in range(3)]\""),
+    (BLOCK, "no .html path, but a loop calling new_slide.py (checked before the early exit)",
+     'for n in 1 2; do python3 scripts/new_slide.py --deck-dir "/d" --template t --n $n --slug s; done'),
 ]
 
 
-def run(command):
+# 1.10: outside a deck folder the write shapes are none of the hook's business. Each
+# command runs with its cwd in a plain folder (no deck-state.json anywhere above).
+# `{deck}` in a command is replaced by the path of a real deck folder.
+OUTSIDE_CASES = [
+    (ALLOW, "outside a deck: heredoc into an NN-name.html page",
+     "cat > 03-problem.html <<'EOF'\n<html>…</html>\nEOF"),
+    (ALLOW, "outside a deck: loop templating numbered pages",
+     'for i in 01 02 03; do echo "$HTML" > "$i-page.html"; done'),
+    (ALLOW, "outside a deck: python writing pages in one pass",
+     "python3 -c \"for n,t in pages: open(f'{n}-{t}.html','w').write(render(t))\""),
+    (ALLOW, "outside a deck: in-place sed on numbered pages",
+     "sed -i '' 's/foo/bar/' 01-intro.html 02-setup.html"),
+    (ALLOW, "outside a deck: cp onto a numbered page",
+     "cp site/src/01-intro.html site/build/01-intro.html"),
+    (BLOCK, "outside a deck: a loop calling new_slide.py is still blocked",
+     'for n in 1 2; do python3 scripts/new_slide.py --deck-dir "/d" --template t --n $n --slug s; done'),
+    (BLOCK, "outside a deck, but the command names a slide in one",
+     "cat > {deck}/03-problem.html <<'EOF'\n<html>…</html>\nEOF"),
+    (BLOCK, "outside a deck, but the loop cds into one",
+     'cd "{deck}" && for i in 01 02; do echo "$HTML" > "$i-slide.html"; done'),
+    (BLOCK, "outside a deck, but cp targets a slide inside one",
+     "cp draft.html {deck}/04-solution.html"),
+]
+
+
+def run(command, cwd):
     proc = subprocess.run(
         [sys.executable, HOOK],
-        input=json.dumps({"tool_input": {"command": command}}),
-        capture_output=True, text=True,
+        input=json.dumps({"tool_input": {"command": command}, "cwd": cwd}),
+        capture_output=True, text=True, cwd=cwd,
     )
     return proc.returncode, proc.stderr
 
 
 def main():
     results = []
-    for expected, name, command in CASES:
-        code, err = run(command)
+    tmp = tempfile.mkdtemp(prefix="bbsw-")
+    deck = os.path.join(tmp, "decks", "acme")
+    os.makedirs(deck)
+    open(os.path.join(deck, "deck-state.json"), "w").write("{}")
+    plain = os.path.join(tmp, "site")
+    os.makedirs(plain)
+    runs = [(e, n, c, deck) for e, n, c in CASES]
+    runs += [(e, n, c.replace("{deck}", deck), plain) for e, n, c in OUTSIDE_CASES]
+    for expected, name, command, cwd in runs:
+        code, err = run(command, cwd)
         ok = code == expected
         results.append(ok)
         verb = "BLOCK" if expected == BLOCK else "allow"
         detail = "" if ok else f"  (expected {expected}, got {code})"
         print(f"{'PASS' if ok else 'FAIL'}  [{verb}] {name}{detail}")
+    shutil.rmtree(tmp, ignore_errors=True)
 
     failed = results.count(False)
     print(f"\n{results.count(True)}/{len(results)} passed")

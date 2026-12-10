@@ -1,0 +1,49 @@
+{
+  "deck": "Same-day replenishment (refine-loop fixture)",
+  "design_system": "../../../../../packs/acme",
+  "phase": 9,
+  "phase_name": "Visual review & refine",
+  "phase_status": "paused",
+  "dials": {
+    "density": "sparse",
+    "variance": "low"
+  },
+  "motion": {
+    "enabled": false
+  },
+  "review": {
+    "offered": true,
+    "fast_track": false
+  },
+  "slides": [
+    {
+      "n": 1,
+      "file": "01-day-old.html",
+      "title": "Current situation",
+      "status": "approved",
+      "template": "08-three-column",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:28:40Z"
+    },
+    {
+      "n": 2,
+      "file": "02-stock-outs.html",
+      "title": "4.1% of fresh lines empty at open",
+      "status": "approved",
+      "template": "05-big-number",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:28:40Z"
+    },
+    {
+      "n": 3,
+      "file": "03-approval.html",
+      "title": "One step needs a manager",
+      "status": "approved",
+      "template": "18-process",
+      "visual": "pipeline",
+      "updated_at": "2026-12-01T20:28:40Z"
+    }
+  ],
+  "open_annotations": 4,
+  "next_action": "refine round 1: four open annotations in annotations.json"
+}

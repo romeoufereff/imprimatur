@@ -11,9 +11,15 @@ carries the injected block (`id="imprimatur-motion"`); slides without it cost no
      every animated element's inline style / text is restored. Screenshot → B.
   3. MAE(A, B) must be ≤ motion.qa.maxMae (pack; default 0.0 — pixel-identical).
      Plus: every selector resolves (groups: all members), no target inside a `never`
-     region, total ≤ budget, inline spec ≤ maxInlineBytes, the runtime loaded (GSAP
+     region (a marked chart's own <svg> excepted: the classifier lifts a generic never selector
+     for it on purpose; a director's scene beat is not judged), total ≤ budget, inline spec ≤ maxInlineBytes, the runtime loaded (GSAP
      reachable), and `body_hash` equals the current body — a stale spec is a FAIL that
      names the fix (`choreograph.py --files …`).
+  4. A slide with presenter steps is run a second time as the viewer's stepping toggle runs it
+     (`?steps=1`): the re-timed timeline must end on the same static picture, build as many
+     steps as the plan names, and leave no tween in flight across a pause. The plan itself is
+     held to the step limits: 2–4 steps a slide, a title in the first, about a quarter of the
+     deck stepped, at most 1.5 key presses per slide on average (the deck's motion/motion.json).
 
 Standalone:  check_motion.py FILE... [--json]
 """
@@ -68,15 +74,32 @@ async () => {
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   const spec = m.spec; const root = document.getElementById('slide');
   const problems = [];
+  // The pack's never-animate regions (logo, footer, decor): the spec carries the selectors as `never`.
+  // (Until 2026-12 this read `spec.neverSelectors`, a key no spec has, so the check below never fired.)
+  // A chart whose parts are marked is planned by its parts on purpose: the generic selector that
+  // matches the chart's own <svg> (svg[role='img'], the default for pictures) is lifted for it, exactly
+  // as the classifier lifts it — a selector that names something INSIDE the chart still holds, and so
+  // does a never region around it. A director's scene beat is authored by hand for one visual (often
+  // the very picture a generic selector keeps still): it is not judged here.
   const never = new Set();
-  (spec.neverSelectors || []).forEach(s => { try { root.querySelectorAll(s).forEach(el => { never.add(el); el.querySelectorAll('*').forEach(d => never.add(d)); }); } catch (e) {} });
+  const markNever = el => { never.add(el); el.querySelectorAll('*').forEach(d => never.add(d)); };
+  const neverSel = Array.isArray(spec.never) ? spec.never : [];
+  neverSel.forEach(s => { try { root.querySelectorAll(s).forEach(markNever); } catch (e) {} });
+  const charts = new Set();
+  spec.beats.forEach(b => { if (!/^chart-/.test(b.role || '')) return;
+    const sels = (Array.isArray(b.sel) && !isPath0(b.sel)) ? b.sel : [b.sel];
+    sels.forEach(p => { let el = null; try { el = document.querySelector(m.toSelector(p)); } catch (e) {} const svg = el && el.closest('svg'); if (svg) charts.add(svg); }); });
+  charts.forEach(svg => { if (svg.parentElement !== root && never.has(svg.parentElement)) return;
+    never.delete(svg); svg.querySelectorAll('*').forEach(d => never.delete(d));
+    neverSel.forEach(s => { try { svg.querySelectorAll(s).forEach(markNever); } catch (e) {} }); });
+  const authored = b => b.role === 'scene' || b.role === 'visit' || (b.role === 'emphasis' && !!spec.scene);
   const seen = new Set();
   const isPath = p => Array.isArray(p) && p.length && p.every(x => typeof x === 'number');
   spec.beats.forEach(b => {
     const sels = (Array.isArray(b.sel) && !isPath(b.sel)) ? b.sel : [b.sel];
     sels.forEach(p => { const s = m.toSelector(p); let el = null; try { el = document.querySelector(s); } catch (e) {}
       if (!el) { problems.push(`${b.id} (${b.role}): selector resolves to nothing — ${s}`); return; }
-      if (never.has(el)) problems.push(`${b.id} (${b.role}): targets a never-animate region — ${s}`);
+      if (never.has(el) && !authored(b)) problems.push(`${b.id} (${b.role}): targets a never-animate region (the pack's motion.roleSelectors.never) — ${s}`);
       if (!root.contains(el)) problems.push(`${b.id} (${b.role}): target outside #slide — ${s}`);
       const cs = getComputedStyle(el); const was = before.get(s);
       if (was) {
@@ -92,9 +115,76 @@ async () => {
   const veil = document.getElementById('imprimatur-motion-veil');
   if (veil) problems.push('veil still present after toEnd()');
   return {problems, total_ms: info.total_ms, steps: info.steps, beats: spec.beats.length,
-          resolved: info.resolved, budget_ms: spec.budget_ms};
+          resolved: info.resolved, budget_ms: spec.budget_ms, stages: info.stages || null};
 }
 """
+
+
+def plan_findings(spec, deck_dir=None):
+    """What a plan may not contain, whatever wrote it (pure: no browser).
+      * an auto plan counts ONE number, and that count is over within COUNT_BY_S of the slide
+        starting (a director scene runs on its own clock and is exempt);
+      * where the deck's personality does not let text scale, no beat scales or rotates text;
+      * the deck's hero-gesture budget (read from <deck>/motion/motion.json): no more than the
+        personality allows in the whole deck, never on adjacent slides;
+      * presenter steps: 2–4 on a stepped slide, a title in the first, every atom a real beat or
+        member, none on a directed scene — and the deck's step budget (about a quarter of the
+        slides, at most 1.5 key presses per slide on average);
+      * a marked chart arrives frame first: no mark or value label sets off before the chart's
+        frame has landed, and the annotation waits for the marks (choreograph.chart_findings);
+      * one axis per slide: the travelling gestures of a slide share one axis and one direction —
+        and, over the deck, no more than choreograph.AXIS_STREAK consecutive slides travel the
+        same way unless a cut or a hero gesture fixes the direction (choreograph.axis_findings);
+      * an element carried across the cut: one per cut, the `carry` cut and the move together,
+        and the beat that owns the element never waiting for a key press
+        (choreograph.carry_findings)."""
+    out = []
+    beats = spec.get("beats") or []
+    name = spec.get("file")
+    counts = [b for b in beats if b.get("effect") == "count-up"]
+    if not spec.get("scene"):
+        n = sum(int(b.get("n") or 1) for b in counts)
+        if n > 1:
+            out.append(f"{n} numbers count up — only the slide's main number counts; the others arrive at their value "
+                       f"(re-run choreograph.py --files {name})")
+        for b in counts:
+            end = float(b.get("at") or 0) + float(b.get("dur") or 0)
+            if end > choreograph.COUNT_BY_S + 0.005:
+                out.append(f"count-up {b.get('id')} ends at {end:.2f} s — a count is over within {choreograph.COUNT_BY_S:.0f} s of the slide starting")
+    lang = str(spec.get("language") or "corporate")
+    text_scale = bool((spec.get("scale") or {}).get("textScale", (choreograph.PERSONALITIES.get(lang) or {}).get("textScale")))
+    if not text_scale:
+        for e in sorted({b.get("effect") for b in beats} & choreograph.TEXT_TRANSFORM_GESTURES):
+            out.append(f"`{e}` transforms text — in a {lang} deck text may translate and fade, nothing else")
+    out += choreograph.chart_findings(spec)
+    mixed = choreograph.slide_axis_findings(spec)
+    out += [f"{why} (re-run choreograph.py --files {name})" for why in mixed]
+    out += choreograph.carry_findings(spec)
+    man = os.path.join(deck_dir, "motion", "motion.json") if deck_dir else None
+    if man and os.path.isfile(man) and not mixed:
+        try:
+            why = choreograph.axis_findings(json.load(open(man, encoding="utf-8"))).get(name)
+        except (OSError, ValueError):
+            why = None
+        if why:
+            out.append(why)
+    if man and os.path.isfile(man):
+        try:
+            why = choreograph.hero_findings(json.load(open(man, encoding="utf-8"))).get(name)
+        except (OSError, ValueError):
+            why = None
+        if why and not any(why.split(" — ")[0] in o for o in out) and "transforms text" not in why:
+            out.append(why)
+    own = choreograph.slide_step_findings(spec)
+    out += own
+    if man and os.path.isfile(man) and not own:
+        try:
+            why = choreograph.step_findings(json.load(open(man, encoding="utf-8"))).get(name)
+        except (OSError, ValueError):
+            why = None
+        if why:
+            out.append(why)
+    return out
 
 
 def analyze_page(page, ds, path):
@@ -138,7 +228,9 @@ def analyze_page(page, ds, path):
     beats = spec.get("beats") or []
     blur_k = {"none": 0.0, "subtle": 0.4, "full": 1.0}.get(str(spec.get("blur", "subtle")), 0.4) * float(spec.get("intensity") or 1)
     radius = {"blur-in": 10, "slam": 16, "snap": 14, "focus-pull": 5}
-    filt = [b for b in beats if b.get("effect") in radius]
+    lang_ = str(spec.get("language") or "corporate")
+    may_scale = bool((spec.get("scale") or {}).get("textScale", (choreograph.PERSONALITIES.get(lang_) or {}).get("textScale")))
+    filt = [b for b in beats if b.get("effect") in radius and (may_scale or b.get("effect") != "snap")]   # corporate / premium: a snap has no streak
     clips = [b for b in beats if str(b.get("effect", "")).startswith("wipe") or b.get("effect") in ("words-mask", "lines-mask")]
     count_ups = sum(b.get("n", 1) for b in beats if b.get("effect") == "count-up")
     info["cost"] = {"filter_beats": len(filt), "max_blur_px": round(min(10.0, max([radius[b["effect"]] for b in filt] + [0]) * blur_k), 1),
@@ -147,6 +239,8 @@ def analyze_page(page, ds, path):
     if len(filt) > 6 or count_ups > 6:
         findings.append(f"motion cost: {len(filt)} defocus beats and {count_ups} counters in one entrance — too much churn; "
                         f"mark the busiest block data-motion=\"none\" or let choreograph.py merge it")
+
+    findings += plan_findings(spec, os.path.dirname(os.path.abspath(path)))
 
     slide = page.query_selector("#slide")
     if slide is None:
@@ -182,6 +276,34 @@ def analyze_page(page, ds, path):
     unresolved = [r for r in res.get("resolved") or [] if not r.get("n")]
     if unresolved:
         findings.append("beats with no resolved target: " + ", ".join(f"{r['id']}/{r['role']}" for r in unresolved))
+    # presenter steps: the same slide as the stepping toggle builds it — re-timed, with pauses
+    steps = spec.get("steps") or []
+    if len(steps) > 1 and all(isinstance(x, list) for x in steps):
+        info["steps"] = len(steps)
+        try:
+            page.goto("file://" + os.path.abspath(path) + "?steps=1", wait_until="networkidle")
+            page.evaluate("document.fonts.ready || Promise.resolve()")
+            page.wait_for_timeout(400)
+            res2 = page.evaluate(END_STATE_JS)
+            mae2 = _mae(a, page.query_selector("#slide").screenshot())
+        except Exception as e:
+            return findings + [f"{name}: running the stepped timeline failed: {e}"], info
+        if res2.get("error"):
+            if "gsap" not in str(res2["error"]).lower():
+                findings.append(f"with steps on: {res2['error']}")
+            return findings, info
+        stages = res2.get("stages") or []
+        info.update({"steps_mae": round(mae2, 4), "stepped_total_ms": res2.get("total_ms"),
+                     "step_ms": [int(round((s["settle"] - s["start"]) * 1000)) for s in stages]})
+        if mae2 > max_mae:
+            findings.append(f"with steps on the end state differs from the static slide: MAE {mae2:.3f} > {max_mae}")
+        for p in res2.get("problems") or []:
+            findings.append("with steps on: " + p)
+        if len(stages) != len(steps):
+            findings.append(f"the plan names {len(steps)} steps, the runtime built {len(stages)}")
+        flying = sum(int(s.get("inflight") or 0) for s in stages)
+        if flying:
+            findings.append(f"{flying} tween(s) are in flight across a pause between two steps — a settled step must be still")
     return findings, info
 
 

@@ -29,6 +29,10 @@ The matcher `^imprimatur:deck-designer$` (plugin-scoped agent type) restricts
 this hook to designer chunks; it still no-ops defensively on any other
 `agent_type`.
 
+Waivers (2026-11-30): qa.py applies the deck's waivers.json, so a waived finding no longer
+counts and `pass` already reflects it; the block reason names open copy FAILs and any problem
+with the waivers file itself (unreadable, over the cap, a waiver ignored).
+
 Reads the hook payload as JSON on stdin: `agent_transcript_path`
 (`transcript_path` as a fallback only when it is itself a subagents/ file),
 `agent_type`, `cwd`.
@@ -161,15 +165,26 @@ def main():
         if v.get("fails"):
             lines.append(f"{fname}: {len(v['fails'])} static FAIL(s) — {'; '.join(v['fails'][:3])}")
     for fname, v in data.get("render_checks", {}).items():
-        # contrast_fails is deliberately excluded: qa.py --files (this chunk-level
-        # call) does not count contrast toward pass/fail by default — it's brand-
-        # audit's whole-deck judgment call — so a count that included it here
-        # would not match data['total_failures'] and would misattribute why the
-        # gate fired.
-        n_render_fails = (len(v.get("overflow", [])) + len(v.get("collisions", []))
-                          + len(v.get("paint", [])))
+        # The entry's own `failures` is what qa.py counted for it: contrast is left out of a
+        # --files chunk run (brand-audit's whole-deck call), waived findings are already
+        # taken off. Counting the lists here instead would misattribute why the gate fired.
+        n_render_fails = int(v.get("failures") or 0)
         if n_render_fails:
             lines.append(f"{fname}: {n_render_fails} render-check FAIL(s)")
+    copy_open = [f for f in (data.get("copy") or {}).get("findings", [])
+                 if f.get("severity") == "FAIL" and not f.get("waived")]
+    for f in copy_open[:5]:
+        lines.append(f"{f.get('slide')}: copy FAIL {f.get('check')} — {f.get('text', '')[:120]}")
+    wrep = data.get("waivers") or {}
+    if wrep.get("error"):
+        lines.append(f"waivers.json: {wrep['error']}")
+    if wrep.get("over_cap"):
+        lines.append(f"waivers.json: {wrep.get('count')} waivers > {wrep.get('max')} — too many waivers, fix instead")
+    for x in (wrep.get("ignored") or [])[:3]:
+        lines.append(f"waivers.json: ignored — {x.get('why')}")
+    if copy_open or any(int(v.get("failures") or 0) for v in data.get("render_checks", {}).values()):
+        lines.append("A finding the owner has accepted can go on record in the deck's waivers.json "
+                     "(check, slide, target, reason; see scripts/waivers.py) — never as a silent edit.")
     reason = (
         f"qa.py --json found {data.get('total_failures', '?')} failure(s) across "
         f"{len(files)} slide(s) this chunk wrote. Fix them, re-run "

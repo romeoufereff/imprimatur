@@ -1,0 +1,23 @@
+[
+  {"query": "ok the deck's assembled. can you open the review page so I can click on the bits I don't like", "should_trigger": true},
+  {"query": "I left a pile of comments on the slides in the browser and hit export, annotations.json is in the deck folder now. go through them", "should_trigger": true},
+  {"query": "can I just drag that chart down myself instead of describing it to you? the edit mode thing in the review page", "should_trigger": true},
+  {"query": "I bumped the subtitle size on slide 4 in the review page and recoloured a word on 6. fold those into the real slides properly, not as overrides", "should_trigger": true},
+  {"query": "a colleague built this deck as one big html file (q3-update.html). critique it before it goes to the steering group, be honest", "should_trigger": true},
+  {"query": "restyle presentation.html from the partner team into our pack. same content, it just has to look like ours", "should_trigger": true},
+  {"query": "still 3 comments open from my last pass: the title on 2, the gap on 5 and the logo thing. sort them and reopen the review so I can check", "should_trigger": true},
+  {"query": "before anything gets exported I want to go through my slide comments one at a time, step by step, and see each fix", "should_trigger": true},
+  {"query": "slide 7's two columns still don't line up, I flagged it in the review. fix it and show me numbers, not 'looks aligned now'", "should_trigger": true},
+
+  {"query": "review my PR for the export gate changes, mostly worried about the regex in export_gate.py", "should_trigger": false},
+  {"query": "can you critique our landing page design? the hero section feels weak and nobody scrolls past it", "should_trigger": false},
+  {"query": "build me a 6-slide deck on the Q4 roadmap for the ops review on friday", "should_trigger": false},
+  {"query": "deck is reviewed and signed off, every comment closed. export it to pdf", "should_trigger": false},
+  {"query": "open Board_Update_v7.pptx and fix the typos on slides 3 and 9, then save it back", "should_trigger": false},
+  {"query": "our pack's accent colour fails contrast on white. fix it in the design system so every deck picks it up", "should_trigger": false},
+  {"query": "the donut on slide 5 has labels clipping the segments, rebuild just that diagram", "should_trigger": false},
+  {"query": "leave review comments in this Word doc for the author, mainly on the methodology section", "should_trigger": false},
+  {"query": "the pdf export has a blue bar after the gradient title on slide 3, what's going on", "should_trigger": false},
+  {"query": "turn the client's feedback email on our proposal into a list of action items with owners", "should_trigger": false},
+  {"query": "audit our dashboard UI for accessibility: colour contrast, focus states, keyboard nav", "should_trigger": false}
+]

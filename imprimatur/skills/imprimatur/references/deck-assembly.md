@@ -19,14 +19,16 @@ deck/
 ├── 07-risks.html
 ├── 08-next-steps.html
 ├── fonts/              ← Deck-local font copies (populated by new_slide.py per slide; slides reference fonts/<file>)
-├── Input/source-notes.md ← Extracted source facts (Explore subagent at intake), if sources were given
+├── Input/source-notes.md ← Extracted source facts (the source-extract role at intake), if sources were given
 ├── deck-brief.md        ← Written by orchestrator at intake (dials, anti-refs, voice)
 ├── design-decisions.md  ← Design plan (orchestrator, 4a) + per-slide log (log_slide.py)
 ├── narrative-outline.md ← Outline + SLIDE BRIEFs, written by deck-narrative
 ├── deck-state.json      ← Progress + the slide list of record (references/state-tracking.md)
 ├── _archive/<date>/     ← Stale NN-*.html moved here before designers are spawned
+├── scratch/<agent>/     ← Throwaway renders an agent looks at (`qa.py --render`, `motion_strip.py`, `render.py --out`): one folder per agent (`brand-audit`, `design-crit`, `deck-designer`, `motion-crit`, `motion-director`, `review`), never a fixed path outside the deck that a parallel auditor or a second deck overwrites. No script reads it
 ├── index.html          ← Written by scripts/assemble_deck.py (viewer template lives inside the script)
 ├── motion/             ← ONLY when deck-state `motion.enabled` and the pack has a motion block: viewer.js (+ motion.js, motion.json after §7b)
+├── vendor/             ← Written by scripts/assemble_deck.py: tailwind.css (the deck's compiled utilities), GSAP for a motion deck, any npm file a slide loaded from a CDN — see "Offline by default"
 ├── deck-metadata.json  ← Written by scripts/assemble_deck.py (fields below)
 ├── slide-review.html   ← Generated at §9 by deck-review (click-to-comment harness)
 └── annotations.json    ← Exported by the user from the harness; refined against, then review-clean
@@ -75,6 +77,42 @@ was written (`motion.enabled`).
 
 Verify after assembly: open it in a browser — all slides load, prev/next work, the counter
 shows the right total, arrow keys navigate.
+
+---
+
+## Offline by default
+
+The same call makes the folder play with no network, because a deck is presented in rooms
+whose network nobody checked. Nothing in the pack is edited; the change is made in the
+deck's copies of the slides and it is reversible byte for byte.
+
+| A slide used to fetch | The deck now carries | How the slide points at it |
+|---|---|---|
+| the Tailwind Play CDN runtime | `vendor/tailwind.css`: every slide's utilities, compiled once with the Tailwind CLI 3.4.17 (the version the CDN serves) from the slides' own inline config | the CDN tag and the config stay in the head as inert `type="text/plain"` scripts; a `<link data-offline="tailwind">` is the last thing in the head, where the runtime put its `<style>` |
+| GSAP, from the motion block | `vendor/gsap.min.js`, `MotionPathPlugin.min.js` (3.14.2, motion decks only) | `data-gsap="vendor/gsap.min.js"`, written by `choreograph.py` whenever the file is there |
+| a library on `cdn.jsdelivr.net/npm` (a chart library) | `vendor/<pkg>@<range>/…` with the package's licence | `src="vendor/…"`, the original URL kept in `data-cdn-src` |
+
+- **`--cdn`** builds the old network-dependent deck and turns an offline one back. Use it only
+  when the user asks for it.
+- **No Tailwind CLI** (no Node.js, or no network for the one-time install into
+  `~/.cache/imprimatur`): the script exits 2 and writes nothing. It never hands back a CDN deck
+  that looks like an offline one. Install Node.js, or tell the user and re-run with `--cdn`.
+- **A URL the script cannot fetch** (an image on someone's server) stays, is printed as a
+  warning and recorded in `deck-metadata.json` → `offline.remote`; `offline.complete` is then
+  `false`. Bring the file into `assets/` and re-run.
+- **The stylesheet is a build product.** A class added to a slide after assembly is not in it.
+  `qa.py` rebuilds it on its own before it renders, so a revision round that ends in `qa.py`
+  leaves the folder current; the export gate blocks an export from a stale folder;
+  `assemble_deck.py --check-offline` says which it is without writing. After a hand edit with
+  no `qa.py` run, re-run `assemble_deck.py` (then `choreograph.py` for a motion deck). Both are
+  idempotent: a second run changes no byte.
+- **Proof:** `python3 {PLUGIN}/scripts/verify_offline_deck.py --deck-dir D` opens every slide
+  and the viewer with the network blocked and fails on a request that leaves the folder, a
+  console error, a slide more than 1.0 mean absolute difference (0–255, the html-export
+  threshold) from its CDN twin, motion that fell back to static, or a cut that did not
+  animate. It needs the network once, for the twin; `--no-reference` skips the pixel
+  comparison and says so.
+- An existing CDN deck is converted in place by the same two commands.
 
 ---
 

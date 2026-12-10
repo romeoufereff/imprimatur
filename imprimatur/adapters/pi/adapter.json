@@ -1,0 +1,22 @@
+{
+  "$comment": "The Pi adapter (Pi 1.8.0; docs/packages.md and docs/extensions.md checked 2026-12-08). build.py writes the plugin's package.json: a Pi package with the skills and one extension (extension.ts, shared with oh-my-pi), which hands every tool call to hooks/dispatch.py. Pi has no subagents, so a deck runs with the sequential runner and the lane checks stand down (the main session is every role). `detect`: the extension sets IMPRIMATUR_AGENT=pi.",
+  "agent": "Pi",
+  "detect": {"env_equals": {"IMPRIMATUR_AGENT": "pi"}},
+  "builder": "build.py",
+  "manifest": "package.json",
+  "package": {
+    "keywords": ["pi-package"],
+    "pi": {"extensions": ["./adapters/pi/extension.ts"], "skills": ["./skills"]}
+  },
+  "how": {
+    "subagents": "Pi has no subagents: switch the deck to the sequential runner (`imprimatur next --deck-dir D --set-runner sequential`) and play each role yourself from its brief, one after another",
+    "orchestrator": "you (the session running the pipeline) do this step; the plugin's extension runs the shell, read and write checks as you go"
+  },
+  "dispatch": {
+    "events": ["before-shell", "before-read", "before-write", "after-file-change", "after-shell"],
+    "unsupported": {
+      "role-start": "no subagents",
+      "role-stop": "no subagents"
+    }
+  }
+}

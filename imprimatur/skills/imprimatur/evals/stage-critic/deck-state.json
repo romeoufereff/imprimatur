@@ -1,0 +1,92 @@
+{
+  "deck": "Same-day replenishment (critic calibration fixture)",
+  "design_system": "../../../../../packs/acme",
+  "phase": 5,
+  "phase_name": "Audit management",
+  "phase_status": "in_progress",
+  "dials": {
+    "density": "sparse",
+    "variance": "low"
+  },
+  "motion": {
+    "enabled": false
+  },
+  "review": {
+    "offered": false,
+    "fast_track": false
+  },
+  "slides": [
+    {
+      "n": 1,
+      "file": "01-cover.html",
+      "title": "Same-day orders",
+      "status": "written",
+      "template": "01-cover",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 2,
+      "file": "02-day-old.html",
+      "title": "Current situation",
+      "status": "written",
+      "template": "08-three-column",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 3,
+      "file": "03-stock-outs.html",
+      "title": "4.1% of fresh lines empty at open",
+      "status": "written",
+      "template": "05-big-number",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 4,
+      "file": "04-hourly-feed.html",
+      "title": "The 06:00 order sees this morning",
+      "status": "written",
+      "template": "11-comparison",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 5,
+      "file": "05-pilot.html",
+      "title": "Twelve stores ordered on today's sales",
+      "status": "written",
+      "template": "03-divider",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 6,
+      "file": "06-managers.html",
+      "title": "Four small things change in the managers' morning",
+      "status": "written",
+      "template": "09-four-column",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 7,
+      "file": "07-approval.html",
+      "title": "One step needs a manager",
+      "status": "written",
+      "template": "18-process",
+      "visual": "pipeline",
+      "updated_at": "2026-12-01T20:19:07Z"
+    },
+    {
+      "n": 8,
+      "file": "08-pilot-result.html",
+      "title": "Pilot result",
+      "status": "written",
+      "template": "04-statement",
+      "visual": "none",
+      "updated_at": "2026-12-01T20:19:08Z"
+    }
+  ]
+}

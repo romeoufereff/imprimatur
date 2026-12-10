@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- probe_site.py fixture: a brand-neutral "site" with known computed styles.
+     Colours are the engine's neutral fallbacks and fixture seeds, so no brand leaks in.
+     Expected: background #F5F5F5, text #1A1A1A, border #D0D0D0, accent (button) #3355DD,
+     :root --brand-blue declared, one gradient #3355DD -> #1A7F37, h1 56/64/700. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixture Co</title>
+<style>
+  @font-face { font-family: "Fixture Sans"; src: local("Helvetica"), local("Arial"), local("DejaVu Sans"); font-weight: 400; }
+  :root {
+    --brand-blue: #3355DD;
+    --ink: #1A1A1A;
+    --page: #F5F5F5;
+    --space-unit: 8px;
+  }
+  html, body { margin: 0; }
+  body { background: var(--page); color: var(--ink); font-family: "Fixture Sans", sans-serif;
+         font-size: 18px; line-height: 28px; font-weight: 400; }
+  header { padding: 24px 48px; border-bottom: 1px solid #D0D0D0; display: flex; gap: 32px; align-items: center; }
+  h1 { font-size: 56px; line-height: 64px; font-weight: 700; margin: 48px 48px 16px; }
+  h2 { font-size: 32px; line-height: 40px; font-weight: 700; margin: 32px 48px 16px; }
+  h3 { font-size: 24px; line-height: 32px; font-weight: 700; margin: 24px 0 8px; }
+  p  { margin: 0 48px 16px; max-width: 760px; }
+  .muted { color: #6A6A6A; font-size: 14px; line-height: 20px; }
+  .btn { display: inline-block; background: var(--brand-blue); color: #FFFFFF; padding: 12px 24px;
+         border-radius: 8px; font-weight: 700; text-decoration: none; margin: 0 48px; }
+  .cards { display: flex; gap: 24px; margin: 32px 48px; }
+  .card { background: #FFFFFF; border: 1px solid #D0D0D0; border-radius: 8px; padding: 24px; flex: 1; }
+  .hero { height: 240px; margin: 32px 48px; border-radius: 16px;
+          background-image: linear-gradient(90deg, #3355DD 0%, #1A7F37 100%); }
+</style>
+</head>
+<body>
+  <header><strong>Fixture Co</strong><a class="btn" href="#">Get started</a><a href="#">Pricing</a></header>
+  <h1>Ship decks that hold their brand</h1>
+  <p>Fixture Co builds the pipeline that renders, measures and gates every slide, so nothing off-brand reaches a client.</p>
+  <p class="muted">Updated weekly. No credit card required for the trial account.</p>
+  <a class="btn" href="#">Book a demo</a>
+  <div class="hero"></div>
+  <h2>What it does</h2>
+  <div class="cards">
+    <div class="card"><h3>Measure</h3><p class="muted" style="margin:0">Every slide is rendered and measured, never eyeballed.</p></div>
+    <div class="card"><h3>Gate</h3><p class="muted" style="margin:0">Nothing exports while a check is failing.</p></div>
+    <div class="card"><h3>Review</h3><p class="muted" style="margin:0">Comments land on the slide, not in an email thread.</p></div>
+  </div>
+  <p>The same engine drives every pack; swap the folder and the brand changes, the gates do not.</p>
+</body>
+</html>

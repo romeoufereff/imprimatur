@@ -28,6 +28,7 @@ def main():
     if not os.path.isfile(path):
         sys.exit(f"error: no such file: {path}")
     out = args.out or os.path.splitext(path)[0] + ".strip.png"
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)  # {DECK}/scratch/<agent>/ on first use
 
     from playwright.sync_api import sync_playwright
     from PIL import Image, ImageDraw

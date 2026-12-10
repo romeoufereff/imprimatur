@@ -19,6 +19,17 @@ revision rounds, an in-browser QA script.
      --prefix full --hash '#slide={n}' --reveal '.reveal:shown' --chunk 14
    ```
 
+   Then the evidence gate and the fact record, both before anyone judges or changes a thing:
+
+   ```bash
+   python3 "$PLUGIN/scripts/blind_crit.py" evidence review/r1 --expect <slides>   # RECAPTURE on blank, cropped, duplicate renders
+   python3 "$PLUGIN/scripts/fact_record.py" --deck deck.html --slide .slide --before
+   ```
+
+   The first refuses a set where navigation never moved (the same picture twice), a slide
+   never revealed (blank) or a capture at the wrong size; the second records every title,
+   figure and name per slide into `deck.fact-record.json` beside the file.
+
    Navigation comes from the deck: a hash route (`--hash '#slide={n}'`, reveal.js
    `'#/{i}'`), else the active class is toggled (`--slide`, `--active-class`). Build steps
    are shown at once with `--reveal SEL:CLASSES` (reveal.js: `'.fragment:visible'`).
@@ -47,7 +58,7 @@ revision rounds, an in-browser QA script.
    skin); every per-slide layout rebuild goes into its own stylesheet appended last, one
    commented block per slide (`/* full 08: … */`), so the colleague's source stays theirs and
    a new version of their file takes the same rebuild. Apply the diagram vocabulary
-   (`agents/design-crit.md` § Diagram vocabulary): cards built exactly like the pack's card
+   (`roles/design-crit.md` § Diagram vocabulary): cards built exactly like the pack's card
    templates (fill, border, radius, padding — copy them, do not invent a "systematic" card;
    the 3px top-stripe card invented on 2026-10-26 passed two critique rounds and the owner
    rejected it), one meaning per colour, at most three box styles, fills that follow the
@@ -66,9 +77,31 @@ revision rounds, an in-browser QA script.
    ```
 
    Zero findings, or each one accepted in `known.txt` with its reason (a verified false
-   positive, a deliberate choice). The text floor defaults to the pack's floor scaled to the
+   positive, a deliberate choice). Then the facts:
+
+   ```bash
+   python3 "$PLUGIN/scripts/fact_record.py" --deck deck-restyled.html --slide .slide \
+     --record deck.fact-record.json --check
+   ```
+
+   A layout-only restyle must pass with nothing lost or altered; a ruling that allowed copy
+   changes still needs one reason per changed item (`--reason <id>`, text on stdin). The text floor defaults to the pack's floor scaled to the
    deck's stage width. Then show the owner the renders: the critics are not the last word on
    whether the deck looks like the pack.
+
+8. **Before / after, per region.** For the slides the owner said must keep their layout
+   (layout-only rulings), diff the step-1 render against the rebuilt one:
+
+   ```bash
+   python3 "$PLUGIN/skills/design-system-forge/scripts/fidelity_diff.py" \
+     --pairs review/fidelity-pairs.json --out review/fidelity   # [{"source": "review/r1/full08.png", "candidate": "review/r3/full08.png", "label": "08"}]
+   ```
+
+   Header, body halves and footer each come back match / drift / missing with structure,
+   colour and offset numbers; a restyle is expected to drift in colour and stay close in
+   structure and offset, so read the structure and offset columns. Every drift row gets a
+   reason in the ledger (`--ledger`) or a fix — a "missing" region is content the rebuild
+   lost. A report for the owner, not a gate.
 
 ## The tools
 

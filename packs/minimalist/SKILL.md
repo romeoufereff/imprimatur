@@ -87,6 +87,7 @@ Copy a template verbatim to start a slide — the `data-template` attribute is h
 | `templates/18-definitions.html` | Term / definition rows — a short glossary. |
 | `templates/19-breakdown.html` | A percentage allocation as flat, un-rounded bars. |
 | `templates/20-org-simple.html` | A small reporting structure drawn in rule lines and type, no boxes. |
+| `templates/21-spotlight-quote.html` | Quote whose one emphasised word is underlined in the accent (`data-spotlight-frame`) — the accent as the active state. |
 
 These are a floor, not a ceiling: they are generated from this pack's tokens so they are correct and on-brand, not so they are the best possible slide. A brief that deserves a bespoke layout should get one.
 

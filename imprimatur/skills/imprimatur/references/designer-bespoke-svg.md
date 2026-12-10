@@ -32,7 +32,7 @@ clipped labels and needed three manual fix passes because it was eyeballed
 - **The shape is one of its 20 recipe types** (donut/pie/gauge/cycle/hub-and-spoke/org-chart/
   funnel/pyramid/chevron-process/quadrant-matrix/venn/swimlane-roadmap/timeline/flowchart/…),
   or a screenshot must be matched → recipe + config. Start with
-  `python3 "$PLUGIN/skills/svg-reconstruct/scripts/recipe_brief.py" <type>` (`--list` to pick):
+  `python3 "$PLUGIN/skills/svg-reconstruct/scripts/recipe_brief.py" <type> --deck-dir "$DECK"` (`--list` to pick):
   the recipe doc, the example config to copy, and the exact build command, in ≤ 2 KB. That
   replaces reading `svgkit/*.py` and `recipes/*_builder.py` — a real chunk spent ten Bash
   calls and 2.5 minutes on that for one slide. Never hand-write these path strings.
@@ -52,7 +52,7 @@ the host template's content area per its handoff section.
    area. Create it with `new_slide.py` exactly like a template slide; keep its chrome, title
    block and footer.
 2. **Replace only the main visual area** with your `<svg>`. This is the one sanctioned case
-   for a full `Write` of the file (say so in the `--deviation` line when you log the slide);
+   for a full rewrite of the file (say so in the `--deviation` line when you log the slide);
    everything outside the visual area stays byte-identical to the template.
 3. **`<defs>`** — if the pack ships a snippet with a starter `<defs>`, start from it and keep
    the ids. If not, define your own from the pack's role colours. Never drop `<defs>` when
@@ -74,7 +74,7 @@ the host template's content area per its handoff section.
 6. **It is the focal point** — no competing cards beside it. Each labelled node counts as one
    atomic item toward the DENSITY budget.
 7. **Never ship round 1. After the chunk's batch `qa.py`, render this slide
-   (`qa.py --files <slide> --render /tmp/NN.png`, 960×540 by default) and look at it: flat
+   (`qa.py --files <slide> --render "$DECK/scratch/deck-designer/NN.png"`, 960×540 by default) and look at it: flat
    fills, a hub that does not read as the focal point, labels touching shape edges are things
    only a look catches. This is the one place a PNG read is part of the designer loop.
 8. **Log it** — `log_slide.py … --visual bespoke --focal "<metaphor in ≤ 12 words>"`; auditors

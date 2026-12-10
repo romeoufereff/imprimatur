@@ -45,7 +45,7 @@ values by ROLE so the engine never holds a brand value:
     "diagram": {
       "connectorRole": "primary",      # the one colour solid connectors use
       "exceptionRole": "muted",        # dashed exception paths
-      "decisionRole":  "accent",       # the colour that means "a person decides"
+      "decisionRole":  "accent",       # the decision colour (its meaning: decisionMeaning, optional)
       "decisionTintRole": "surface-accent",   # ... and the card fill that carries it
       "tintRole":      "tint",         # the focal-block fill (a role, or a list of roles)
       "maxPanelStyles": 3,             # rule band · bordered card · tinted card (focal or decision)

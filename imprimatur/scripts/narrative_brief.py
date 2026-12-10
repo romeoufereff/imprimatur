@@ -13,6 +13,10 @@ Usage:
     narrative_brief.py --deck-dir D --slides 2,5,6       # a list
     narrative_brief.py --deck-dir D --slides 3 --no-arc  # one brief, no header
     narrative_brief.py --deck-dir D --list               # slide numbers + messages only
+    narrative_brief.py --deck-dir D --titles             # the titles alone, in order (each
+                                                          # brief's Message:) — the titles-only read
+    narrative_brief.py --deck-dir D --titles --built     # the same read on the built slides
+                                                          # (first <h1>, else <h2>, per slide)
 
 Exit 2 if a requested slide has no brief — that is a gap for the orchestrator
 to route back to deck-narrative, not one for the designer to fill.
@@ -21,6 +25,8 @@ import argparse
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 SLIDE_HDR_RE = re.compile(r"^##\s*SLIDE\s+(\d+)\s*:\s*(.*)$", re.I)
 
@@ -59,13 +65,50 @@ def split_outline(text):
     return header, briefs, order
 
 
+def message_of(lines):
+    """A brief's Message: line (the title-to-be), else its `## SLIDE N:` heading."""
+    for line in lines[1:]:
+        m = re.match(r"^\s*Message:\s*(.+)$", line)
+        if m:
+            return m.group(1).strip().strip('"“”[]').strip()
+    return SLIDE_HDR_RE.match(lines[0]).group(2).strip()
+
+
+def print_titles(deck_dir, built):
+    """The titles-only read: do the titles alone, in order, tell the story?"""
+    if built:
+        from fact_record import deck_slide_files, extract_slides, display
+        names = deck_slide_files(deck_dir)
+        if not names:
+            sys.exit(f"error: no NN-*.html slides in {deck_dir}")
+        for name in names:
+            html = open(os.path.join(deck_dir, name), encoding="utf-8", errors="replace").read()
+            title = extract_slides(html)[0]["title"]
+            print(f"{name[:2]}  {display(title) if title else '(no title)'}")
+        return 0
+    path = os.path.join(deck_dir, "narrative-outline.md")
+    if not os.path.isfile(path):
+        sys.exit(f"error: {path} not found — has deck-narrative run?")
+    _, briefs, order = split_outline(open(path, encoding="utf-8").read())
+    for n in order:
+        print(f"{n:02d}  {message_of(briefs[n])}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--deck-dir", required=True)
     ap.add_argument("--slides", help="e.g. 6-10 or 2,5,6")
     ap.add_argument("--list", action="store_true", help="Print slide numbers and messages only")
     ap.add_argument("--no-arc", action="store_true", help="Omit the outline header (framework + arc)")
+    ap.add_argument("--titles", action="store_true",
+                    help="Print only each slide's title-to-be (Message:), in order")
+    ap.add_argument("--built", action="store_true",
+                    help="With --titles: read the titles from the built NN-*.html slides instead")
     args = ap.parse_args()
+
+    if args.titles:
+        return print_titles(os.path.abspath(args.deck_dir), args.built)
 
     path = os.path.join(os.path.abspath(args.deck_dir), "narrative-outline.md")
     if not os.path.isfile(path):

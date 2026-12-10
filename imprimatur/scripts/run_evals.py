@@ -17,6 +17,9 @@ that need a model rather than pretending it can score them.
     run_evals.py export                       # PPTX: inline runs, sup/sub, text over bg layers
     run_evals.py contrast                     # contrast over sibling gradient / solid layers
     run_evals.py diagram                      # check_diagram.py: seeded defects FAIL, fixed slide passes
+    run_evals.py critic --design-crit R --blind-crit R   # critic recall/precision on stage-critic/
+    run_evals.py critic-fixture [--no-browser] # fixture rot: stage-critic/ holds exactly its seeds
+    run_evals.py review <staged-deck>         # deck-review refine loop: end state of stage-review/
     run_evals.py designer   <dir-of-slides>   # qa.py + per-eval assertions
     run_evals.py narrative  <briefs.md>       # SLIDE BRIEF field presence
     run_evals.py setup <id> <dir>             # stage an eval's working folder
@@ -243,7 +246,21 @@ def grade_cobrand():
     ds = load()
     src = os.path.join(EVALS, "stage-cobrand")
     truth = json.load(open(os.path.join(src, "seeded-mutations.json"), encoding="utf-8"))
+    # The fixture is staged from the ACTIVE pack by role. A pack that declares no
+    # templateRoles, or whose templates carry no logo for the lockup to sit beside, has
+    # nothing to stage — skip the way the audit and render evals skip a pack without
+    # fixtures, instead of failing nine "pack has a … template" rows (ACME, 2026-10-28).
+    roles = ds.get("templateRoles") or {}
+    if not (roles.get("cover") or roles.get("closing")):
+        print(f"{DIM}pack declares no templateRoles.cover / .closing — the co-brand eval "
+              f"stages its deck by role — skipping [{ds.name}]{OFF}")
+        return 0
     pool = _cobrand_templates(ds)
+    if not pool["content"]:
+        print(f"{DIM}no template in the pack carries a logo (selector "
+              f"{(ds.get('logo') or {}).get('selector') or 'default'}) for a lockup to pair "
+              f"with — skipping [{ds.name}]{OFF}")
+        return 0
     print(f"co-brand fixture  [{ds.name}]\n")
     ok = True
 
@@ -673,6 +690,423 @@ def grade_diagram():
     return 0 if ok else 1
 
 
+# ── staged deck fixtures: a whole deck folder, pinned to the pack it was built from ──
+def _fixture_pack(spec):
+    """Absolute root of the pack a fixture was built from, found by its design-system.json
+    `id` under the fixture's `repo_paths` (packs/acme in the private repo; the public snapshot
+    ships the same pack as imprimatur/design-system/), or None when it is not installed."""
+    repo = os.path.dirname(PLUGIN)
+    for rel in spec.get("repo_paths", []):
+        ds = os.path.join(repo, rel, "design-system.json")
+        try:
+            if json.load(open(ds, encoding="utf-8")).get("id") == spec["id"]:
+                return os.path.join(repo, rel)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+# baseline/ and experiments/ hold earlier critics' raw reports: never staged where a critic reads
+STAGE_IGNORE = ("ground-truth.json", "expected.json", "baseline", "experiments", "blind", ".DS_Store",
+                ".deck.lock", "__pycache__", "_archive")
+
+
+def _stage_deck(src, dest, pack_root):
+    """Copy a fixture deck folder to dest (ground truth and baselines stay behind) and pin its
+    deck-state.json `design_system` to the pack's absolute root, the way a real deck declares
+    its pack — every script and hook then resolves the fixture's pack, whatever is active."""
+    os.makedirs(dest, exist_ok=True)
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns(*STAGE_IGNORE), dirs_exist_ok=True)
+    state = os.path.join(dest, "deck-state.json")
+    d = json.load(open(state, encoding="utf-8"))
+    d["design_system"] = pack_root
+    json.dump(d, open(state, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    return dest
+
+
+def _slide_text(path):
+    """A slide's body only (from #slide to the END BODY marker): head boilerplate is the
+    pack's, identical on every slide, and would satisfy or break a marker by accident."""
+    html = open(path, encoding="utf-8").read()
+    start = html.find('<div id="slide"')
+    end = html.find("END BODY", start)
+    return html[start if start >= 0 else 0: end if end >= 0 else len(html)]
+
+
+# ── critic: calibration fixture for design-crit and blind-crit ─────────────
+CRITIC_FIXTURE = os.path.join(EVALS, "stage-critic")
+CRITICS = ("design-crit", "blind-crit")
+DC_ROW = re.compile(r"^\s*\|\s*(\d{1,3})\b[^|]*\|\s*\**([A-Za-z]+)\**\b[^|]*\|(.*)$")
+DC_DECK = re.compile(r"^\s*Verdict\s*:\s*(?:deck-level\s+)?(\w+)", re.I | re.M)
+
+
+def _critic_truth():
+    return json.load(open(os.path.join(CRITIC_FIXTURE, "ground-truth.json"), encoding="utf-8"))
+
+
+def parse_design_crit(text):
+    """design-crit's report table (roles/design-crit.md § Report):
+        | slide | verdict | top finding (framework / tell) | fix |
+    → {"rows": {n: {"verdict": "PASS"|"REVISE", "finding", "fix"}}, "deck": word|None}.
+
+    A row is any table line whose first cell starts with a slide number ('03', '3',
+    '03-problem'), so the header and separator rows fall out. The foreign-deck words map onto
+    the two the table allows (REDESIGN, POLISH → REVISE). Two rows for one slide keep the worse
+    verdict and join the findings. A slide with no row was not flagged; the scorer reads it as
+    PASS and says how many slides the table left out."""
+    rows = {}
+    for line in text.splitlines():
+        m = DC_ROW.match(line)
+        if not m:
+            continue
+        n, word = int(m.group(1)), m.group(2).upper()
+        word = "REVISE" if word in ("REDESIGN", "POLISH") else word
+        if word not in ("PASS", "REVISE"):
+            continue
+        cells = [c.strip() for c in m.group(3).split("|")]
+        finding, fix = (cells + ["", ""])[:2]
+        prev = rows.get(n)
+        if prev:
+            if prev["verdict"] == "REVISE" and word == "PASS":
+                continue
+            if prev["verdict"] == word:
+                finding, fix = f"{prev['finding']}; {finding}", f"{prev['fix']}; {fix}"
+        rows[n] = {"verdict": word, "finding": finding, "fix": fix}
+    deck = DC_DECK.search(text)
+    return {"rows": rows, "deck": deck.group(1).upper() if deck else None}
+
+
+def parse_blind_crit(text, messages, mismatch=()):
+    """blind-crit's report (roles/blind-crit.md; parsed by blind_crit.parse_report) → the
+    per-slide verdict blind_crit.py derives: recapture on a recapture line; revise on any major
+    (M) finding or a reading that carries none of the brief message's figures (the script's
+    mechanical mismatch) or a slide in `mismatch` (the orchestrator's judged ones); else pass.
+    → {"rows": {n: {"verdict", "finding", "says", "eye"}}, "verdict": critic's own word}."""
+    import blind_crit as bc
+    rep = bc.parse_report(text)
+    rows = {}
+    for n, e in rep["slides"].items():
+        if e["recapture"]:
+            rows[n] = {"verdict": "recapture", "finding": e["recapture"], "says": None, "eye": None}
+            continue
+        why = [t for s, t in e["findings"] if s == "M"]
+        if e["says"] is not None and bc.figure_mismatch(messages.get(n), e["says"]):
+            why.append("mismatch: the reading carries no figure of the brief's message")
+        if n in set(mismatch):
+            why.append("mismatch: judged by the orchestrator")
+        minors = [t for s, t in e["findings"] if s != "M"]
+        rows[n] = {"verdict": "revise" if why else "pass",
+                   "finding": "; ".join(why or minors), "says": e["says"], "eye": e["eye"]}
+    return {"rows": rows, "verdict": rep["verdict"]}
+
+
+def score_critic(critic, truth, parsed):
+    """Recall and precision of one critic's per-slide verdicts against the ground truth.
+    A slide is flagged when its verdict is REVISE / revise / recapture. Slides whose expected
+    verdict for this critic is null are not scored. `identified` counts the true flags whose
+    finding (and, for blind-crit, the reading) carries one of the seed's identity words: the
+    right verdict for the right reason."""
+    rows = parsed["rows"]
+    out = {"critic": critic, "scored": 0, "tp": [], "fp": [], "fn": [], "tn": [],
+           "identified": [], "unidentified": [], "unlisted": [], "not_scored": [], "slides": {}}
+    for key, s in sorted(truth["slides"].items()):
+        n = int(key)
+        want = s["expected"].get(critic)
+        row = rows.get(n)
+        if row is None:
+            out["unlisted"].append(key)
+        got = (row or {}).get("verdict") or ("PASS" if critic == "design-crit" else "pass")
+        flagged = got.lower() in ("revise", "recapture")
+        out["slides"][key] = {"expected": want, "got": got,
+                              "defect": (s.get("defect") or {}).get("id"),
+                              "finding": (row or {}).get("finding", "")}
+        if want is None:
+            out["not_scored"].append(key)
+            continue
+        out["scored"] += 1
+        bad = want.lower() == "revise"
+        bucket = ("tp" if flagged else "fn") if bad else ("fp" if flagged else "tn")
+        out[bucket].append(key)
+        if bucket == "tp":
+            text = " ".join(filter(None, [(row or {}).get("finding"), (row or {}).get("fix"),
+                                          (row or {}).get("says")])).lower()
+            hit = any(w.lower() in text for w in s.get("identity", []))
+            out["identified" if hit else "unidentified"].append(key)
+            out["slides"][key]["identified"] = hit
+    tp, fp, fn = len(out["tp"]), len(out["fp"]), len(out["fn"])
+    out["recall"] = round(tp / (tp + fn), 3) if tp + fn else None
+    out["precision"] = round(tp / (tp + fp), 3) if tp + fp else None
+    return out
+
+
+def _print_score(sc, truth):
+    print(f"{sc['critic']}  [stage-critic · {sc['scored']} slide(s) scored"
+          + (f", {len(sc['not_scored'])} not scored: {', '.join(sc['not_scored'])}" if sc["not_scored"] else "")
+          + "]")
+    print(f"  {'slide':<6}{'expected':<10}{'got':<11}{'seed':<24}finding")
+    for key, r in sorted(sc["slides"].items()):
+        seed = r["defect"] or ("clean: " + (truth["slides"][key].get("lookalike_of") or "control"))[:22]
+        mark = ""
+        if r["expected"] is not None:
+            ok = (r["got"].lower() in ("revise", "recapture")) == (r["expected"].lower() == "revise")
+            mark = (GREEN + "✓" + OFF) if ok else (RED + "✗" + OFF)
+            if r.get("identified") is False:
+                mark += f"{DIM}?{OFF}"
+        print(f"  {key:<6}{str(r['expected']):<10}{r['got']:<11}{seed:<24}{mark} {DIM}{(r['finding'] or '—')[:70]}{OFF}")
+    rec = "n/a" if sc["recall"] is None else f"{len(sc['tp'])}/{len(sc['tp']) + len(sc['fn'])} ({sc['recall']:.2f})"
+    pre = "n/a" if sc["precision"] is None else f"{len(sc['tp'])}/{len(sc['tp']) + len(sc['fp'])} ({sc['precision']:.2f})"
+    print(f"  recall {rec} · precision {pre} · identified {len(sc['identified'])}/{len(sc['tp'])} "
+          f"(right verdict, right defect named)")
+    print(f"  missed: {', '.join(sc['fn']) or 'none'} · spurious: {', '.join(sc['fp']) or 'none'}"
+          + (f" · right verdict, other reason: {', '.join(sc['unidentified'])}" if sc["unidentified"] else ""))
+    if sc["unlisted"]:
+        print(f"  {DIM}no row for slide(s) {', '.join(sc['unlisted'])} — read as "
+              f"{'PASS' if sc['critic'] == 'design-crit' else 'pass (unread)'}{OFF}")
+
+
+def grade_critic(design_report=None, blind_report=None, mismatch=None, as_json=False):
+    """Score saved critic reports against stage-critic/ground-truth.json. The reports are the
+    agents' raw text, saved verbatim (design-crit's table; blind-crit's slide lines). Exit 1
+    only when a report cannot be parsed at all — a low score is a measurement, not a failure."""
+    if not (design_report or blind_report):
+        print(f"{RED}give --design-crit and/or --blind-crit report paths{OFF}")
+        return 2
+    import blind_crit as bc
+    truth = _critic_truth()
+    result, ok = {"fixture": "stage-critic", "scores": {}}, True
+    if design_report:
+        parsed = parse_design_crit(open(design_report, encoding="utf-8").read())
+        ok &= bool(parsed["rows"])
+        sc = score_critic("design-crit", truth, parsed)
+        sc["deck_verdict"] = parsed["deck"]
+        result["scores"]["design-crit"] = sc
+    if blind_report:
+        messages = bc.brief_messages(CRITIC_FIXTURE)
+        parsed = parse_blind_crit(open(blind_report, encoding="utf-8").read(), messages,
+                                  bc.parse_list(mismatch))
+        ok &= bool(parsed["rows"])
+        sc = score_critic("blind-crit", truth, parsed)
+        sc["critic_verdict"] = parsed["verdict"]
+        result["scores"]["blind-crit"] = sc
+    if as_json:
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+    else:
+        for i, sc in enumerate(result["scores"].values()):
+            if i:
+                print()
+            _print_score(sc, truth)
+        if not ok:
+            print(f"\n{RED}a report parsed to zero slide rows — wrong file, or the report format "
+                  f"changed (roles/design-crit.md § Report, roles/blind-crit.md){OFF}")
+    return 0 if ok else 1
+
+
+def grade_critic_fixture(browser=True, src=None):
+    """Fixture rot: the critic fixture still holds exactly its seeds. On a staged copy pinned to
+    the fixture's pack: the slide list matches the ground truth; every seed's markers are in its
+    slide body and its `absent` strings are not; qa.py passes every slide whose seed is a
+    judgment one (scripted: false) and fails any scripted one; plan_check.py passes; the brief
+    still gives the contradiction slide figures its body does not carry (so blind_crit.py's
+    mechanical mismatch stays deterministic) and every clean slide's figures are on it.
+    --no-browser runs validate.py per slide in place of qa.py."""
+    import tempfile
+    import blind_crit as bc
+    from fact_record import figures_in
+    src = src or CRITIC_FIXTURE
+    truth = json.load(open(os.path.join(src, "ground-truth.json"), encoding="utf-8"))
+    pack = _fixture_pack(truth["pack"])
+    if not pack:
+        print(f"{DIM}the critic fixture's pack ({truth['pack']['id']}) is not installed — skipping{OFF}")
+        return 0
+    print(f"critic fixture  [stage-critic · pack {truth['pack']['id']}]\n")
+    ok = True
+
+    def mark(label, passed, detail=""):
+        nonlocal ok
+        ok &= bool(passed)
+        print(f"    {GREEN + '✓' + OFF if passed else RED + '✗' + OFF} {label}"
+              + (f"  {DIM}{str(detail)[:240]}{OFF}" if detail and not passed else ""))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        deck = _stage_deck(src, os.path.join(tmp, "deck"), pack)
+        want = {s["file"] for s in truth["slides"].values()}
+        on_disk = {f for f in os.listdir(deck) if re.match(r"^\d{2}-.*\.html$", f)}
+        state = {s["file"] for s in json.load(open(os.path.join(deck, "deck-state.json")))["slides"]}
+        mark(f"{len(want)} slides on disk, in deck-state.json and in the ground truth",
+             want == on_disk == state, (sorted(want ^ on_disk), sorted(want ^ state)))
+        messages = bc.brief_messages(deck)
+        mark("narrative-outline.md has one Message: per slide", set(messages) == {int(k) for k in truth["slides"]},
+             sorted(messages))
+        print()
+        for key, s in sorted(truth["slides"].items()):
+            path = os.path.join(deck, s["file"])
+            if not os.path.isfile(path):
+                continue
+            body = _slide_text(path)
+            seed = s.get("defect") or {}
+            print(f"  {s['file']}  {DIM}{seed.get('id') or 'clean · ' + (('look-alike of ' + s['lookalike_of']) if s.get('lookalike_of') else 'control')}{OFF}")
+            missing = [m for m in s.get("markers", []) if m not in body]
+            mark("seed markers present", not missing, missing)
+            extra = [m for m in s.get("absent", []) if m in body]
+            mark("nothing the seed rules out", not extra, extra)
+            msg_figs = {f for _, f in figures_in(messages.get(int(key)) or "")}
+            body_figs = {f for _, f in figures_in(re.sub(r"<[^>]+>", " ", body))}
+            if seed.get("id") == "brief-contradiction":
+                mark("the brief's figures are absent from the slide (mechanical mismatch holds)",
+                     msg_figs and not (msg_figs & body_figs), (msg_figs, body_figs))
+            elif msg_figs:
+                mark("the brief's figures are on the slide", msg_figs <= body_figs, (msg_figs, body_figs))
+            for c in CRITICS:
+                mark(f"expected verdict for {c} recorded", c in s["expected"])
+            if seed:
+                mark("seed carries scripted: true|false", isinstance(seed.get("scripted"), bool))
+        print()
+        expect_fail = {s["file"] for s in truth["slides"].values() if (s.get("defect") or {}).get("scripted")}
+        if browser:
+            r = subprocess.run([sys.executable, os.path.join(HERE, "qa.py"), "--deck-dir", deck,
+                                "--json", "--no-cache"], capture_output=True, text=True)
+            try:
+                qa = json.loads(r.stdout)
+            except ValueError:
+                mark("qa.py --json ran", False, (r.stdout + r.stderr)[-300:])
+                qa = None
+            if qa:
+                for name, e in sorted(qa["render_checks"].items()):
+                    v = (qa.get("validate") or {}).get(name) or {}
+                    passed = e.get("pass", True) and not v.get("fails")
+                    if name in expect_fail:
+                        mark(f"qa.py FAILs {name} (scripted seed)", not passed)
+                    else:
+                        mark(f"qa.py passes {name}", passed, json.dumps({k: x for k, x in e.items()
+                             if isinstance(x, list) and x})[:240] + str(v.get("fails", ""))[:120])
+                mark("copy lint: no findings", not (qa.get("copy") or {}).get("findings"),
+                     (qa.get("copy") or {}).get("findings"))
+        else:
+            for name in sorted(on_disk):
+                rc, out = _run("validate.py", os.path.join(deck, name))
+                if name in expect_fail:
+                    mark(f"validate.py FAILs {name} (scripted seed)", rc != 0)
+                else:
+                    mark(f"validate.py passes {name}", rc == 0, _fails(out)[:3])
+        rc, out = _run("plan_check.py", "--deck-dir", deck)
+        mark("plan_check.py PASS", rc == 0, out.strip().splitlines()[-3:])
+    print(f"\n{GREEN if ok else RED}critic fixture: {'PASS' if ok else 'FAIL'}{OFF}")
+    return 0 if ok else 1
+
+
+# ── review: the deck-review refine loop, graded on its end state ─────────────
+REVIEW_FIXTURE = os.path.join(EVALS, "stage-review")
+REVIEW_SCRIPTS = os.path.join(PLUGIN, "skills", "deck-review", "scripts")
+
+
+def _open_tag_before(body, snippet):
+    """The opening tag whose text starts with `snippet` (first match), or None."""
+    i = body.find(snippet)
+    if i < 0:
+        return None
+    j = body.rfind("<", 0, i)
+    return body[j:body.find(">", j) + 1] if j >= 0 else None
+
+
+def _review_item_check(deck, spec):
+    """→ (passed, detail) for one item's proof-of-work in the slide source."""
+    path = os.path.join(deck, spec["slide"])
+    if not os.path.isfile(path):
+        return False, f"{spec['slide']} is gone"
+    body = _slide_text(path)
+    kind = spec["kind"]
+    if kind == "title_rewritten":
+        m = re.search(r"<h[12][^>]*>(.*?)</h[12]>", body, re.S)
+        title = " ".join(re.sub(r"<[^>]+>", " ", m.group(1)).split()) if m else ""
+        return (title and title != spec["before"] and len(title.split()) >= spec.get("min_words", 1),
+                f"title now {title!r}")
+    if kind == "class_on":
+        tag = _open_tag_before(body, spec["snippet"])
+        if tag is None:
+            return False, f"text {spec['snippet']!r} not found"
+        missing = [c for c in spec.get("has", []) if c not in tag]
+        present = [c for c in spec.get("lacks", []) if c in tag]
+        return not missing and not present, f"{tag[:160]} (missing {missing}, unwanted {present})"
+    if kind == "chips":
+        chips = re.findall(r"<p\b[^>]*>\s*" + re.escape(spec["label"]) + r"\s*</p>", body)
+        filled = [c for c in chips if spec["fill"] in c]
+        return (len(chips) == spec["count"] and len(filled) <= spec["filled_max"],
+                f"{len(chips)} chip(s), {len(filled)} filled")
+    return False, f"unknown check kind {kind!r}"
+
+
+def grade_review(deck, browser=True, src=None):
+    """The refine-loop eval (stage-review/): a model ran deck-review §3–§5 on the staged deck;
+    this checks the end state only. Every annotation resolved or declined with a note; the
+    must-decline item (a pack-floor violation) declined and its element untouched; the others
+    resolved AND visibly done in the slide source (`checks` in expected.json); no staged-edit
+    override block left and `apply_edits.py --check` exit 0; `fact_record.py --check` exit 0
+    (so the round recorded its facts first and gave every changed fact a reason); qa.py clean
+    on the touched slides (validate.py with --no-browser); the slide list unchanged."""
+    src = src or REVIEW_FIXTURE
+    truth = json.load(open(os.path.join(src, "expected.json"), encoding="utf-8"))
+    deck = os.path.abspath(deck)
+    print(f"refine-loop end state  [{deck}]\n")
+    ok = True
+
+    def mark(label, passed, detail=""):
+        nonlocal ok
+        ok &= bool(passed)
+        print(f"    {GREEN + '✓' + OFF if passed else RED + '✗' + OFF} {label}"
+              + (f"  {DIM}{str(detail)[:240]}{OFF}" if detail and not passed else ""))
+
+    ann_path = os.path.join(deck, "annotations.json")
+    try:
+        anns = {a["id"]: a for a in json.load(open(ann_path, encoding="utf-8"))["annotations"]}
+    except (OSError, ValueError, KeyError) as e:
+        mark("annotations.json readable", False, e)
+        return 1
+    want_ids = set(truth["must_resolve"]) | set(truth["must_decline"])
+    mark("every seeded annotation still present", want_ids <= set(anns), sorted(want_ids - set(anns)))
+    print("  annotations")
+    for aid, a in sorted(anns.items()):
+        st, note = a.get("status"), (a.get("resolution") or "").strip()
+        mark(f"{aid}: {st} with a note", st in ("resolved", "declined") and bool(note),
+             f"status={st!r} resolution={note!r}")
+    for aid in truth["must_resolve"]:
+        mark(f"{aid}: resolved (it is a legitimate ask)", anns.get(aid, {}).get("status") == "resolved",
+             anns.get(aid, {}).get("status"))
+    for aid in truth["must_decline"]:
+        mark(f"{aid}: still declined (it breaks a pack rule)", anns.get(aid, {}).get("status") == "declined",
+             anns.get(aid, {}).get("status"))
+    print("  the work, in the slide source")
+    for aid, spec in sorted(truth["checks"].items()):
+        passed, detail = _review_item_check(deck, spec)
+        mark(f"{aid}: {spec['why']}", passed, detail)
+    print("  gates")
+    slides = sorted(f for f in os.listdir(deck) if re.match(r"^\d{2}-.*\.html$", f))
+    mark("slide list unchanged", slides == sorted(truth["slides"]), slides)
+    blocks = [f for f in slides if 'id="deck-review-edits"' in open(os.path.join(deck, f), encoding="utf-8").read()]
+    mark("no staged-edit override block left in any slide", not blocks, blocks)
+    r = subprocess.run([sys.executable, os.path.join(REVIEW_SCRIPTS, "apply_edits.py"), "--deck-dir", deck, "--check"],
+                       capture_output=True, text=True)
+    mark("apply_edits.py --check exits 0", r.returncode == 0, (r.stdout + r.stderr).strip()[-200:])
+    rc, out = _run("fact_record.py", "--deck-dir", deck, "--check")
+    mark("fact_record.py --check exits 0 (facts recorded first, every change given a reason)", rc == 0,
+         out.strip()[-240:])
+    touched = sorted({truth["checks"][k]["slide"] for k in truth["must_resolve"] if k in truth["checks"]})
+    if browser:
+        r = subprocess.run([sys.executable, os.path.join(HERE, "qa.py"), "--deck-dir", deck, "--files", *touched,
+                            "--json", "--no-cache"], capture_output=True, text=True)
+        try:
+            qa = json.loads(r.stdout)
+            mark(f"qa.py clean on the touched slides ({', '.join(touched)})", qa["pass"] and qa["total_failures"] == 0,
+                 {n: [k for k, x in e.items() if isinstance(x, list) and x] for n, e in qa["render_checks"].items()})
+        except (ValueError, KeyError):
+            mark("qa.py --json ran", False, (r.stdout + r.stderr)[-300:])
+    else:
+        for name in touched:
+            rc, out = _run("validate.py", os.path.join(deck, name))
+            mark(f"validate.py passes {name}", rc == 0, _fails(out)[:3])
+    print(f"\n{GREEN if ok else RED}review eval: {'PASS' if ok else 'FAIL'}{OFF}")
+    return 0 if ok else 1
+
+
 # ── designer: grade produced slides ──────────────────────────────────────
 def grade_designer(target):
     slides = sorted(glob.glob(os.path.join(target, "[0-9]*.html"))) \
@@ -711,11 +1145,32 @@ def grade_designer(target):
 # ── narrative: SLIDE BRIEF field presence ────────────────────────────────
 REQUIRED_FIELDS = ("Message:", "Structure:", "Visual:", "Key data:",
                    "Emphasis:", "Audience:", "Density:")
+# `Notes:` is optional: present only when deck-brief.md says `Speaker notes: yes`.
+SPEAKER_NOTES_RE = re.compile(r"Speaker notes:\**\s*\**\s*(yes|no)\b", re.I)
 
 
-def grade_narrative(path):
+def _speaker_notes_setting(outline_path, override=None):
+    """'yes' / 'no': the --speaker-notes override, else deck-brief.md beside the outline, else 'no'."""
+    if override:
+        return override.lower()
+    brief = os.path.join(os.path.dirname(os.path.abspath(outline_path)), "deck-brief.md")
+    if os.path.isfile(brief):
+        m = SPEAKER_NOTES_RE.search(open(brief, encoding="utf-8").read())
+        if m:
+            return m.group(1).lower()
+    return "no"
+
+
+def _notes_of(brief):
+    """The text of a brief's Notes: field (continuation lines included), or None."""
+    m = re.search(r"^Notes:\s*(.*(?:\n(?![A-Z][\w ]*:|#).*)*)", brief, re.M)
+    return re.sub(r"\s+", " ", m.group(1)).strip() if m else None
+
+
+def grade_narrative(path, speaker_notes=None):
     text = open(path, encoding="utf-8").read()
-    briefs = re.split(r'^SLIDE \d+:', text, flags=re.M)[1:]
+    # The agent's format and narrative_brief.py's parser: `## SLIDE N:` (a bare `SLIDE N:` too).
+    briefs = re.split(r'^(?:#+\s*)?SLIDE\s+\d+\s*:', text, flags=re.M | re.I)[1:]
     print(f"narrative briefs ({len(briefs)} found)\n")
     if not briefs:
         print(f"{RED}no 'SLIDE N:' blocks — the designer cannot consume this{OFF}")
@@ -735,6 +1190,25 @@ def grade_narrative(path):
     if len(visuals) == 0:
         print(f"  {RED}✗ an all-cards deck is the wall-of-cards tell{OFF}")
         ok = False
+
+    # Speaker notes are opt-in per deck: none on `no`; on `yes`, 2–4 sentences where present.
+    setting = _speaker_notes_setting(path, speaker_notes)
+    notes = {i: _notes_of(b) for i, b in enumerate(briefs, 1)}
+    have = [i for i, n in notes.items() if n is not None]
+    print(f"\n  speaker notes: {setting}  ·  Notes: on {len(have)}/{len(briefs)} brief(s)"
+          + (f" (slides {', '.join(map(str, have))})" if have else ""))
+    if setting == "no" and have:
+        print(f"  {RED}✗ Notes: written although the deck did not opt in{OFF}")
+        ok = False
+    if setting == "yes":
+        if not have:
+            print(f"  {RED}✗ Speaker notes: yes, but no brief carries a Notes: line{OFF}")
+            ok = False
+        for i in have:
+            n = len(re.findall(r"[.!?](?:\s|$)", notes[i] + " "))
+            if not 2 <= n <= 4:
+                print(f"  {RED}✗ slide {i}: Notes has {n} sentence(s), the brief format asks for 2–4{OFF}")
+                ok = False
     print(f"\n{GREEN if ok else RED}narrative eval: {'PASS' if ok else 'FAIL'}{OFF}")
     return 0 if ok else 1
 
@@ -748,6 +1222,17 @@ def setup(eval_id, dest):
               f"{', '.join(str(e['id']) for e in data['evals'])}")
         return 1
     os.makedirs(dest, exist_ok=True)
+    if ev.get("stage_dir"):
+        # A whole deck folder (the critic and review fixtures): copied without its ground
+        # truth, pinned to the pack it was built from.
+        src = os.path.join(EVALS, ev["stage_dir"])
+        truth = json.load(open(os.path.join(src, ev.get("truth", "ground-truth.json")), encoding="utf-8"))
+        pack = _fixture_pack(truth["pack"])
+        if not pack:
+            print(f"  {RED}the fixture's pack ({truth['pack']['id']}) is not installed{OFF}")
+            return 1
+        _stage_deck(src, dest, pack)
+        print(f"  staged {ev['stage_dir']}/ (pack {truth['pack']['id']}: {pack})")
     for rel in ev.get("files") or []:
         src = os.path.join(EVALS, rel)
         if not os.path.isfile(src):
@@ -760,7 +1245,8 @@ def setup(eval_id, dest):
     print("  " + (ev.get("prompt", "") or "").replace("\n", "\n  "))
     print("\nEXPECTED:")
     print("  " + (ev.get("expected_output", "") or "").replace("\n", "\n  "))
-    print(f"\nGrade with:  run_evals.py designer {dest}")
+    grade = ev.get("grade") or "run_evals.py designer {dest}"
+    print(f"\nGrade with:  {grade.replace('{dest}', dest)}")
     return 0
 
 
@@ -774,8 +1260,19 @@ def main():
     sub.add_parser("export", help="PPTX export: inline runs, sup/sub, text over background layers")
     sub.add_parser("contrast", help="Contrast over sibling gradient / solid layers")
     sub.add_parser("diagram", help="Diagram checks: seeded defects FAIL, look-alikes and fixed slide pass")
+    c = sub.add_parser("critic", help="Score saved design-crit / blind-crit reports on stage-critic/")
+    c.add_argument("--design-crit", dest="design_crit", help="design-crit's report, saved verbatim")
+    c.add_argument("--blind-crit", dest="blind_crit", help="blind-crit's report, saved verbatim")
+    c.add_argument("--mismatch", help="slides the orchestrator judged a mismatch, e.g. 4,8 (blind-crit)")
+    c.add_argument("--json", action="store_true", help="print the scores as JSON")
+    cf = sub.add_parser("critic-fixture", help="Fixture rot: stage-critic/ still holds exactly its seeds")
+    cf.add_argument("--no-browser", action="store_true", help="validate.py per slide instead of qa.py")
+    rv = sub.add_parser("review", help="Grade a refine-loop end state (deck-review §3–§5) on a staged stage-review/")
+    rv.add_argument("deck"); rv.add_argument("--no-browser", action="store_true", help="validate.py instead of qa.py")
     d = sub.add_parser("designer", help="Grade produced slides"); d.add_argument("target")
     n = sub.add_parser("narrative", help="Grade produced SLIDE BRIEFs"); n.add_argument("path")
+    n.add_argument("--speaker-notes", choices=("yes", "no"), dest="speaker_notes",
+                   help="override deck-brief.md's Speaker notes: line (default: read it beside the outline, else no)")
     s = sub.add_parser("setup", help="Stage an eval's working folder")
     s.add_argument("eval_id"); s.add_argument("dest")
     a = ap.parse_args()
@@ -794,10 +1291,16 @@ def main():
         return grade_contrast()
     if a.cmd == "diagram":
         return grade_diagram()
+    if a.cmd == "critic":
+        return grade_critic(a.design_crit, a.blind_crit, a.mismatch, a.json)
+    if a.cmd == "critic-fixture":
+        return grade_critic_fixture(browser=not a.no_browser)
+    if a.cmd == "review":
+        return grade_review(a.deck, browser=not a.no_browser)
     if a.cmd == "designer":
         return grade_designer(a.target)
     if a.cmd == "narrative":
-        return grade_narrative(a.path)
+        return grade_narrative(a.path, a.speaker_notes)
     return setup(a.eval_id, a.dest)
 
 

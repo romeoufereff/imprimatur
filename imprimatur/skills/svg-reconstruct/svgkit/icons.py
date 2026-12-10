@@ -11,7 +11,7 @@ still override via set_resolver(fn) — that extension point is preserved —
 but for this pipeline the built-in set below should cover the large
 majority of business/data/tech diagram icons. Extend _ICONS directly when a
 reconstruction needs one that's missing; keep entries as real Lucide path
-data, not simplified placeholders (see CLAUDE.md's icon-fidelity rule).
+data, not simplified placeholders (see SKILL.md on icon fidelity).
 """
 
 # name -> inner SVG markup (paths only, no outer <svg>), 24x24 viewBox,

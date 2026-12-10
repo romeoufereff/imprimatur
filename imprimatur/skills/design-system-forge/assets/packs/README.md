@@ -10,7 +10,7 @@ hand-maintained drifts from its generator. Rebuild it whenever you need it:
 
 ```bash
 python3 ../{PLUGIN}/scripts/emit_pack.py --authored \
-    --decisions starter.decisions.json --out <somewhere>/imprimatur-design-system --force
+    --decisions starter.decisions.json --out <somewhere>/my-pack --force
 ```
 
 That is also how you produce the public design-system repo: rebuild the starter into a clean

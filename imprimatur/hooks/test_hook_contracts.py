@@ -56,6 +56,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         deck = os.path.join(tmp, "deck")
         os.makedirs(deck)
+        open(os.path.join(deck, "deck-state.json"), "w").write("{}")   # a deck, not a stray page
         if os.path.isdir(ds.fonts_dir):
             shutil.copytree(ds.fonts_dir, os.path.join(deck, "fonts"))
         template = open(os.path.join(ds.templates_dir, "01-cover.html"), encoding="utf-8").read()

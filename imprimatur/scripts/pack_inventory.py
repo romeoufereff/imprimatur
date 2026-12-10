@@ -18,6 +18,10 @@ Usage:
     pack_inventory.py                 # human-readable
     pack_inventory.py --json          # machine-readable
     pack_inventory.py --kind charts   # one category
+    pack_inventory.py --deck-dir DECK # the pack the deck's deck-state.json declares
+
+Pack resolution is ds_config.load()'s (see pack_brief.py): pass `--deck-dir` in a deck
+context, or the answer describes the session's default pack.
 """
 import argparse
 import json
@@ -61,10 +65,12 @@ def main():
     ap = argparse.ArgumentParser(description="List what the active design-system pack provides.")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--kind", choices=sorted(CATEGORIES), default=None)
-    ap.add_argument("--design-system", default=None, help="Override the active pack")
+    ap.add_argument("--design-system", default=None, help="Override the active pack (beats --deck-dir)")
+    ap.add_argument("--deck-dir", default=None,
+                    help="Deck folder: its deck-state.json 'design_system' selects the pack")
     args = ap.parse_args()
 
-    ds = ds_config.load(args.design_system)
+    ds = ds_config.load(args.design_system, deck_dir=args.deck_dir)
     inv = collect(ds)
     if args.kind:
         inv = {args.kind: inv[args.kind]}

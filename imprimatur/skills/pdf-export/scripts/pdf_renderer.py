@@ -20,6 +20,8 @@ def render_pdf(
 ) -> None:
     """
     Render a single HTML file to PDF using a Playwright element screenshot.
+    The screenshot itself is render_png(); verify_pdf_export.py calls that same function
+    for its reference render, so the check and the export cannot drift apart.
 
     Why element screenshot instead of page.pdf():
     - page.pdf() always switches Chromium to print media internally, even after
@@ -36,6 +38,29 @@ def render_pdf(
         viewport: Browser viewport dict. Defaults to {"width": 1920, "height": 1080}.
         debug: If True, also saves a PNG alongside the PDF for inspection.
     """
+    png_bytes = render_png(html_path, slide_selector=slide_selector, scale=scale, viewport=viewport)
+
+    # PNG → PDF via Pillow.
+    # scale=2 → image is 2× viewport pixels → DPI = 96 × 2 = 192
+    # At 192 DPI a 3840×2160 image = 20in × 11.25in (correct 16:9 slide size).
+    dpi = 96 * scale
+    img = Image.open(io.BytesIO(png_bytes))
+
+    if debug:
+        debug_png = str(output_path).replace(".pdf", "_debug.png")
+        img.save(debug_png)
+        print(f"  🔍 Debug PNG saved: {debug_png}")
+
+    img.convert("RGB").save(output_path, format="PDF", resolution=dpi)
+
+
+def render_png(
+    html_path: str,
+    slide_selector: str = "#slide",
+    scale: int = 2,
+    viewport: dict = None,
+) -> bytes:
+    """The slide element's screenshot (PNG bytes) exactly as render_pdf() places it on its page."""
     viewport = viewport or {"width": 1920, "height": 1080}
     html_file = Path(html_path).absolute()
 
@@ -109,15 +134,4 @@ def render_pdf(
     finally:
         httpd.shutdown()
 
-    # PNG → PDF via Pillow.
-    # scale=2 → image is 2× viewport pixels → DPI = 96 × 2 = 192
-    # At 192 DPI a 3840×2160 image = 20in × 11.25in (correct 16:9 slide size).
-    dpi = 96 * scale
-    img = Image.open(io.BytesIO(png_bytes))
-
-    if debug:
-        debug_png = str(output_path).replace(".pdf", "_debug.png")
-        img.save(debug_png)
-        print(f"  🔍 Debug PNG saved: {debug_png}")
-
-    img.convert("RGB").save(output_path, format="PDF", resolution=dpi)
+    return png_bytes

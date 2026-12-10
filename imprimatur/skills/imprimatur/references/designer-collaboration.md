@@ -9,7 +9,7 @@ orchestrator (intake, design plan, coordination)
   ├─→ YOU: deck-designer (one chunk of ≤ 5 slides; other chunks run in parallel)
   │     └─ per slide: new_slide.py → Edits → log_slide.py; then one batch qa.py
   ├─→ brand-audit  ┐ spawned in parallel after all chunks land
-  └─→ design-crit  ┘ one merged revision batch → you (SendMessage or fresh spawn)
+  └─→ design-crit  ┘ one merged revision batch → you (a message, or a fresh spawn)
 ```
 
 ## What you receive
@@ -38,9 +38,9 @@ A brief missing a field (including `Visual:`) is a gap to report, not to fill in
 
 ## Why the constraints exist
 
-- **One slide per `Write`/`Edit`, never a script.** On a real deck the orchestrating session
+- **One slide per file write or edit, never a script.** On a real deck the orchestrating session
   once string-templated all N slides in one pass: inconsistent accent colours and a bespoke
-  SVG that rendered invisible — defects a per-slide pass catches. A `PreToolUse` hook
+  SVG that rendered invisible — defects a per-slide pass catches. A before-shell hook
   (`block_batch_slide_write.py`) now blocks any Bash command shaped like writing a slide;
   `new_slide.py` is allowlisted for one slide per invocation, loops are not.
 - **Copy, don't retype.** Retyping a template as output tokens is where brand drift came from
@@ -53,7 +53,7 @@ A brief missing a field (including `Visual:`) is a gap to report, not to fill in
 - **Batch QA at chunk end.** With the boilerplate byte-copied, the errors that remain
   (overflow, an unpainted fill) are per-slide and independent — finding them once at the end
   costs one fix pass, not ten browser launches. The static check on every write still catches
-  the systematic class (tokens, classes, floors) before it is copied forward. A `SubagentStop`
+  the systematic class (tokens, classes, floors) before it is copied forward. A role-stop
   hook blocks your report while any of your slides fails `qa.py`.
 
 ## "The pack doesn't have this" is your call, not the orchestrator's
@@ -72,7 +72,7 @@ only when the pack genuinely has nothing.
 
 Both auditors read your slides via `slide_body.py` and the whole-deck `qa.py --json`. You
 hear from the orchestrator again only for a **revision**: a numbered list of ≤ 3 fixes with
-exact lines, either as a `SendMessage` to you (if you are still alive) or as a fresh spawn.
+exact lines, either as a message to you (if you are still alive) or as a fresh spawn.
 Apply exactly those fixes, re-run `qa.py --files <touched> --json`, log each slide
 `--status revised`, report. Do not re-open other slides unless the fix names a cross-slide
 decision — then say so, since it may touch slides outside your chunk.

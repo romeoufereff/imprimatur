@@ -2,7 +2,7 @@
 
 Reusable parametric SVG reconstruction for the deck-designer flow.
 See `SKILL.md` for the orchestrator-facing contract (when to invoke this,
-what it returns) and `CLAUDE.md`-equivalent workflow section inside
+what it returns) and the workflow section inside
 `SKILL.md` for the agent's step-by-step process. This file is the
 package-level technical reference.
 

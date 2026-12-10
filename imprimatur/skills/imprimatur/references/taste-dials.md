@@ -10,8 +10,8 @@ values** rather than a hard-coded number.
 card slides — every slide passes brand-audit, yet the deck reads as generic AI output.
 That happens because "vary the layout" and "let it breathe" were advisory, not measured.
 A dial turns them into a target the designer can hit and an auditor can check. The dials
-are a *floor for quality*, not a license to cram: the absolute brand rules (body ≥20px,
-nothing below the pack's `typography.minFontSizePx`, only its `allowedWeights`, and the
+are a *floor for quality*, not a license to cram: the absolute brand rules (body at the pack's
+`body` type step, nothing below its `typography.minFontSizePx`, only its `allowedWeights`, and the
 DENSITY dial's own bullets-per-column ceiling) always win. Density tunes
 *how much content per slide is appropriate* — it never authorizes shrinking type to fit.
 

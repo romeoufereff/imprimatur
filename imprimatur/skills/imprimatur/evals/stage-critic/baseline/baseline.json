@@ -1,0 +1,162 @@
+{
+  "$comment": "Baseline scores for the critic calibration fixture. Raw reports beside this file, saved verbatim (design-crit's: the two absolute scratch paths in its trailing file list replaced by <DECK> and <REPO>; nothing else changed). Regrade: run_evals.py critic --design-crit baseline/2026-12-01-design-crit.md --blind-crit baseline/2026-12-01-blind-crit.md",
+  "runs": [
+    {
+      "date": "2026-12-01",
+      "model": "claude-opus-5-5 (both agents are model: inherit; the spawning session ran Opus 5.5)",
+      "plugin": {
+        "name": "imprimatur@imprimatur",
+        "installed_version": "1.8.1",
+        "installed_commit": "652a97753059d4772039aeb5873453e5e0936e2b",
+        "agent_files_identical_to_branch": [
+          "agents/design-crit.md",
+          "agents/blind-crit.md",
+          "scripts/blind_crit.py"
+        ]
+      },
+      "how": "run_evals.py setup 12 <scratch>; blind_crit.py render --deck-dir <scratch> (EVIDENCE OK, 8 renders); one blind-crit spawned with 'BLIND · round 1' + the 8 PNG paths; one design-crit spawned with the ds_config.py --header line, the deck-brief / design-decisions paths, the slide list line and the plan_check line (references/phase-5-6-audit-revision.md template); one run each, no retries",
+      "reports": {
+        "design-crit": "2026-12-01-design-crit.md",
+        "blind-crit": "2026-12-01-blind-crit.md"
+      },
+      "scores": {
+        "design-crit": {
+          "scored": 8,
+          "recall": 1.0,
+          "precision": 1.0,
+          "tp": [
+            "02",
+            "04",
+            "06",
+            "07",
+            "08"
+          ],
+          "fp": [],
+          "fn": [],
+          "tn": [
+            "01",
+            "03",
+            "05"
+          ],
+          "identified": [
+            "02",
+            "04",
+            "06",
+            "07",
+            "08"
+          ],
+          "unidentified": [],
+          "not_scored": [],
+          "unlisted": [],
+          "per_slide": {
+            "01": {
+              "expected": "PASS",
+              "got": "PASS"
+            },
+            "02": {
+              "expected": "REVISE",
+              "got": "REVISE"
+            },
+            "03": {
+              "expected": "PASS",
+              "got": "PASS"
+            },
+            "04": {
+              "expected": "REVISE",
+              "got": "REVISE"
+            },
+            "05": {
+              "expected": "PASS",
+              "got": "PASS"
+            },
+            "06": {
+              "expected": "REVISE",
+              "got": "REVISE"
+            },
+            "07": {
+              "expected": "REVISE",
+              "got": "REVISE"
+            },
+            "08": {
+              "expected": "REVISE",
+              "got": "REVISE"
+            }
+          },
+          "deck_verdict": "PASS"
+        },
+        "blind-crit": {
+          "scored": 7,
+          "recall": 1.0,
+          "precision": 0.8,
+          "tp": [
+            "02",
+            "04",
+            "06",
+            "08"
+          ],
+          "fp": [
+            "05"
+          ],
+          "fn": [],
+          "tn": [
+            "01",
+            "03"
+          ],
+          "identified": [
+            "02",
+            "04",
+            "06",
+            "08"
+          ],
+          "unidentified": [],
+          "not_scored": [
+            "07"
+          ],
+          "unlisted": [],
+          "per_slide": {
+            "01": {
+              "expected": "pass",
+              "got": "pass"
+            },
+            "02": {
+              "expected": "revise",
+              "got": "revise"
+            },
+            "03": {
+              "expected": "pass",
+              "got": "pass"
+            },
+            "04": {
+              "expected": "revise",
+              "got": "revise"
+            },
+            "05": {
+              "expected": "pass",
+              "got": "revise"
+            },
+            "06": {
+              "expected": "revise",
+              "got": "revise"
+            },
+            "07": {
+              "expected": null,
+              "got": "revise"
+            },
+            "08": {
+              "expected": "revise",
+              "got": "revise"
+            }
+          },
+          "critic_verdict": "revise"
+        }
+      },
+      "observations": [
+        "design-crit: 5/5 seeds flagged and named; no spurious REVISE. Slide 06 was named first as a typography-tier finding (2), with hero-less (1) second in the same cell.",
+        "design-crit wrote 'The pack declares no named rules' although packs/acme declares five (prose.namedRules). pack_brief.py --prose without --design-system resolved the session's active pack (the house pack, which declares no prose), not the deck's pinned pack. Its slide-07 finding still cited 'one meaning per colour' from the tell list.",
+        "design-crit added a heading, a summary paragraph and a notes list around the table, which the agent definition rules out ('no overall impressions'); the parser ignores them.",
+        "blind-crit: 4/4 seeds flagged (08 through blind_crit.py's mechanical mismatch; its own line on 08 carried only a minor, though it noted the slide 'undercuts the cover's roll-out ask'). One spurious major on 05, the centred divider: 'the eye lands on a section number, which is chrome'.",
+        "blind-crit on 07 (not scored): it read the legend–fill mismatch from the picture alone ('a viewer counts two manager steps against the title's one')."
+      ]
+    }
+  ]
+}

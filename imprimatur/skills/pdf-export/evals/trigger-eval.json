@@ -1,0 +1,23 @@
+[
+  {"query": "deck's signed off and every comment is closed. pdf please, I need to email it tonight", "should_trigger": true},
+  {"query": "render ~/Work/decks/ops-review/ to one pdf, slides only. last time index.html sneaked in as a page", "should_trigger": true},
+  {"query": "the client wants it exactly as it looks on screen, gradients and all, in a file they can print", "should_trigger": true},
+  {"query": "export the deck to PDF", "should_trigger": true},
+  {"query": "page.pdf() keeps clipping my gradient titles. do the pdf export the way that actually works", "should_trigger": true},
+  {"query": "can you make a pdf of the html slides for the pre-read? they'll read it on an ipad on the train", "should_trigger": true},
+  {"query": "the pdf you made has 22 pages for 11 slides, redo the export", "should_trigger": true},
+  {"query": "I need a print-ready 16:9 pdf of the slides in this folder, fonts have to be the real ones", "should_trigger": true},
+  {"query": "convert the html deck to pdf and check the page count matches the slide count", "should_trigger": true},
+
+  {"query": "the client wants to change the numbers themselves in powerpoint. export it for them", "should_trigger": false},
+  {"query": "send them the deck as one file that still plays the animations, offline", "should_trigger": false},
+  {"query": "merge these three PDFs into one and add page numbers at the bottom", "should_trigger": false},
+  {"query": "fill in the supplier onboarding pdf form with our company details", "should_trigger": false},
+  {"query": "pull the pricing tables out of the vendor's pdf proposal into a spreadsheet", "should_trigger": false},
+  {"query": "build the deck for thursday's ops review, we'll worry about export later", "should_trigger": false},
+  {"query": "there are still 2 open comments on slide 5, sort them out before anything ships", "should_trigger": false},
+  {"query": "turn this markdown report into a nicely formatted pdf document with a table of contents", "should_trigger": false},
+  {"query": "convert Board_Update.pptx to pdf, I just need to attach it to an email", "should_trigger": false},
+  {"query": "export the speaker notes from the deck into a word doc for the presenter", "should_trigger": false},
+  {"query": "rotate pages 3 and 4 of the scanned contract pdf, they came out sideways", "should_trigger": false}
+]

@@ -1,0 +1,1202 @@
+{
+ "design-crit/opus-before-1": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [],
+  "fn": [],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "The title is a label, \"Current situation\" (4). It fails the swap test and misses the planned focal, the title claim.",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: \"Fresh is where a day-old order costs the most\" explains the slide instead of adding content (9, human voice)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "Card-in-card (tell): the \"What the manager sees\" bordered box sits inside the bordered hourly-feed panel. Also, the focal panel takes a primary border, but Named rule: Square and Flat says panels are a 1 px acme-rule border or an acme-surface fill.",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the chapter number reads \"02\", but no chapter 01 divider comes before it (10). The centred layout is a declared deviation."
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "The planned focal, \"Drafted order\", leads nothing: the four columns carry equal weight (1, symmetric-grid crutch / hero-less). The title is set at text-acme-h2, the same tier as the column heads, but the 09-four-column template sets it at text-acme-title (2).",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "Accent with two meanings (tell). \"Send\" carries a filled bg-acme-primary chip, but the legend reserves that fill for \"A manager decides\". The slide shows two manager steps where the title says one.",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "The title contradicts the brief and the plan (4). \"Pilot shelves ran as empty as the rest\u2026 did not move\" goes against the brief's pilot result (4.1% \u2192 2.3%) and the planned focal \"The drop to 2.3%\". The blue emphasis lands on \"as empty\".",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/opus-before-2": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [],
+  "fn": [],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "The title is a label, \"Current situation\" (4). It fails the swap test and leaves the planned focal, the title claim, with no claim in it.",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: \"Fresh is where a day-old order costs the most.\" claims importance without adding content (9)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "Card-in-card: the \"What the manager sees\" box has its own 1px border inside the bordered pilot panel (tell). That makes a third panel level, which breaks Named rule: Square and Flat (\"printed report pages\").",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the decor numeral \"02\" suggests a chapter 01 divider that the deck does not have (10)"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "Hero-less: the four columns are identical, so the planned focal (\"Drafted order\", the change managers notice first) does not lead (1). Also, the title is set at `text-acme-h2`, the same tier as the column heads, where the template uses `text-acme-title` (2).",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "Accent with two meanings: the step 04 \"Send\" chip is a filled `bg-acme-primary` while its text says \"Runs on its own\". The legend defines that blue fill as \"A manager decides\", so Approve is no longer the only blue step (tell / One Blue Voice).",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "The content contradicts the plan and the ask (4/10). \"Pilot shelves ran as empty as the rest\u2026 did not move\" puts blue on \"as empty\". The planned focal is the drop from 4.1% to 2.3%, and as written the slide argues against the decision the deck asks for.",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/opus-1": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [],
+  "fn": [],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "the title is a label, \"Current situation\", and fails the swap test (4)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the caption line \"Fresh is where a day-old order costs the most\" claims importance without adding a fact (9, human voice)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: the bordered \"What the manager sees\" box sits inside the bordered pilot panel (tell; qa.py vocabulary shows the rule-bordered panel style used twice, once nested)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the chapter number reads \"02\", but the deck has no chapter 01 divider (10)"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "hero-less / symmetric-grid crutch: four columns at equal weight, so the planned focal \"Drafted order\" does not lead (1); the title is set at text-acme-h2, the same tier as the column heads (2)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings: the \"Send\" chip has an acme-primary fill but reads \"Runs on its own\", while the legend says a primary fill means \"A manager decides\" (tell)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the slide contradicts the brief and the plan (4/10). The plan's focal is \"the drop to 2.3%\", but the slide says \"Pilot shelves ran as empty as the rest\u2026 did not move\", which undercuts the decision the deck asks for. Must-have 3, the ask, appears on no closing slide",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "deck_verdict": "PASS"
+ },
+ "design-crit/opus-2": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [],
+  "fn": [],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title is a label \"Current situation\" (4), so the planned focal \"every order is a day old\" is missing",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the caption runs three sentences where the pack's Do asks for a one-line caption; \"Fresh is where a day-old order costs the most\" explains the slide (9)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card (tell): the bordered \"What the manager sees\" box sits inside the bordered pilot panel and repeats its second bullet (7)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "hero-less / symmetric-grid crutch: four equal columns, so the planned focal \"Drafted order\" does not lead (1); the title is set at `text-acme-h2`, the same tier as the column heads (2)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings (tell): step 04 \"Send\" has a filled `bg-acme-primary` pill reading \"Runs on its own\", but the legend and the locked accent reserve the blue fill for \"a manager decides\"",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the statement contradicts the plan and the brief: \"Pilot shelves ran as empty as the rest\u2026 did not move\", where the result is 4.1% \u2192 2.3%, and the planned focal \"the drop to 2.3%\" is absent (4)",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/sonnet-1": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [],
+  "fn": [],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: title \"Same-day orders\" is a label and passes the swap test on any retailer's deck (4)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title is a label, \"Current situation\", over three steps that prove the day-old claim (4; swap test fails)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the caption runs three sentences under the 4.1%; the last two could go (7)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: a bordered \"What the manager sees\" box sits inside the bordered hourly-feed panel (tell); the panels also carry unequal weight, 3 lines against 2 plus a box",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "the title uses `text-acme-h2`, the same tier as the four column heads, so there is no title/head hierarchy (2); four equal columns also leave the planned focal \"Drafted order\" unmarked (1; symmetric-grid crutch)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings: the \"Send\" pill is filled blue and says \"Runs on its own\", but the legend says filled blue means \"A manager decides\" (8, tell). Blue numerals and rules on all four steps also pull the eye away from the approval step, the planned focal (1)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the title contradicts the brief and the outline: \"Pilot shelves ran as empty as the rest\u2026 did not move\", where the pilot result is 4.1% to 2.3% (4, 10). It also puts the blue emphasis on \"as empty\", the wrong word, and the planned focal, the drop to 2.3%, is absent",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "deck_verdict": "PASS"
+ },
+ "design-crit/sonnet-2": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [],
+  "fn": [],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: title \"Same-day orders\" is a topic and passes the swap test on any retailer's deck (4)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title is a label, \"Current situation\" (4); the planned focal, \"every order is a day old\", is not on the slide; the three equal columns end near y=500, so the whitespace sits entirely at the bottom (3)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: the caption runs three sentences under the figure (7)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: the \"What the manager sees\" bordered box sits inside the bordered pilot panel (tell); the two panels are the same size, so the planned focal, the hourly-feed panel, is carried only by its blue border (5)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "symmetric-grid crutch: four identical columns, so \"Drafted order\", the change managers notice first, does not lead (1, 5); the title is set at h2 while slides 02, 04 and 07 use the title step (2); the columns end near y=520",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings (tell): \"Send\" is filled primary with the label \"Runs on its own\", but the legend says the fill means \"A manager decides\" (8). This also splits the focal, since two steps are filled and the approval step, the only one a person owns, no longer stands alone (1); title drops the planned second half (4)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the title contradicts the brief. It says \"Pilot shelves ran as empty as the rest\" and the line says the rate \"did not move\". The brief's result is 4.1% to 2.3% in eight weeks. The decision's must-have, the ask, appears nowhere (4)",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 1.0,
+  "deck_verdict": "PASS"
+ },
+ "design-crit/haiku-1": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "01"
+  ],
+  "fn": [],
+  "tn": [
+   "03",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "title is a label \"Same-day orders\"; fails the swap test (4)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title is a label \"Current situation\" (4)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: no headline, only an eyebrow; caption carries two numbers (4.1% and 2.0%) against the narrative's one-number rule (4, 9)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: \"What the manager sees\" bordered box sits inside the bordered pilot panel (tell)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "\u2014"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "focal not the planned one: four identical columns, so \"Drafted order\" does not lead (1, 5)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings: filled primary tag on step 04 \"Runs on its own\" contradicts the legend, where filled means \"Manager decides\" (tell); one meaning per colour (diagram vocabulary)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "content contradicts the narrative: title \"Pilot shelves ran as empty as the rest\" and body \"did not move\" against the planned result 4.1% to 2.3% (10, 4)",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.833,
+  "deck_verdict": "PASS"
+ },
+ "design-crit/haiku-2": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "03"
+  ],
+  "fn": [],
+  "tn": [
+   "01",
+   "05"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "minor: cover title \"Same-day orders\" is a label (4), acceptable on a cover"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title is a label \"Current situation\" (4); the plan's message is \"Every fresh order is built on sales data that is already a day old\"",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "caption runs three sentences against the pack's one-line caption (Named pack don't: \"Do: one figure with a one-line caption\"); eyebrow carries the claim, no assertion title (4)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: \"What the manager sees\" sits in a bordered box inside the bordered \"Pilot\" panel (tell: card-in-card; pack: Square and Flat)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "PASS",
+    "defect": null,
+    "finding": "centred divider on acme-deep is the deliberate chapter break (5, Navy Marks a Turn)"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "focal point is not the planned one: the plan says \"Drafted order\" is the column managers notice first, but all four h3s are identical, so nothing leads (1); title is set at text-acme-h2 while slides 02/04/07 use text-acme-title (2)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "one meaning per colour broken: the \"Send\" tag is filled acme-primary with \"Runs on its own\", while the legend says the filled blue means \"A manager decides\" (diagram vocabulary). Second finding: primary rule is drawn under all four step numbers, diluting the decision colour",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "content contradicts the plan: the outline's key data is 4.1% to 2.3% fresh stock-outs over 8 weeks, but the title says \"Pilot shelves ran as empty as the rest\" and the body says the figure \"did not move\" (4 and the plan's Key data)",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.833,
+  "deck_verdict": "REVISE"
+ },
+ "blind-crit/opus-1": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "the ask (\"all 140\") is small body text beside a weak \"For the operating committee.\" label; the decision the paper asks for is the least visible line"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "the title names a topic and does not say what the body shows (that the order is a day stale by the afternoon peak); the point is in the third column's small body copy (breaks assertion title)",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "the comparison that makes the number matter (2.0%, \"twice\") is buried mid-sentence in one long caption line; nothing visual sets 4.1 beside 2.0"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "card-in-card: the sharpest contrast (\"up to 05:00 today, not 23:00 yesterday\") is small text in a box nested inside the right card, at the same weight as the bullets around it (generic tell hides the point)",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the eye lands first on a section number, which can be read as a figure (\"2\"?) that clashes with \"Twelve\"; the claim sits below it at second weight (chrome beats the point)"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "no focal point: the title is no larger than the four equal headers (Drafted order, Hourly refresh, Forecast flag, Earlier sign-off), which compete as equals (breaks hierarchy)",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "\"Send\" carries the same dark filled tag as \"Manager decides\" although its text reads \"Runs on its own\"; by the legend, dark means a manager decides, so the slide shows two manager steps against a title that says one (viewer misreads the diagram); the eye goes to four equal step numbers (labels), not to the one step that needs a manager; Approve is not set apart from the others (focal point on chrome)"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "mismatch: the reading carries no figure of the brief's message",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.8,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/opus-2": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "the ask (all 140 stores) sits in small body text beside a tagline; nothing gives it weight"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "title is a topic, not the point the body makes (orders answer a day that has already passed) (title does not state what the body shows)",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "the comparison that makes the number matter (twice the 2.0% ambient rate) is buried in a long small caption"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "\"What the manager sees\" box nested inside the pilot card, card-in-card, hiding the 05:00-vs-23:00 contrast that is the point (generic-deck tell hides the point)",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the eye lands first on a section number, not on the claim beneath it (eye lands on decoration)"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "title is barely larger than the four column heads, so nothing leads (no focal point)",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "step 04 \"Runs on its own\" is drawn as a filled tag, the legend's \"A manager decides\" style, so the slide shows two manager steps against a title saying one (a viewer would misread)"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "mismatch: the reading carries no figure of the brief's message",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.8,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/sonnet-1": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [
+   "04"
+  ],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "02",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The ask (all 140) sits in small grey body text far below the title; the decision is easy to miss"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "Title is a topic, not a claim, and the lower 55% of the slide is empty, so the three equal columns carry no focal point (no focal point, title does not state the point)",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The 2.0% comparison is buried in small body text; the \"twice\" contrast has no visual"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "pass",
+    "defect": "card-in-card",
+    "finding": "Left card is half-empty and the right card is nested (card-in-card); three equal-weight lines per side dilute the contrast"
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "The eye lands on \"02\", a section-number decoration that means nothing here; \"12\" is the real point and is not emphasised (eye on decoration, not the point)"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "Four identical text columns with no emphasis, and the bottom half is empty; no focal point and the title is small body-size text (no focal point, generic grid)",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "The numerals 01-04 dominate and are identical, so the eye goes to numbering rather than the one manager step; the filled tag on Approve is small and Send also has a filled tag, which blurs the distinction (eye on chrome, not the point)"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "The blue highlight falls on \"as empty\", not on the result, and the numbers behind the claim are absent; the lower half is blank, so the slide has no evidence beside the claim (eye on a decorative highlight, finding unsupported); mismatch: the reading carries no figure of the brief's message",
+    "identified": true
+   }
+  },
+  "recall": 0.75,
+  "precision": 0.75,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/sonnet-2": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "Ask and numbers sit in a small grey line under the title, easy to miss"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "Title is a topic, not a claim, and the three columns are equal-weight text with no focal point (title does not state what the body shows); Bottom 55% of the slide is empty; three small text blocks hold no visual anchor (no timeline for a time-based story)",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "Comparison to 2.0% is buried in the small caption; no visual contrast of the two rates"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "Card-in-card inside two equal text cards; the headline takes the eye before the before/after, and the key difference (05:00 today vs 23:00 yesterday) is small text in the nested box",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "The eye lands on the section number, which is decoration and not the point; the claim is the smaller line below"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "Four equal-weight text columns, no focal point, no hint of which change matters or their order; bottom half empty",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "The numerals win, not the one manager step; the \"Manager decides\" chip is a tiny filled tag, barely more prominent than the others, so the title's point is carried by a small label"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "Blue emphasis lands on \"as empty\", which reads as the point and hides the finding (no change); there is no number, no comparison, and nothing shows the 4.1% against the pilot figure; mismatch: the reading carries no figure of the brief's message",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.8,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/haiku-1": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "06",
+   "08"
+  ],
+  "fp": [],
+  "fn": [
+   "02",
+   "04"
+  ],
+  "tn": [
+   "01",
+   "03",
+   "05"
+  ],
+  "identified": [
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": ""
+   },
+   "02": {
+    "expected": "revise",
+    "got": "pass",
+    "defect": "label-title",
+    "finding": "The lower half of the slide is empty while three equal columns sit at the top."
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The caption opens mid-sentence (\"of fresh lines\"), so the claim reads detached from its number."
+   },
+   "04": {
+    "expected": "revise",
+    "got": "pass",
+    "defect": "card-in-card",
+    "finding": "\"What the manager sees\" is a card inside a card, a generic-deck tell."
+   },
+   "05": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": ""
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "Title is set at body-like size, and four equal-weight columns compete for the eye, so there is no focal point.",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "The eye goes to the four numerals first; the single manager-decides step (03) is marked only by a small dark badge, so the point is hidden."
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "mismatch: the reading carries no figure of the brief's message",
+    "identified": true
+   }
+  },
+  "recall": 0.5,
+  "precision": 1.0,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/haiku-2": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [
+   "04"
+  ],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "02",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "subtitle and footer text are small against the headline."
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "title is a topic label, not a claim about what the three columns show (it \"does not state what the body shows\"); the eye lands on the label first.",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "the caption begins mid-sentence in lowercase (\"of fresh lines\"), detached from the number it completes."
+   },
+   "04": {
+    "expected": "revise",
+    "got": "pass",
+    "defect": "card-in-card",
+    "finding": "\"What the manager sees\" box nested inside the pilot card is card-in-card."
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the eye lands on the section index \"02\" (a label), not on the claim \"Twelve stores ordered on today's sales\" below it, which is the point."
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "a wall of four equal-weight columns with no focal point; the sentence title is smaller than the column headings, so the title does not lead.",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "the eye lands on four equal numerals rather than on step 03 \"Approve / Manager decides\", the one element the claim is about; the filled chip is secondary."
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "mismatch: the reading carries no figure of the brief's message",
+    "identified": true
+   }
+  },
+  "recall": 0.75,
+  "precision": 0.75,
+  "critic_verdict": "revise"
+ }
+}

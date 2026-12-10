@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!-- fidelity_diff.py fixture: the same layout as slide-a.html restyled wrong — light header,
+     warm page, the card gone, no footer strip. Expected: header and footer drift, the
+     right column missing. -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; font-family: sans-serif; }
+  .page { position: relative; width: 1280px; height: 720px; background: #F5F1E8; }
+  .head { position: absolute; left: 0; top: 0; width: 1280px; height: 120px; background: #F5F1E8; }
+  .head h1 { margin: 0; position: absolute; left: 64px; top: 34px; color: #D97757; font-size: 44px; }
+  .col { position: absolute; top: 190px; width: 520px; color: #3D3D3D; font-size: 22px; line-height: 34px; }
+</style></head><body><div class="page">
+  <div class="head"><h1>Where the programme stands</h1></div>
+  <div class="col" style="left:64px">Three things changed this quarter. The migration closed, onboarding fell from eleven days to four, and support load per account dropped by a quarter.</div>
+</div></body></html>

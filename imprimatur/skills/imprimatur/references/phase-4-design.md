@@ -8,7 +8,7 @@ step in full, the spawn prompt, the archive step, and why the constraints exist.
 The orchestrator, not the designer, decides accent and template for every slide, once.
 Chunk agents then run in parallel without needing each other's output.
 
-1. `python3 {PLUGIN}/scripts/pack_inventory.py` — what this pack actually ships. Never name
+1. `python3 {PLUGIN}/scripts/pack_inventory.py --deck-dir {DECK}` — what this pack actually ships. Never name
    a template you did not see listed.
 2. For each SLIDE BRIEF in `narrative-outline.md`, map `Structure:` + `Visual:` to a layout
    via `content-shape-map.md`, pick the pack template that provides it (prefer `-focal` /
@@ -68,10 +68,10 @@ export — on a real deck eight orphans did, and the user annotated the wrong sl
 
 Chunks are **always ≤ 5 slides** (slides 1–5, 6–10, 11–15 …), regardless of deck size. One
 fresh `deck-designer` per chunk, **all spawned in the same turn** with
-`run_in_background: true`. Each prompt is ≤ 3 KB, paths only:
+in the background. Each prompt is ≤ 3 KB, paths only:
 
 ```
-PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>      ← python3 {PLUGIN}/scripts/ds_config.py --header
+PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>      ← python3 {PLUGIN}/scripts/ds_config.py --header --deck-dir {DECK}
 Chunk: slides 6–10 of 12
 Brief: <deck>/deck-brief.md
 Briefs: <deck>/narrative-outline.md  (SLIDE 6 … SLIDE 10)
@@ -84,7 +84,7 @@ Do: per slide new_slide.py → one ranged Read → Edits → log_slide.py; stati
 ```
 
 Never paste HTML, briefs, or the plan into the prompt; the agent reads the files. The
-header is also injected by the `SubagentStart` hook, but keep it in the prompt — it is
+header is also added by the role-start hook where hooks run, but keep it in the prompt — it is
 what makes `DECK` unambiguous when the hook's `cwd` holds several decks.
 
 ## 4d · Wait, then verify from the files
@@ -104,13 +104,13 @@ python3 {PLUGIN}/scripts/qa.py --deck-dir D --json                    # whole de
 
 Never trust an agent's claim that it logged a slide — the summary and the state file are
 what the auditors and any resumed session will see. A row missing that a report claims →
-that chunk is not done; the same agent fixes the log (SendMessage) before you proceed. A
+that chunk is not done; the same agent fixes the log (a message to it) before you proceed. A
 `written` slide with no file → same. Any deck-level `qa.py` FAIL → route to the owning
 chunk agent as a revision before the audits.
 
 ## Revision routing
 
-`SendMessage` the chunk agent that owns the slide if it is still alive (it has the slide in
+Send a message to the chunk agent that owns the slide if it is still alive (it has the slide in
 context); otherwise a fresh `deck-designer` spawn with the header block, the plan path, and
 ≤ 3 numbered fixes with exact lines. Fixes on different slides with no contradictory intent
 go in **one** spawn — each spawn re-pays the boot cost. Do not batch a fix that needs its

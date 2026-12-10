@@ -103,6 +103,47 @@ def main():
               ctx.startswith("STATIC") and (not seed_prefix or f"{seed_prefix}-*" not in ctx),
               ctx[:200])
 
+        # 9-12. the scripts agents call for pack facts read the DECK's pack when given
+        #    --deck-dir, from a cwd that is not the deck and with no $DECK exported — how an
+        #    agent's Bash call runs (2026-12-01: design-crit on an ACME-pinned deck reported
+        #    "the pack declares no named rules" from the default pack's brief).
+        m = json.load(open(os.path.join(other, "design-system.json")))
+        m["prose"] = {"namedRules": [{"name": "Deck Pack Rule", "rule": "only in the deck's pack"}]}
+        json.dump(m, open(os.path.join(other, "design-system.json"), "w"))
+
+        def script(*args):
+            return subprocess.run([sys.executable] + list(args), capture_output=True, text=True,
+                                  env=env, cwd=tmp, timeout=60)
+        brief = os.path.join(SCRIPTS, "pack_brief.py")
+        out = script(brief, "--prose", "--deck-dir", deck)
+        check("pack_brief.py --prose --deck-dir prints the deck's named rules",
+              out.returncode == 0 and "Deck Pack Rule" in out.stdout, out.stdout[:200] + out.stderr[-200:])
+        out = script(brief, "--prose")
+        check("pack_brief.py --prose without --deck-dir still describes the env pack",
+              out.returncode == 0 and "Deck Pack Rule" not in out.stdout, out.stdout[:200])
+        out = script(brief, "--no-templates", "--deck-dir", deck)
+        check("pack_brief.py --no-templates --deck-dir heads the brief with the deck's pack",
+              out.returncode == 0 and "(id=otherbrand," in out.stdout and f"root: {other}" in out.stdout,
+              out.stdout[:200] + out.stderr[-200:])
+        out = script(os.path.join(SCRIPTS, "pack_inventory.py"), "--json", "--deck-dir", deck)
+        inv = {}
+        try:
+            inv = json.loads(out.stdout)
+        except ValueError:
+            pass
+        check("pack_inventory.py --deck-dir lists the deck's pack",
+              inv.get("id") == "otherbrand" and inv.get("root") == other, out.stdout[:200] + out.stderr[-200:])
+        rb = os.path.join(PLUGIN, "skills", "svg-reconstruct", "scripts", "recipe_brief.py")
+        out = script(rb, "process", "--deck-dir", deck)
+        check("recipe_brief.py --deck-dir writes DECK=<deck> into the build command",
+              f'DECK="{deck}" python3 -c' in out.stdout, out.stdout[-300:] + out.stderr[-200:])
+        svg_skill = os.path.join(PLUGIN, "skills", "svg-reconstruct")
+        out = subprocess.run([sys.executable, "-c", "from svgkit import presets; print(presets._ds.id)"],
+                             capture_output=True, text=True, cwd=svg_skill, timeout=60,
+                             env=dict(env, DECK=deck))
+        check("svgkit run from its skill folder with DECK=<deck> builds in the deck's pack",
+              out.stdout.strip() == "otherbrand", out.stdout + out.stderr[-200:])
+
         # 8. a declaration that points nowhere falls through with a stderr note, never crashes
         bad = os.path.join(tmp, "baddeck")
         os.makedirs(bad)

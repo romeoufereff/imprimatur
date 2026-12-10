@@ -20,15 +20,25 @@ those rules into denials:
      → the designer and design-crit already looked; the orchestrator consumes
        qa.py --json and slide_body.py, never pixels.
 
+One subagent has a lane too: the blind critic (`agent_type` ending in `blind-crit`) may
+Read images and `findings.md` only — nothing that carries the brief or the plan — and may not
+Write at all. Its blindness is this rule, not its prompt.
+
 "Main session" = the hook input carries no `agent_type` (the reference
 documents `agent_id`/`agent_type` as present only inside a subagent). Inside
 any subagent the hook is a no-op, so designers keep writing and auditors keep
 their (capped) renders.
 
+A deck run with the sequential runner (`deck-state.json → runner: "sequential"`, an agent with
+no subagents) has no orchestrator lane: the main session writes the outline and the slides
+itself, so rules 1–3 stand down there.
+
 "Deck folder" = the file's directory (or a parent within 2 levels) holds
-deck-state.json or NN-*.html files. Anything else — a screenshot in
-Downloads, an html file in an unrelated project — is untouched: this guard
-fails open outside deck work.
+deck-state.json. Anything else — a screenshot in Downloads, an `01-intro.html`
+in an unrelated project — is untouched: this guard fails open outside deck
+work. (Until 1.10 a folder of NN-*.html files also counted, and rule 1 applied
+to a slide-shaped name anywhere, so the main session could not write a numbered
+HTML page in any project.)
 
 Output: PreToolUse deny is `hookSpecificOutput.permissionDecision: "deny"` +
 `permissionDecisionReason` (hooks reference, PreToolUse decision control).
@@ -41,6 +51,7 @@ import sys
 
 SLIDE_RE = re.compile(r"^\d{2}-[\w.-]*\.html$")
 IMAGE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp)$", re.I)
+BLIND_DIR_RE = re.compile(r"(^|/)blind(/r\d+)?$")
 
 
 def deny(reason):
@@ -52,14 +63,14 @@ def deny(reason):
 
 
 def is_deck_folder(path):
-    """True if `path` or a parent up to 2 levels above looks like a deck folder."""
+    """True if `path` or a parent up to 2 levels above holds deck-state.json."""
     probe = os.path.abspath(path)
     for _ in range(3):
         try:
             entries = os.listdir(probe)
         except OSError:
             entries = []
-        if "deck-state.json" in entries or any(SLIDE_RE.match(e) for e in entries):
+        if "deck-state.json" in entries:
             return True
         parent = os.path.dirname(probe)
         if parent == probe:
@@ -68,12 +79,50 @@ def is_deck_folder(path):
     return False
 
 
+def deck_runner(path):
+    """`deck-state.json → runner` of the deck that holds `path` (the same 2-level search), or ""."""
+    probe = os.path.abspath(path)
+    for _ in range(3):
+        state = os.path.join(probe, "deck-state.json")
+        if os.path.isfile(state):
+            try:
+                with open(state, encoding="utf-8") as f:
+                    return str((json.load(f) or {}).get("runner") or "")
+            except (OSError, ValueError, AttributeError):
+                return ""
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    return ""
+
+
+def blind_lane(payload):
+    """The blind critic (agents/blind-crit.md) sees renders and nothing else: a Read of
+    anything but an image or the previous round's findings.md is denied, so it cannot open the
+    brief, the plan, the outline or the slide HTML and read an intent into a slide."""
+    tool = payload.get("tool_name")
+    file_path = (payload.get("tool_input") or {}).get("file_path") or ""
+    base = os.path.basename(file_path)
+    if tool == "Read" and (IMAGE_RE.search(base) or base == "findings.md"):
+        return 0
+    # listing its own round folder (an agent whose read tool lists a directory): names only
+    if tool == "Read" and os.path.isdir(file_path) and BLIND_DIR_RE.search(file_path.rstrip("/")):
+        return 0
+    deny(f"BLOCKED (blind lane): {base or tool} — the blind critic judges the rendered PNGs "
+         f"only (and, on a re-check, findings.md). No brief, plan, outline or slide HTML: what "
+         f"the slide says must come from the picture.")
+    return 0
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
     except Exception:
         return 0
 
+    if str(payload.get("agent_type") or "").split(":")[-1] == "blind-crit":
+        return blind_lane(payload)
     if payload.get("agent_type"):
         return 0  # inside a subagent — not the orchestrator's lane
 
@@ -83,9 +132,11 @@ def main():
         return 0
     base = os.path.basename(file_path)
     folder = os.path.dirname(os.path.abspath(file_path))
+    if deck_runner(folder) == "sequential":
+        return 0  # no subagents: the main session is every role in turn, so it has no lane
 
     if tool == "Write":
-        if SLIDE_RE.match(base):
+        if SLIDE_RE.match(base) and is_deck_folder(folder):
             deny(
                 f"BLOCKED (orchestrator lane): {base} is a slide file. Slides are created "
                 f"only inside a deck-designer spawn (new_slide.py → Edits → log_slide.py), "

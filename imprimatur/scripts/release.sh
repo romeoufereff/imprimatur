@@ -19,23 +19,24 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(dirname "$HERE")"
-MANIFEST="$PLUGIN/.claude-plugin/plugin.json"
+MANIFEST="$PLUGIN/pipeline.json"          # the version lives in pipeline.json → plugin.version
 PY="${PYTHON:-python3}"
 NEW="${1:-}"
 FAST="${2:-}"
 [[ -z "$NEW" ]] && { echo "usage: release.sh <new-version> [--fast]"; exit 2; }
 
-CUR="$("$PY" -c "import json;print(json.load(open('$MANIFEST'))['version'])")"
+CUR="$("$PY" -c "import json;print(json.load(open('$MANIFEST'))['plugin']['version'])")"
 echo "current version: $CUR → $NEW"
 
 # 1 · bump
 "$PY" - "$MANIFEST" "$NEW" <<'EOF'
 import json, sys
 p, new = sys.argv[1], sys.argv[2]
-d = json.load(open(p)); d["version"] = new
+d = json.load(open(p)); d["plugin"]["version"] = new
 json.dump(d, open(p, "w"), indent=2, ensure_ascii=False); open(p, "a").write("\n")
 print("bumped")
 EOF
+"$PY" "$HERE/build_adapters.py" || { echo "build_adapters FAILED — not releasing"; exit 1; }
 
 # 2 · gates
 echo; echo "== gates =="

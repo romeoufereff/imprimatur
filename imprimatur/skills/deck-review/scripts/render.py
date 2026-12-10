@@ -9,10 +9,10 @@ result. Replaces the inline Playwright snippets previously retyped every
 review iteration.
 
 Usage:
-    render.py <slide.html> --out /tmp/slide.png
-    render.py <slide.html> --out /tmp/zoom.png --crop 680,280,580,340 --zoom 3
+    render.py <slide.html> --out <deck>/scratch/<agent>/slide.png
+    render.py <slide.html> --out <deck>/scratch/<agent>/zoom.png --crop 680,280,580,340 --zoom 3
     render.py <slide.html> --sample-column 960 --sample-range 500,620 [--step 4]
-    render.py <slide.html> --out /tmp/s.png --engine chromium   # if ever needed
+    render.py <slide.html> --out <deck>/scratch/<agent>/s.png --engine chromium   # if ever needed
 
 Flags:
     --crop x,y,w,h       Crop the screenshot to this pixel box before saving.
@@ -54,7 +54,13 @@ def main():
     if not os.path.isfile(slide):
         sys.exit(f"error: no such file: {slide}")
 
-    raw_png = args.out or "/tmp/_render_sample.png"
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        raw_png = args.out
+    else:  # sampling only: a private file, never a shared fixed path two runs could collide on
+        import tempfile
+        fd, raw_png = tempfile.mkstemp(suffix=".png", prefix="render-sample-")
+        os.close(fd)
 
     with sync_playwright() as p:
         browser = getattr(p, args.engine).launch()
@@ -84,6 +90,8 @@ def main():
             img = img.resize((img.width * args.zoom, img.height * args.zoom), Image.LANCZOS)
         img.save(args.out)
         print(f"saved {args.out} ({img.width}x{img.height})")
+    else:
+        os.remove(raw_png)
 
 
 if __name__ == "__main__":

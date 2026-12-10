@@ -7,7 +7,7 @@ Code would (JSON payload on stdin) and checks the top-level `decision` it emits 
 
 WP1 acceptance: a chunk with one seeded failure must be blocked; a clean chunk
 must pass. Requires the active design-system pack (DECK_DESIGN_SYSTEM env, or
-the default sibling pack) and Playwright/Chromium (qa.py's render checks run
+the default pack inside the engine folder) and Playwright/Chromium (qa.py's render checks run
 for real — this is a smoke test, not a mock).
 
 Usage:  python3 hooks/test_designer_stop_gate.py
@@ -79,7 +79,7 @@ def run_hook(transcript_path, agent_type="imprimatur:deck-designer"):
     env = dict(os.environ)
     env["CLAUDE_PLUGIN_ROOT"] = PLUGIN
     proc = subprocess.run([sys.executable, HOOK], input=json.dumps(payload),
-                          capture_output=True, text=True, env=env, timeout=60)
+                          capture_output=True, text=True, env=env, timeout=180)
     decision = None
     if proc.stdout.strip():
         try:
@@ -124,6 +124,44 @@ def main():
         results.append(ok)
         print(f"{'PASS' if ok else 'FAIL'}  [chunk with seeded overflow -> block + reason]  decision={decision!r}"
               + ("" if ok else f"  stdout={out!r} stderr={err!r}"))
+
+        # ── Case 2b: a banned phrase in the copy -> block, the reason names the copy FAIL ──
+        # (2026-11-30) qa.py runs the copy lint; a waiver on record lets the same chunk stop.
+        import re
+        body_at = clean_html.index("<body")
+        copy_html = clean_html[:body_at] + re.sub(
+            r"(<(p|h2|h1)\b[^>]*>)([^<]{3,})(</\2>)",
+            lambda m: m.group(1) + "We leverage one platform." + m.group(4),
+            clean_html[body_at:], count=1)
+        with open(os.path.join(deck_dir, "03-copy.html"), "w", encoding="utf-8") as f:
+            f.write(copy_html)
+        transcript3 = os.path.join(tmp, "copy.jsonl")
+        make_transcript(transcript3, deck_dir, ["03-copy.html"])
+        decision, out, err = run_hook(transcript3)
+        reason = json.loads(out).get("reason", "") if decision == "block" else ""
+        ok = decision == "block" and "copy.banned" in reason and "waivers.json" in reason
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'}  [banned phrase -> block, reason names copy.banned + waivers]  "
+              f"decision={decision!r}" + ("" if ok else f"  stdout={out[:400]!r} stderr={err[-300:]!r}"))
+
+        with open(os.path.join(deck_dir, "waivers.json"), "w", encoding="utf-8") as f:
+            json.dump([{"check": "copy.banned", "slide": "03-copy.html", "target": "leverage",
+                        "reason": "the client's own product line, quoted from the brief"}], f)
+        decision, out, err = run_hook(transcript3)
+        ok = decision is None and not out.strip()
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'}  [same chunk with a waiver on record -> allow]  decision={decision!r}"
+              + ("" if ok else f"  stdout={out[:400]!r} stderr={err[-300:]!r}"))
+
+        with open(os.path.join(deck_dir, "waivers.json"), "w", encoding="utf-8") as f:
+            f.write("{broken")
+        decision, out, err = run_hook(transcript3)
+        reason = json.loads(out).get("reason", "") if decision == "block" else ""
+        ok = decision == "block" and "not valid JSON" in reason
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'}  [unreadable waivers.json -> block, says so]  decision={decision!r}"
+              + ("" if ok else f"  stdout={out[:400]!r}"))
+        os.remove(os.path.join(deck_dir, "waivers.json"))
 
         # ── Case 3: wrong agent_type -> no-op (never even runs qa.py) ──
         decision, out, err = run_hook(transcript2, agent_type="imprimatur:brand-audit")

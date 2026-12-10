@@ -1,0 +1,322 @@
+{
+ "contrast_counted": true,
+ "copy": {
+  "failures": 0,
+  "findings": []
+ },
+ "gradient_contrast_fails": 0,
+ "pass": true,
+ "render_checks": {
+  "01-cover.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "01-cover.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 0,
+    "panels": {},
+    "tinted_panels": 0
+   }
+  },
+  "02-one-path.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "02-one-path.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 0,
+    "panels": {},
+    "tinted_panels": 0
+   }
+  },
+  "03-retention.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "03-retention.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 0,
+    "panels": {},
+    "tinted_panels": 0
+   }
+  },
+  "04-three-parts.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "04-three-parts.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 0,
+    "panels": {},
+    "tinted_panels": 0
+   }
+  },
+  "05-migration.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "05-migration.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 0,
+    "panels": {},
+    "tinted_panels": 0
+   }
+  },
+  "06-before-after.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "06-before-after.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 2,
+    "panels": {
+     "no fill \u00b7 T1#416180 R1#416180 B1#416180 L1#416180": [
+      "div.absolute.left-[960px].top-[340px] \"AFTER \u2014 ONE"
+     ],
+     "no fill \u00b7 T1#D4D4D7 R1#D4D4D7 B1#D4D4D7 L1#D4D4D7": [
+      "div.absolute.left-[80px].top-[340px] \"BEFORE \u2014 TWO"
+     ]
+    },
+    "tinted_panels": 0
+   }
+  },
+  "07-next.html": {
+   "collisions": [],
+   "contrast_counted": true,
+   "contrast_fails": [],
+   "contrast_manual": 0,
+   "diagram": [],
+   "errors": [],
+   "failures": 0,
+   "file": "07-next.html",
+   "gradient_contrast": [],
+   "gradient_contrast_fails": 0,
+   "hero": [],
+   "hero_info": {},
+   "logo": null,
+   "logo_info": {
+    "skipped": "pack declares no logo block"
+   },
+   "motion": null,
+   "motion_fails": [],
+   "overflow": [],
+   "paint": [],
+   "pass": true,
+   "svg_sizing": [],
+   "text_layout": [],
+   "visual": null,
+   "vocabulary": {
+    "connectors_dashed": {},
+    "connectors_solid": {},
+    "cramped_count": 0,
+    "cramped_text": [],
+    "decision_colour": [],
+    "decision_count": 0,
+    "panel_styles": 0,
+    "panels": {},
+    "tinted_panels": 0
+   }
+  }
+ },
+ "total_failures": 0,
+ "validate": {
+  "01-cover.html": {
+   "fails": [],
+   "warns": []
+  },
+  "02-one-path.html": {
+   "fails": [],
+   "warns": []
+  },
+  "03-retention.html": {
+   "fails": [],
+   "warns": []
+  },
+  "04-three-parts.html": {
+   "fails": [],
+   "warns": []
+  },
+  "05-migration.html": {
+   "fails": [],
+   "warns": []
+  },
+  "06-before-after.html": {
+   "fails": [],
+   "warns": []
+  },
+  "07-next.html": {
+   "fails": [],
+   "warns": []
+  }
+ },
+ "waived_failures": 0,
+ "waivers": {
+  "applied": [],
+  "count": 0,
+  "error": null,
+  "extra_failures": 0,
+  "file": null,
+  "ignored": [],
+  "max": 5,
+  "out_of_scope": 0,
+  "over_cap": false,
+  "stale": [],
+  "waived_failures": 0
+ }
+}

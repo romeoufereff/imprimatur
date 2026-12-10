@@ -25,6 +25,25 @@ sys.path.insert(0, str(Path(__file__).parent))
 from pdf_renderer import render_pdf
 
 
+def _require_export(deck_dir, who):
+    """The export door (scripts/gates.py): refuses with exit 2 unless the deck passes every
+    check export requires, and also when the check cannot run. Hooks or no hooks."""
+    import os as _os
+    probe = _os.path.dirname(_os.path.abspath(__file__))
+    while not _os.path.isfile(_os.path.join(probe, "scripts", "_paths.py")):
+        parent = _os.path.dirname(probe)
+        if parent == probe:
+            probe = _os.environ.get("IMPRIMATUR_ROOT", "")
+            break
+        probe = parent
+    try:
+        sys.path.insert(0, _os.path.join(probe, "scripts"))
+        import gates
+    except Exception as e:  # noqa: BLE001 — fail closed: no door, no export
+        sys.exit(f"{who}: BLOCKED — the export check cannot run ({e}); run imprimatur doctor")
+    gates.require_export(deck_dir, who)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Batch HTML→PDF converter")
     parser.add_argument("--deck-dir", required=True, help="Directory containing HTML slide files")
@@ -42,6 +61,7 @@ def main():
     if not deck_dir.is_dir():
         print(f"❌ --deck-dir not found: {deck_dir}")
         sys.exit(1)
+    _require_export(str(deck_dir.resolve()), "batch_convert.py")
 
     # Never treat the deck viewer or the review harness as slides — with the default
     # '*.html' glob they would otherwise become extra PDF pages.

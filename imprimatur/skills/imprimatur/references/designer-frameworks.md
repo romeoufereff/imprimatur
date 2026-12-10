@@ -2,7 +2,7 @@
 
 The `deck-designer` agent enforces these while editing a slide's content; `design-crit`
 checks the same ten afterwards. Read this once per spawn only if you need the reasoning
-behind a rule — the per-slide procedure in `agents/deck-designer.md` already encodes the
+behind a rule — the per-slide procedure in `roles/deck-designer.md` already encodes the
 checks that matter at write time.
 
 | Framework | What it means | How the designer enforces it |

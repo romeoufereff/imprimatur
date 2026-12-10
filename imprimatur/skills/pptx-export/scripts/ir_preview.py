@@ -19,6 +19,11 @@ Usage:
     python3 ir_preview.py <deck>/.pptx-ir/02-slide.json --original <deck>/02-slide.html \
         [--out-dir /tmp/irdiff]
     python3 ir_preview.py --deck-dir <deck>   # all slides: IR in <deck>/.pptx-ir, report table
+    python3 ir_preview.py --deck-dir <deck> --pptx <file.pptx>   # pptx-export's verify command
+
+With --pptx the deck mode is the export's one verify command: every slide under the content-MAE
+bar, the .pptx holding exactly the deck's slides (deck-state.json `slides[]`, else one per IR),
+and an IR for each of them. The last line is PASS or FAIL with the reasons; exit 0 only on PASS.
 """
 
 import argparse
@@ -41,10 +46,13 @@ CONTENT_MAE_PASS = 60.0   # gating bar: MAE over ink-carrying pixels only — ca
 # directory. See scripts/_paths.py.
 _here = os.path.dirname(os.path.abspath(__file__))
 _probe = _here
-while not os.path.isdir(os.path.join(_probe, ".claude-plugin")):
+while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
     _parent = os.path.dirname(_probe)
     if _parent == _probe:
-        raise RuntimeError(f"No .claude-plugin/ found above {_here}")
+        _probe = os.environ.get("IMPRIMATUR_ROOT", "")
+        if not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
+            raise RuntimeError(f"No scripts/_paths.py found above {_here}; set IMPRIMATUR_ROOT")
+        break
     _probe = _parent
 sys.path.insert(0, os.path.join(_probe, "scripts"))
 from ds_config import load as _load_ds  # noqa: E402
@@ -250,7 +258,10 @@ def main():
                     help='deck mode: IR folder when the export used html2pptx --ir-dir '
                          '(default <deck>/.pptx-ir)')
     ap.add_argument('--out-dir', default=None)
+    ap.add_argument('--pptx', default=None,
+                    help='deck mode: the exported .pptx; its slide count must equal the deck\'s')
     args = ap.parse_args()
+    fails = []
 
     jobs = []
     if args.deck_dir:
@@ -261,6 +272,22 @@ def main():
             if src and os.path.isfile(src):
                 jobs.append((irp, src))
         out_dir = args.out_dir or os.path.join(ir_dir, 'preview')
+        if not jobs:
+            fails.append(f'no IR with a readable source slide in {ir_dir} (run html2pptx.py first)')
+        if args.pptx:
+            try:
+                state = json.load(open(os.path.join(deck, 'deck-state.json'), encoding='utf-8'))
+                want = len([s for s in state.get('slides') or [] if isinstance(s, dict) and s.get('file')])
+            except (OSError, ValueError):
+                want = 0
+            want = want or len(jobs)
+            from pptx import Presentation
+            got = len(Presentation(args.pptx).slides)
+            print(f'{args.pptx}: {got} slide(s); the deck has {want}; {len(jobs)} IR(s) previewed')
+            if got != want:
+                fails.append(f'count: the .pptx has {got} slide(s), the deck {want}')
+            if len(jobs) != want:
+                fails.append(f'count: {len(jobs)} IR(s) for {want} slide(s) (stale or partial {ir_dir}?)')
     else:
         if not (args.ir and args.original):
             sys.exit('need IR + --original, or --deck-dir')
@@ -268,6 +295,9 @@ def main():
         out_dir = args.out_dir or os.path.join(os.path.dirname(os.path.abspath(args.ir)), 'preview')
 
     worst = 0.0
+    if not jobs:
+        print('PASS' if not fails else 'FAIL\n  ' + '\n  '.join(fails))
+        sys.exit(0 if not fails else 1)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={'width': 1920, 'height': 1080})
@@ -278,7 +308,10 @@ def main():
             print(f'{flag}  {name}: content-MAE {mae_c:.1f} (canvas {mae:.2f})')
         browser.close()
     print(f'\nworst content-MAE {worst:.1f} (bar: < {CONTENT_MAE_PASS}); previews + heatmaps in {out_dir}')
-    sys.exit(0 if worst < CONTENT_MAE_PASS else 1)
+    if worst >= CONTENT_MAE_PASS:
+        fails.append(f'content-MAE {worst:.1f} ≥ {CONTENT_MAE_PASS} on at least one slide (heatmaps in {out_dir})')
+    print('PASS' if not fails else 'FAIL\n  ' + '\n  '.join(fails))
+    sys.exit(0 if not fails else 1)
 
 
 if __name__ == '__main__':

@@ -12,9 +12,14 @@ recipe docs with `sed`/`cat` to learn the config schema and the build call
   2. the example config (configs/example_<type>.json) — copy it, change the values
   3. the exact build and verify commands
 
+The build command runs the builder with $DECK set: svgkit.presets resolves the pack at
+import through ds_config.load(), and from the skill folder with no $DECK it finds the
+session's default pack, not the deck's (2026-12-01: an ACME-pinned deck got EPAM colours).
+`--deck-dir` writes the deck's absolute path into the printed command.
+
 Usage:
-    recipe_brief.py <type>          # e.g. process, donut, hub_spoke
-    recipe_brief.py --list          # the 20 registered types with one-line uses
+    recipe_brief.py <type> [--deck-dir DECK]   # e.g. process, donut, hub_spoke
+    recipe_brief.py --list                     # the 20 registered types with one-line uses
 """
 import argparse
 import json
@@ -45,7 +50,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("type", nargs="?")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--deck-dir", default=None,
+                    help="Deck folder: printed into the build command as DECK=… so the "
+                         "builder uses the deck's pack")
     args = ap.parse_args()
+    deck_env = (f'DECK="{os.path.abspath(os.path.expanduser(args.deck_dir))}"'
+                if args.deck_dir else 'DECK="$DECK"')
 
     from recipes.registry import available
     types = available()
@@ -77,7 +87,7 @@ def main():
         print()
     print("## Build and verify")
     print("```bash")
-    print(f'cd "{SKILL}" && python3 -c "from recipes.registry import get_builder; '
+    print(f'cd "{SKILL}" && {deck_env} python3 -c "from recipes.registry import get_builder; '
           f'get_builder(\'{t}\')(\'<your-config>.json\', \'<out>.svg\')"')
     print(f'python3 "{os.path.join(SKILL, "svgkit", "render.py")}" <out>.svg <out>.png   # look once (size from the viewBox); never ship round 1')
     print("```")

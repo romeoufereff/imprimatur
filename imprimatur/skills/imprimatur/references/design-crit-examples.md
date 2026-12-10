@@ -1,6 +1,6 @@
 # Design-crit — frameworks in detail, with examples
 
-Companion to `agents/design-crit.md`. The agent definition carries the procedure and the
+Companion to `roles/design-crit.md`. The role brief carries the procedure and the
 report format; this file carries the reasoning behind each framework and worked example
 observations. Read it when a slide's verdict is unclear, not per slide.
 

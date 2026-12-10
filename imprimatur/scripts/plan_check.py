@@ -28,6 +28,16 @@ keyword heuristic (divider, big-idea, quote, closing, cover) — imperfect,
 but the pack is free to declare the real list. `--breather stem1,stem2,...`
 overrides both for one run.
 
+Surface rhythm: when the pack declares `surfaceRhythm` (each template's measured surface
+mode and `maxRun`, the longest run of one mode — design-system-forge/surface_map.py), a run
+of slides on one mode longer than the pack allows is a violation too. No block, no check.
+
+The deck idea (phase-1-intake.md § The deck idea): `deck-brief.md` must carry a `Deck idea:`
+line, the `Anchor:` it depends on (the specific fact about this audience, client or
+situation) and a `Swap test:` that the idea BREAKS with another company's name on it. A
+missing or placeholder line, or a swap test the idea survives (then it is a style, not an
+idea), is a plan violation like any other. A deck folder with no deck-brief.md skips this.
+
 Usage:
     plan_check.py --deck-dir D [--variance low|medium|high] [--breather stem1,stem2]
 
@@ -177,6 +187,61 @@ def check(rows, thresholds, breathers):
     return violations
 
 
+def surface_violations(rows, ds):
+    """Surface rhythm: a pack that declares `surfaceRhythm` (each template's measured mode
+    — light / tint / dark / accent — and `maxRun`, the longest run of one mode) gets plans
+    checked for it here, before a slide exists. A slide whose template the map does not
+    know (bespoke) breaks a run rather than extending it. No block, no check."""
+    sr = ds.get("surfaceRhythm")
+    if not isinstance(sr, dict):
+        return []
+    tmap, max_run = sr.get("templates") or {}, sr.get("maxRun") or {}
+    out, run_mode, run = [], None, []
+    for r in sorted(rows, key=lambda r: r["n"]) + [None]:
+        mode = tmap.get(r["template"]) if r else None
+        if mode and mode == run_mode:
+            run.append(r["n"])
+            continue
+        limit = max_run.get(run_mode) if run_mode else None
+        if isinstance(limit, int) and len(run) > limit:
+            out.append(f'{len(run)} consecutive {run_mode} slides ({run[0]:02d}-{run[-1]:02d}) — '
+                       f'the pack allows at most {limit} in a row (surfaceRhythm.maxRun.{run_mode})')
+        run_mode, run = mode, ([r["n"]] if (r and mode) else [])
+    return out
+
+
+IDEA_FIELDS = ("Deck idea", "Anchor", "Swap test")
+
+
+def idea_lines(brief_text):
+    """{field: value or None} for the three deck-idea lines of deck-brief.md."""
+    out = {}
+    for field in IDEA_FIELDS:
+        m = re.search(rf"^\s*[-*]?\s*\**{field}:\**\s*(.*)$", brief_text, re.M | re.I)
+        val = m.group(1).strip() if m else None
+        if val is not None and (not val or val.startswith("<") or val.upper().startswith("TBD")):
+            val = None
+        out[field] = val
+    return out
+
+
+def check_idea(deck_dir):
+    """Violations for the deck idea / anchor / swap test in deck-brief.md ([] when absent)."""
+    path = os.path.join(deck_dir, "deck-brief.md")
+    if not os.path.isfile(path):
+        return []
+    lines = idea_lines(open(path, encoding="utf-8").read())
+    out = [f"deck-brief.md has no {f}: line (or only the template placeholder) — intake owes "
+           f"the deck idea, its anchor and the swap test before any slide is designed"
+           for f, v in lines.items() if v is None]
+    swap = lines.get("Swap test")
+    if swap and not re.match(r"^breaks\b", swap, re.I):
+        out.append(f'deck-brief.md Swap test: "{swap[:60]}" — the idea survives another company\'s '
+                   f"name, so it is a style, not an idea: rebuild it on the Anchor: until the swap "
+                   f'test reads "breaks — <why>"')
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--deck-dir", required=True)
@@ -200,7 +265,8 @@ def main():
     breathers = breather_set(ds, args.breather.split(",") if args.breather else None)
     thresholds = THRESHOLDS[variance]
 
-    violations = check(rows, thresholds, breathers)
+    violations = (check(rows, thresholds, breathers) + surface_violations(rows, ds)
+                  + check_idea(deck_dir))
 
     print(f"VARIANCE={variance}  slides={len(rows)}  "
           f"breather templates considered: {', '.join(sorted(breathers)) or '(none found)'}")

@@ -18,6 +18,16 @@ Two things follow from routing every slide write through `Write`/`Edit`:
 the per-slide `slide_write_check.py` hook actually fires, and the deck-designer
 agent cannot batch even once it "knows" all the content.
 
+Scope (1.10): only imprimatur deck work. The hook is installed for every project, and
+until 1.10 it blocked a loop writing HTML, or a write to any `NN-name.html`, in projects
+that have nothing to do with decks. The write-shape checks now apply only when the
+command touches a deck folder (a folder holding deck-state.json, or a sub-folder up to
+two levels below one): the session's cwd is one, or a path named in the command resolves
+into one. A loop calling new_slide.py is blocked anywhere, since that script exists only
+for decks. A write whose target is built from a variable that points into a deck from
+elsewhere slips through here; the engine's own chunk check catches the slide that never
+got its per-slide record.
+
 Reads the tool call as JSON on stdin. Exit 0 = allow (silent). Exit 2 = block,
 stderr is surfaced to Claude as the reason.
 """
@@ -85,19 +95,83 @@ SLIDE = r"\d{2}-[\w.-]*\.html"
 # Interpolated filenames defeat the literal patterns below, so catch the *shape*:
 # something that iterates, combined with something that writes HTML.
 ITERATES = re.compile(r"\bfor\b[^;]*\bin\b|\bwhile\b\s|\brange\s*\(|\bxargs\b|\bfind\b[^|]*-exec")
+
+
+# pathlib writes count only on a path matching the target: inline
+# (`Path('x.html').write_text(`, `(d / f"{n}.html").write_bytes(`) or through a
+# variable assigned that path first (`p = d / f"{n}.html"` … `p.write_text(`).
+# A bare `write_text(` is not enough: the hook runs in every project, and without a
+# target it blocked a Python heredoc writing a .md plan file and a script writing
+# .py files (2026-11-07).
+PATHLIB_WRITE = r"\.\s*write_(?:text|bytes)\s*\("
+
+
+DECK_STATE = "deck-state.json"
+# Path-like words in a command: split on whitespace, quotes and shell/python punctuation.
+PATH_TOKEN = re.compile(r"""[^\s'"`;|&<>(){}\[\],=]+""")
+MAX_TOKENS = 400
+
+
+def is_deck_dir(path):
+    """`path` (a directory) or a parent up to two levels above holds deck-state.json."""
+    probe = os.path.abspath(path)
+    for _ in range(3):
+        if os.path.isfile(os.path.join(probe, DECK_STATE)):
+            return True
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    return False
+
+
+def touches_deck(cmd, cwd):
+    """True when the command works in or on an imprimatur deck folder."""
+    if cwd and is_deck_dir(cwd):
+        return True
+    for tok in PATH_TOKEN.findall(cmd)[:MAX_TOKENS]:
+        if "/" not in tok and ".html" not in tok.lower():
+            continue
+        p = os.path.expanduser(os.path.expandvars(tok))
+        if not os.path.isabs(p):
+            p = os.path.join(cwd or os.getcwd(), p)
+        probe = p if os.path.isdir(p) else os.path.dirname(p)
+        if os.path.isdir(probe) and is_deck_dir(probe):
+            return True
+    return False
+
+
+class VariableWrite:
+    """`.search(cmd)` like a compiled pattern: a variable assigned a `target` path
+    and later written with pathlib. Two passes, not one regex with a backreference,
+    which went quadratic on long heredocs (~2 s on 60 KB)."""
+
+    def __init__(self, target):
+        self.assign = re.compile(r"\b(\w+)\s*=[^\n;=]*" + target)
+
+    def search(self, cmd):
+        names = set(self.assign.findall(cmd))
+        if not names:
+            return None
+        return re.search(r"\b(?:%s)\s*%s" % ("|".join(map(re.escape, names)), PATHLIB_WRITE), cmd)
+
+
 WRITES_HTML = re.compile(
     r">>?\s*['\"]?[^\s'\"|;&]*\.html"          # redirection to any .html
     r"|open\s*\([^)]*\.html[^)]*['\"](?:w|a|x)"   # python open(..., 'w')
     r"|\.html['\"]\s*,\s*['\"](?:w|a|x)"        # open('x.html','w') arg order
-    r"|write_text\s*\("                            # pathlib
+    r"|\.html\b['\"]?\s*\)\s*" + PATHLIB_WRITE +  # pathlib, on a .html path
     r"|\btee\b[^|;&]*\.html")
+WRITES_HTML_VAR = VariableWrite(r"\.html\b")
 
 WRITE_PATTERNS = [
     (re.compile(r">>?\s*['\"]?[^\s'\"|;&]*" + SLIDE), "shell redirection into a slide file"),
     (re.compile(r"\btee\b[^|;&]*" + SLIDE), "tee into a slide file"),
     (re.compile(r"\b(?:cp|mv|rsync|install)\b[^|;&]*" + SLIDE), "copying a file onto a slide path"),
     (re.compile(r"open\s*\(\s*[^)]*" + SLIDE + r"[^)]*['\"](?:w|a|x)"), "python open(..., 'w') on a slide file"),
-    (re.compile(r"\.write_text\s*\(|Path\s*\([^)]*" + SLIDE + r"[^)]*\)\s*\.\s*write"), "pathlib write to a slide file"),
+    (re.compile(SLIDE + r"['\"]?\s*\)\s*" + PATHLIB_WRITE + r"|Path\s*\([^)]*" + SLIDE + r"[^)]*\)\s*\.\s*write"),
+     "pathlib write to a slide file"),
+    (VariableWrite(SLIDE), "pathlib write to a slide file"),
     (re.compile(r"\bsed\b[^|;&]*-i[^|;&]*" + SLIDE), "in-place sed on a slide file"),
 ]
 
@@ -131,6 +205,19 @@ def main():
         )
         return 2
 
+    # Every check below needs a .html path in the command. The hook is installed
+    # globally, so it sees every Bash call in every project; a command naming no
+    # .html file passes here, before any loop or write shape is looked at. (The
+    # new_slide.py loop above stays first: that script writes its slide with no
+    # .html in the command text.)
+    if not re.search(r"\.html", cmd, re.IGNORECASE):
+        return 0
+
+    # Outside deck work the hook has nothing to say: an HTML file in another project is
+    # not a slide, whatever its name or however many a loop writes.
+    if not touches_deck(cmd, payload.get("cwd") or os.getcwd()):
+        return 0
+
     # Archiving stale/orphan slides out of the way is sanctioned regardless of
     # loop shape — it is cleanup of already-written files, not new content
     # created without a design-judgment pass.
@@ -144,7 +231,7 @@ def main():
     # A loop that writes .html is the batching shape even when the filename is
     # interpolated ("$i-slide.html", f"{n}-{t}.html") and so matches no literal
     # slide pattern. This is the case the original failure actually took.
-    if ITERATES.search(cmd) and WRITES_HTML.search(cmd):
+    if ITERATES.search(cmd) and (WRITES_HTML.search(cmd) or WRITES_HTML_VAR.search(cmd)):
         print(
             "BLOCKED by the one-slide-per-turn rule: this Bash command loops over slides "
             "and writes HTML.\n\n"

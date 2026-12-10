@@ -36,7 +36,7 @@ VARIANCE dial's breather cadence and min-visual count · user approved · ready 
 
 ## Phase 3 — narrative handoff
 
-Spawn `deck-narrative` once (`Agent`, `subagent_type: deck-narrative`). The prompt opens
+Spawn `deck-narrative` once (its brief: `{PLUGIN}/roles/deck-narrative.md`). The prompt opens
 with the header block and carries paths, not pasted content:
 
 ```
@@ -50,7 +50,7 @@ the path plus any gaps.
 
 The structured brief the agent expects (audience, outcome, length, context, must-haves,
 dials, anti-references) is all in `deck-brief.md` — do not restate it. **The narrative
-agent writes `narrative-outline.md` itself** (it has `Write`); you never retype it. On a
+agent writes `narrative-outline.md` itself** (it can write files); you never retype it. On a
 real deck the orchestrator rewrote it twice (57 s + 52 s) for nothing.
 
 **Narrative returns:** the outline (slide-by-slide arc with flow notes) and one SLIDE BRIEF

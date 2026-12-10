@@ -5,7 +5,7 @@ Batch render-level QA — one Chromium launch for N files, with a content-hash c
 Before this script, `qa.py` ran check_contrast.py, check_overflow.py and
 check_paint.py as three separate subprocesses, each opening its OWN headless
 Chromium instance and reloading every file again — 3 browser launches x N page
-loads per invocation, run on every single Write/Edit via the PostToolUse hook.
+loads per invocation, run on every single slide write or edit via the after-write hook.
 
 This script loads each file ONCE in a single shared browser/page and runs
 whichever checks apply to that file:
@@ -39,6 +39,10 @@ whichever checks apply to that file:
     connector colours, uses of the decision colour), which gates only under the pack's
     rules.enforceDiagramVocabulary. Added 2026-10-26 after a restyle review where each
     of these hid a real defect from every other check.
+  - text layout (check_text_layout.py): every file — a paragraph ending on one word (straggler),
+    a 2–3 line heading ending on one word, and a flat type ramp (largest step between adjacent
+    sizes from the body up under textLayout.minRampStep, 1.25). WARN unless the pack's
+    `textLayout` block sets a rule to "fail". Added 2026-11-30.
   - motion (check_motion.py): only files carrying the deck-motion block
     (`id="imprimatur-motion"`, injected by choreograph.py at §7b). Runs LAST on the
     page: screenshots the static slide, plays the timeline to its end, and fails
@@ -85,6 +89,8 @@ import cobrand  # noqa: E402
 import check_gradient  # noqa: E402
 import check_motion  # noqa: E402
 import check_diagram  # noqa: E402
+import check_text_layout  # noqa: E402
+import check_hero  # noqa: E402
 
 PAINT_VISUALS = {"chart", "pipeline", "bespoke"}
 
@@ -105,7 +111,7 @@ FREEZE_JS = """(css) => new Promise(done => {
 })"""
 
 CACHE_NAME = ".qa-cache.json"
-CHECKS_VERSION = "2026-10-26.1"  # bump whenever a check's logic changes — invalidates every cache
+CHECKS_VERSION = "2026-11-30.2"  # bump whenever a check's logic changes — invalidates every cache
 
 
 def load_visuals(deck_dir):
@@ -157,7 +163,7 @@ def pack_fingerprint(ds):
     except OSError:
         pass
     manifest = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            ".claude-plugin", "plugin.json")
+                            "pipeline.json")   # carries the plugin's version
     try:
         h.update(open(manifest, "rb").read())
     except OSError:
@@ -203,7 +209,7 @@ def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions,
     page.evaluate(FREEZE_JS, FREEZE_CSS)
 
     entry = {"file": name, "overflow": [], "collisions": [], "svg_sizing": [], "diagram": [],
-             "vocabulary": None, "paint": [], "logo": None,
+             "vocabulary": None, "text_layout": [], "paint": [], "logo": None,
              "logo_info": None, "gradient_contrast": [], "contrast_fails": [],
              "contrast_manual": 0, "errors": [], "cached": False}
     failures = 0
@@ -237,6 +243,16 @@ def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions,
         entry["diagram"] = diag
         entry["vocabulary"] = voc
         failures += len(diag)
+
+    # line breaks and the type ramp (check_text_layout.py): WARN by default, FAIL when the
+    # pack's textLayout block says so — only FAIL rows count
+    try:
+        tl, _ = check_text_layout.analyze_page(page, ds)
+    except Exception as e:  # a measurement bug must not take the whole run down
+        tl = []
+        entry["errors"].append(f"text-layout check error: {e}")
+    entry["text_layout"] = tl
+    failures += sum(1 for t in tl if t["severity"] == "FAIL")
 
     fails, manual = check_contrast.analyze_page(page)
     if fails is None:
@@ -273,6 +289,16 @@ def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions,
                 {"tag": "svg-text", "text": g["text"], "ratio": g["ratio_worst"],
                  "need": g["need"], "fontSize": g.get("fontSize"),
                  "fontWeight": g.get("fontWeight")})
+
+    # hero stills and image-filled titles (check_hero.py): byte cap, text-safe rectangle,
+    # headline / ink-fallback contrast against the pixels under the glyphs
+    try:
+        hero, hero_info = check_hero.analyze_page(page, ds)
+    except Exception as e:
+        hero, hero_info = [f"hero check error: {e}"], {}
+    entry["hero"] = hero or []
+    entry["hero_info"] = hero_info
+    failures += len(hero or [])
 
     # logo geometry — when the pack declares a spec
     try:
@@ -330,6 +356,18 @@ def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions,
 def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=True):
     """Returns (per_file_results: dict, total_failures: int). Entries are plain
     JSON-safe dicts (so they can be cached and printed alike)."""
+    # An offline deck (assemble_deck.py) renders from vendor/tailwind.css, a build product. When a
+    # slide changed since it was compiled, rebuild it before anything is rendered: otherwise every
+    # check below judges a slide that is missing a rule, and so does the export after it.
+    if deck_dir:
+        import deck_offline
+        try:
+            note = deck_offline.refresh(deck_dir)
+            if note:
+                print(note, file=sys.stderr)
+        except deck_offline.OfflineError as e:
+            print(f"WARNING: {deck_offline.STYLESHEET} is stale and could not be rebuilt ({e}); "
+                  f"re-run assemble_deck.py --deck-dir {deck_dir}", file=sys.stderr)
     visuals = load_visuals(deck_dir)
     do_collisions = ds.rule("banElementCollisions")
     tol = float(ds.get("collisionTolerancePx", 4))
@@ -416,10 +454,14 @@ def print_report(results, verbose=False, show_contrast=None):
             lines += check_overflow.format_svg_sizing_report(name, entry["svg_sizing"])[1:]
         if entry.get("diagram"):
             lines += check_diagram.format_report(name, entry["diagram"])[1:]
+        if entry.get("text_layout"):
+            lines += check_text_layout.format_report(name, entry["text_layout"])
         if entry["paint"]:
             lines += check_paint.format_paint_report(name, entry["paint"])[1:]
         for x in entry.get("logo") or []:
             lines.append(f"  FAIL  {x}")
+        for x in entry.get("hero") or []:
+            lines.append(f"  FAIL  hero: {x}")
         for x in (entry.get("cobrand") or []) + (entry.get("cobrand_deck") or []):
             lines.append(f"  FAIL  {x}")
         for x in entry.get("motion_fails") or []:

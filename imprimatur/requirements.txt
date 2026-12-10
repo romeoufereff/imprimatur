@@ -28,3 +28,7 @@ pytest>=7.0           # not an engine runtime dep — but scripts/validate_all.s
 # design-system-forge — reads brand artefacts to build a pack.
 python-pptx>=0.6.23   # reads .pptx/.potx themes, shapes and text runs
 pdfplumber>=0.11      # reads PDF vector fills and text spans (fonts, sizes, colours)
+pypdfium2>=4.0        # PDF page images: probe_brand.py --raster and fidelity_diff.py's
+                      #   source pages (`deck.pdf#N`); used since --raster existed, never listed
+# fidelity_diff.py computes SSIM, blur and ΔE itself with numpy + Pillow (no scikit-image);
+# probe_site.py drives the Playwright Chromium listed above.

@@ -16,9 +16,31 @@
  * attribute is recorded before the first tween and restored when the timeline completes
  * or is sent to its end; count-ups write the original string back verbatim.
  *
+ * EVERY FRAME IS A FUNCTION OF THE TIMELINE'S TIME, nothing else. Whatever the slide shows at
+ * second t — a counter's digits, an arrow's marker — is written by a tween's own property setter,
+ * never by an onUpdate / call() callback: a seek suppresses callbacks (the harness, a filmstrip,
+ * `?t=`), and a frame that depends on which callbacks happened to fire is not the frame the
+ * audience sees. Forward play, a seek and a reverse all land on the same picture.
+ *
+ * PRESENTER STEPS (`?steps=1`, set by the viewer's toggle; never on by itself). The spec's
+ * `steps` group the beats — and the members of a group beat — into 2–4 ideas. With stepping on,
+ * the same tweens are re-timed so that each step plays as one piece and the slide comes to rest
+ * between two steps with nothing in flight; the timeline waits there (addPause) for `next-step`.
+ * `prev-step` returns to the previous settled step at once. Without `?steps=1` none of this
+ * runs: the timeline is the auto one, tween for tween. `?step=k` freezes the slide at settled
+ * step k (1-based; `&t=0.3` = 0.3 s into that step's build) — the frame a harness can ask for.
+ *
  * Messages (parent viewer ↔ this slide), {ns:"imprimatur-motion", type, ...}:
- *   out: ready{total_ms, steps, static} · key{key, shiftKey} · step{remaining} · complete
- *   in : play · next-step · to-end · restart · set-static{value}
+ *   out: ready{total_ms, steps, stages, static} · key{key, shiftKey} · step{stage, of, settled, remaining} ·
+ *        complete · entered{first_ms, landed, swapped, ink_ms, moved, back} · seeked · ended · carry{n} · left{kept}
+ *   in : enter{from, cover, meet, back, carry} · play · seek{t} · next-step · prev-step · to-end · restart ·
+ *        set-static{value} · carry?{with} · leave{to, ms, held} · seek-leave{t}
+ * `enter` is how a slide arrives through a cut (see enter() below): what is the same in the same
+ * place as on the slide being left is on stage from the first frame. `enter{back}` shows the slide
+ * settled (going back): its built content fades in as one piece, nothing is built again. `seek`
+ * freezes the arrival t seconds after `play` would have started it (the harness's view of a cut).
+ * `carry?` / `leave` / `enter{carry}` are the carry cut: an element that travels from its place on
+ * one slide to its place on the next (see "an element that travels across the cut" below).
  * Standalone (no parent): autoplay on load. `?t=1.25` builds the timeline and freezes it at that
  * second (no autoplay): the frozen frame any screenshot, filmstrip or critic can rely on.
  */
@@ -39,13 +61,20 @@
   var embedded = window.parent && window.parent !== window;
   var seekT = null;   // ?t=<seconds>: build, then hold the timeline at that moment
   try { var mt = /[?&]t=(\d+(?:\.\d+)?)(?:&|$)/.exec(location.search); if (mt) seekT = parseFloat(mt[1]); } catch (e) {}
+  // presenter steps: ?steps=1 (the viewer's toggle) · ?step=k (a settled step, frozen — implies stepping)
+  var stepsOn = false, stepK = null;
+  try {
+    stepsOn = /[?&]steps=1(?:&|$)/.test(location.search) || !!window.__IMPRIMATUR_STEPS;
+    var mk0 = /[?&]step=(\d+)(?:&|$)/.exec(location.search); if (mk0) { stepK = parseInt(mk0[1], 10); stepsOn = true; }
+  } catch (e) {}
   var gsapUrl = (selfEl && selfEl.getAttribute("data-gsap")) || spec.gsapUrl ||
                 "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js";
 
   var api = {
     spec: spec, static: isStatic, built: false, tl: null, steps: 0, stepsDone: 0,
-    build: build, play: play, toEnd: toEnd, restart: restart, nextStep: nextStep,
+    build: build, play: play, toEnd: toEnd, restart: restart, nextStep: nextStep, prevStep: prevStep,
     stepsRemaining: function () { return Math.max(0, api.steps - api.stepsDone); },
+    stepping: stepsOn, stages: null, stage: 0, settled: false, units: null,
     seek: function (t) { if (api.tl) { stopIdle(); api.tl.pause(); api.tl.time(Math.max(0, Math.min(+t || 0, api.tl.duration())), true); } },
     seekT: seekT, info: null,
   };
@@ -173,19 +202,25 @@
     originals.forEach(function (o) {
       if (keepSplits && o.html != null) return;
       if (exceptIdle && idleEls.indexOf(o.el) >= 0) return;
-      var el = o.el, names = [];
-      for (var a = 0; a < el.attributes.length; a++) names.push(el.attributes[a].name);
-      names.forEach(function (n) { if (!(n in o.attrs)) el.removeAttribute(n); });
-      Object.keys(o.attrs).forEach(function (n) { if (el.getAttribute(n) !== o.attrs[n]) el.setAttribute(n, o.attrs[n]); });
-      if (o.html != null && el.innerHTML !== o.html) el.innerHTML = o.html;
-      else if (o.text != null && el.textContent !== o.text) el.textContent = o.text;
+      restoreOne(o);
     });
+  }
+  function restoreOne(o) {
+    var el = o.el, names = [];
+    for (var a = 0; a < el.attributes.length; a++) names.push(el.attributes[a].name);
+    names.forEach(function (n) { if (!(n in o.attrs)) el.removeAttribute(n); });
+    Object.keys(o.attrs).forEach(function (n) { if (el.getAttribute(n) !== o.attrs[n]) el.setAttribute(n, o.attrs[n]); });
+    if (o.html != null && el.innerHTML !== o.html) el.innerHTML = o.html;
+    else if (o.text != null && el.textContent !== o.text) el.textContent = o.text;
   }
   // Word split for the kinetic text effects: every text node under the element is split into
   // inline-block word spans IN PLACE, so an accent <span class="text-…-blue"> keeps its colour and
   // its words simply become children of it. innerHTML is snapshotted before and restored after.
+  // An element that is itself clip-text (an image-filled title) cannot be split at all: every
+  // span would inherit the transparent fill with no background behind it. It moves as one block.
+  function selfClipped(el) { var cs = getComputedStyle(el); return cs.webkitBackgroundClip === "text" || cs.backgroundClip === "text"; }
   function splitWords(el) {
-    if (!(el.textContent || "").trim()) return null;
+    if (!(el.textContent || "").trim() || selfClipped(el)) return null;
     // A gradient-text element (background clipped to its own glyphs) cannot be split: child boxes
     // would inherit the transparent fill with no gradient behind them and render invisible. Such an
     // element moves as ONE word unit instead.
@@ -232,7 +267,7 @@
   // is pixel-identical to the static one (word spans were not — Blink breaks shaping at element
   // boundaries, 0.7–1.6 MAE on wrapped titles). Units (gradient phrases) stay whole.
   function splitLines(el) {
-    if (!(el.textContent || "").trim()) return null;
+    if (!(el.textContent || "").trim() || selfClipped(el)) return null;
     var clipped = function (node) {
       for (var a = node.parentElement; a && a !== el; a = a.parentElement) {
         var cs = getComputedStyle(a);
@@ -281,6 +316,259 @@
     return i;
   }
 
+  // ── travel clamp ──────────────────────────────────────────────────────────
+  // A moving text element never crosses another text element's box: a KPI number whipping 48 px
+  // up through its own caption put two lines on top of each other at the moment the point landed
+  // (18 TEXT OVERLAP findings on ten templates, 2026-12). Measured ONCE on the resting slide,
+  // before any from-state exists: every text node's line boxes, the block that owns them (the
+  // nearest non-inline ancestor — the harness's notion of a text block) and the moment that text
+  // first shows (the start of the beat that owns it; text no beat touches is on stage from 0).
+  // A mover's travel is then shortened until the path its box sweeps stays clear of every text
+  // box already on stage when it sets off. A text box is the whole block (a title's row, not just
+  // its glyphs: a card dropping through the empty end of the title row still reads as a card on
+  // the title); a block that mixes its own text with child blocks counts by its lines. Text that
+  // arrives later is no obstacle: a staggered list keeps its travel, because the item below is
+  // not there yet.
+  var textNodes = [];   // [{host, block, rects: [[l, t, r, b]…] (lines), boxes (what a mover must clear), from, owned}]
+  var restBoxes = [];   // [{el, r}] every beat target's box on the resting slide
+  var CLAMP_GAP = 2;    // px kept between a mover's path and a line it must not touch
+  function textBlockOf(el, root) {
+    for (var e = el; e && e !== root; e = e.parentElement) {
+      var tag = e.tagName.toLowerCase();
+      if (e.ownerSVGElement || tag === "svg") { if (tag === "text") return e; continue; }
+      if (!/^(inline|inline-block|inline-flex|contents)$/.test(getComputedStyle(e).display)) return e;
+    }
+    return root;
+  }
+  function memberStart(b, i, n) {   // when the i-th of a beat's n members sets off (the same rule addBeat times it by)
+    var order = Array.isArray(b.order) && b.order.length === n ? b.order : null;
+    var at = Math.max(0, +b.at || 0), st = n > 1 ? Math.max(0, +b.stagger || 0) : 0;
+    if (b.effect === "draw") return at + i * (st || Math.max(0.1, +b.dur || 0.4) * 0.25);
+    return at + (order ? order[i] : orderIndex(i, n, b.from)) * st;
+  }
+  function measureText(spec) {
+    textNodes = []; restBoxes = [];
+    var root = document.getElementById("slide"); if (!root) return;
+    var starts = [];
+    (spec.beats || []).forEach(function (b) {
+      var els = b._els || [];
+      els.forEach(function (el, i) { starts.push({ el: el, t: memberStart(b, i, els.length) + stageClock(b, i) });
+        var rb = el.getBoundingClientRect(); restBoxes.push({ el: el, r: [rb.left, rb.top, rb.right, rb.bottom] }); });
+      (b._visits || []).forEach(function (v) { (v || []).forEach(function (el) { starts.push({ el: el, t: Math.max(0, +b.at || 0) + stageClock(b, 0) }); }); });
+    });
+    var seen = [], gone = [];
+    var hidden = function (el) {   // display / opacity only: the veil holds `visibility: hidden` on everything while we measure
+      for (var e = el; e && e !== root; e = e.parentElement) {
+        var k = seen.indexOf(e); if (k >= 0) return gone[k];
+        var cs = getComputedStyle(e), h = cs.display === "none" || parseFloat(cs.opacity) < 0.05;
+        seen.push(e); gone.push(h); if (h) return true;
+      }
+      return false;
+    };
+    var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), blocks = [], blockBox = [];
+    while (tw.nextNode()) {
+      var tn = tw.currentNode, host = tn.parentElement;
+      if (!host || !tn.textContent.trim() || /^(script|style)$/i.test(host.tagName) || hidden(host)) continue;
+      var rg = document.createRange(); rg.selectNodeContents(tn);
+      var rects = [].slice.call(rg.getClientRects()).filter(function (r) { return r.width > 1 && r.height > 1; })
+        .map(function (r) { return [r.left, r.top, r.right, r.bottom]; });
+      if (!rects.length) continue;
+      var from = 0, owned = false;
+      starts.forEach(function (s) { if (s.el === host || s.el.contains(host)) { owned = true; if (s.t > from) from = s.t; } });
+      var block = textBlockOf(host, root), boxes = rects;
+      if (block !== root) {
+        var k = blocks.indexOf(block);
+        if (k < 0) { blocks.push(block); k = blocks.length - 1;
+          var mixed = [].slice.call(block.children).some(function (c) { return !c.ownerSVGElement && !/^(inline|inline-block|inline-flex|contents|none)$/.test(getComputedStyle(c).display); });
+          var br = block.getBoundingClientRect(); blockBox.push(mixed || br.width < 2 || br.height < 2 ? null : [[br.left, br.top, br.right, br.bottom]]); }
+        if (blockBox[k]) boxes = blockBox[k];
+      }
+      textNodes.push({ host: host, block: block, rects: rects, boxes: boxes, from: from, owned: owned });
+    }
+  }
+  // screen px per unit of an element's x / y (the slide is scaled to the window; an SVG node moves in user units)
+  function unitPx(el) {
+    if (el.ownerSVGElement) {
+      var p = el.parentNode, m = p && p.getScreenCTM ? p.getScreenCTM() : null;
+      if (m) return { x: Math.hypot(m.a, m.b) || 1, y: Math.hypot(m.c, m.d) || 1 };
+    }
+    var root = document.getElementById("slide"), k = root && root.offsetWidth ? root.getBoundingClientRect().width / root.offsetWidth : 1;
+    return { x: k || 1, y: k || 1 };
+  }
+  // the share of the way from rest to rest + (vx, vy) at which box r first comes within CLAMP_GAP of box s (1 = never)
+  function firstTouch(r, s, vx, vy) {
+    var lo = 0, hi = 1;
+    var axis = function (a0, a1, b0, b1, v) {
+      b0 -= CLAMP_GAP; b1 += CLAMP_GAP;
+      if (!v) { if (!(a0 < b1 && a1 > b0)) hi = -1; return; }
+      var u0 = (b0 - a1) / v, u1 = (b1 - a0) / v;
+      lo = Math.max(lo, Math.min(u0, u1)); hi = Math.min(hi, Math.max(u0, u1));
+    };
+    axis(r[0], r[2], s[0], s[2], vx); axis(r[1], r[3], s[1], s[3], vy);
+    return lo < hi ? lo : 1;
+  }
+  // → {x, y}: the offset `el` may start from at time t0 (its own units), shortened so its lines cross nobody's
+  function clampTravel(el, x, y, t0) {
+    if ((!x && !y) || !textNodes.length) return { x: x, y: y };
+    if (stageEls.length) for (var q = 0; q < stageEls.length; q++) if (stageEls[q].el === el || stageEls[q].el.contains(el)) { t0 += stageEls[q].v; break; }
+    var mine = [], others = [];
+    textNodes.forEach(function (tn) {
+      if (el === tn.host || el.contains(tn.host)) mine.push(tn);
+      else if (tn.block === el || tn.block.contains(el)) return;          // the sentence the mover is part of
+      else if (!tn.owned || tn.from < t0 - 1e-6) others.push(tn);         // on stage before the mover sets off
+    });
+    if (!mine.length || !others.length) return { x: x, y: y };
+    var k = unitPx(el), vx = x * k.x, vy = y * k.y, f = 1;
+    // the mover: its own box as it rests (measured before any from-state moved it); its lines when it is not a beat target
+    var box = null;
+    for (var i = 0; i < restBoxes.length; i++) if (restBoxes[i].el === el) { box = [restBoxes[i].r]; break; }
+    if (!box) { box = []; mine.forEach(function (m) { m.rects.forEach(function (r) { box.push(r); }); }); }
+    var seen = [];
+    others.forEach(function (o) {
+      if (mine.some(function (m) { return m.block === o.block || m.block.contains(o.block) || o.block.contains(m.block); })) return;
+      if (seen.indexOf(o.boxes) >= 0) return; seen.push(o.boxes);
+      box.forEach(function (r) { o.boxes.forEach(function (s) {
+        if (Math.min(r[2], s[2]) - Math.max(r[0], s[0]) > 0 && Math.min(r[3], s[3]) - Math.max(r[1], s[1]) > 0) return;   // they touch at rest: the layout's business, not the motion's
+        var g = firstTouch(r, s, vx, vy); if (g < f) f = g;
+      }); });
+    });
+    return f >= 1 ? { x: x, y: y } : { x: x * f, y: y * f };
+  }
+  // A probe of everything a counter could push around: the boxes of its siblings and of every text line outside it.
+  function layoutProbe(el) {
+    var out = [], add = function (r) { out.push(r.left, r.top, r.right, r.bottom); };
+    if (el.parentElement) [].slice.call(el.parentElement.children).slice(0, 16).forEach(function (c) { if (c !== el) add(c.getBoundingClientRect()); });
+    textNodes.forEach(function (tn) { if (el === tn.host || el.contains(tn.host) || !tn.host.isConnected) return; add(tn.host.getBoundingClientRect()); });
+    return out;
+  }
+  function sameLayout(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 0.25) return false;
+    return true;
+  }
+
+  // ── presenter steps ───────────────────────────────────────────────────────
+  // The spec's `steps` are lists of atoms: "b4" (a whole beat) or "b3#2" / "b3#2-4" (members of a
+  // group beat, 1-based). Step 1 plays on arrival; a beat no step names belongs to it. markStages
+  // gives every member its step BEFORE anything is measured or built: with stepping on, what is
+  // already on stage when an element sets off is everything from the steps before it, whatever
+  // the auto clock says — so the travel clamp orders arrivals by (step, time), through a clock
+  // offset of STAGE_CLOCK seconds per step that no real timeline reaches.
+  var STAGE_CLOCK = 1000, STAGE_GAP = 0.02, HOLD_MAX = 0.3;
+  var stageEls = [];    // [{el, v}] every member element and its clock offset (empty = the auto timeline)
+  var nStages = 0;
+  function stageClock(b, i) { return b._st ? (b._st[i] || 0) * STAGE_CLOCK : 0; }
+  function markStages() {
+    stageEls = []; nStages = 0; riderEls = [];
+    spec.beats.forEach(function (b) { b._st = null; });
+    var st = spec.steps;
+    if (!stepsOn) return;
+    nStages = 1;
+    if (!Array.isArray(st) || st.length < 2 || !st.every(Array.isArray)) return;   // no steps (or an older engine's per-beat form): one stage
+    var byId = {};
+    spec.beats.forEach(function (b) { byId[b.id] = b; });
+    st.forEach(function (atoms, g) { atoms.forEach(function (a) {
+      var m = /^([^#]+)(?:#(\d+)(?:-(\d+))?)?$/.exec(String(a)), b = m && byId[m[1]];
+      if (!b) return;
+      var n = (b._els || []).length, want = (Array.isArray(b.sel) && !isPath(b.sel)) ? b.sel.length : 1;
+      if (!b._st) { b._st = []; for (var i = 0; i < n; i++) b._st.push(0); }
+      var lo = m[2] ? +m[2] : 1, hi = m[3] ? +m[3] : (m[2] ? +m[2] : n);
+      if (n !== want) { lo = 1; hi = n; }     // a member did not resolve: the indexes no longer line up, the beat stays whole
+      for (var k = lo; k <= hi && k <= n; k++) b._st[k - 1] = Math.max(b._st[k - 1], g);
+    }); });
+    nStages = st.length;
+    spec.beats.forEach(function (b) { (b._els || []).forEach(function (el, i) { stageEls.push({ el: el, v: stageClock(b, i) }); }); });
+    // riders: ink that sits inside a block of a later step without being its descendant (an icon drawn over an
+    // SVG box). Resolved now, against the untouched DOM; each gets a fade that starts with its host (addRiders).
+    riderEls = (spec.riders || []).map(function (r) {
+      var m = /^([^#]+)(?:#(\d+))?$/.exec(String(r[1])), b = m && byId[m[1]];
+      return b ? { b: b, k: m[2] ? +m[2] - 1 : 0, els: resolve(r[0]) } : null;
+    }).filter(Boolean);
+  }
+  var riderEls = [];
+  function addRiders(gsap, tl, cfg) {
+    riderEls.forEach(function (r) {
+      var n = (r.b._els || []).length, k = Math.min(r.k, Math.max(0, n - 1));
+      r.els.forEach(function (el) {
+        remember(el);
+        var o = parseFloat(getComputedStyle(el).opacity); if (isNaN(o)) o = 1;
+        var tw = gsap.fromTo(el, { opacity: 0 }, { opacity: o, duration: 0.3, ease: cfg.ease, immediateRender: true });
+        tl.add(tw, memberStart(r.b, k, n));
+        tw._member = k;
+        (r.b._top = r.b._top || []).push(tw); (r.b._tw = r.b._tw || []).push(tw);
+      });
+    });
+  }
+  // After every beat is built exactly as the auto timeline builds it, the tweens are moved, not
+  // rewritten: each member's tweens keep their own shape and their order, step g starts when step
+  // g − 1 has come to rest, and inside a step an element keeps its auto offset from the one before
+  // it unless that would leave the stage empty of movement (the gap other steps' elements used to
+  // fill). The focal element keeps its hold of stillness. A pause sits between two steps, where
+  // nothing is in flight.
+  function r4(v) { return Math.round(v * 10000) / 10000; }
+  // a later step whose every element a cut carried in has nothing left to show: its pause goes, so no key press is spent on it
+  function dropLandedStages() {
+    if (!api.stages) return;
+    for (var g = api.stages.length - 1; g >= 1; g--) {
+      var live = spec.beats.some(function (b) { return !b._landed && b._st && b._st.indexOf(g) >= 0; });
+      if (live) continue;
+      api.tl.removePause(api.stages[g].start); api.stages[g - 1].settle = api.stages[g].settle; api.stages.splice(g, 1);
+      spec.beats.forEach(function (b) { if (b._st) b._st = b._st.map(function (x) { return x >= g ? x - 1 : x; }); });
+    }
+  }
+  function firstTarget(child) {
+    var c = child;
+    if (c && !c.targets && c.getChildren) c = c.getChildren(true, true, false)[0];
+    var tg = c && c.targets ? c.targets() : [];
+    return tg[0] && tg[0].nodeType === 1 ? tg[0] : null;
+  }
+  function retimeStages(tl) {
+    var units = [], seq = 0, focal = spec.emphasis ? JSON.stringify(spec.emphasis.sel) : null;
+    spec.beats.forEach(function (b) {
+      var els = b._els || [], mine = {}, loose = [], last = -1;
+      (b._top || []).forEach(function (child) {
+        var el = firstTarget(child), k = typeof child._member === "number" ? child._member : -1;
+        if (el && k < 0) for (var i = 0; i < els.length && k < 0; i++) if (els[i] === el || els[i].contains(el)) k = i;
+        if (k < 0) k = last;                               // a proxy (a counter's digits, an arrow's marker): with the member being built
+        if (k < 0) { loose.push(child); return; }
+        if (typeof child._member !== "number") last = k;
+        (mine[k] = mine[k] || { id: b.id + (els.length > 1 ? "#" + (k + 1) : ""), g: b._st ? (b._st[k] || 0) : 0, tw: [], seq: seq++,
+                               hold: b.role === "emphasis" || (focal !== null && JSON.stringify(b.sel) === focal) }).tw.push(child);
+      });
+      var keys = Object.keys(mine);
+      if (loose.length) { if (keys.length) loose.forEach(function (c) { mine[keys[0]].tw.unshift(c); });
+                          else mine.x = { id: b.id, g: b._st ? Math.max.apply(null, b._st.concat([0])) : 0, tw: loose, seq: seq++, hold: b.role === "emphasis" }; }
+      Object.keys(mine).forEach(function (k) { units.push(mine[k]); });
+    });
+    units.forEach(function (u) {
+      u.start = Math.min.apply(null, u.tw.map(function (c) { return c.startTime(); }));
+      u.end = Math.max.apply(null, u.tw.map(function (c) { return c.startTime() + c.totalDuration(); }));
+    });
+    var stages = [], settle = 0, map = {};
+    for (var g = 0; g < nStages; g++) {
+      var us = units.filter(function (u) { return u.g === g; }).sort(function (a, b2) { return (a.start - b2.start) || (a.seq - b2.seq); });
+      var begin = g === 0 ? (us.length ? us[0].start : 0) : r4(settle + STAGE_GAP);
+      var prevOld = null, prevNew = begin, cursor = begin;
+      us.forEach(function (u) {
+        var ns = prevOld === null ? begin : Math.min(prevNew + (u.start - prevOld), cursor + (u.hold ? HOLD_MAX : 0));
+        var d = ns - u.start;
+        if (Math.abs(d) > 1e-6) u.tw.forEach(function (c) { c.startTime(c.startTime() + d); });
+        prevOld = u.start; prevNew = ns; cursor = Math.max(cursor, ns + (u.end - u.start));
+        map[u.id] = [Math.round(ns * 1000) / 1000, Math.round((ns + (u.end - u.start)) * 1000) / 1000, g];
+      });
+      cursor = Math.ceil(cursor * 10000 - 1e-6) / 10000;
+      stages.push({ start: g === 0 ? 0 : r4(settle + STAGE_GAP / 2), settle: cursor });
+      settle = cursor;
+    }
+    api.units = map;
+    return stages;
+  }
+  function postStep() {
+    var n = api.stages ? api.stages.length : 1;
+    // (an arrival still playing — a carried element travelling, a settled slide fading in: the step is not at rest until it is over; finishArrival says so again)
+    post({ type: "step", stage: api.stage, of: n, settled: !!api.settled && !flying(), remaining: Math.max(0, n - 1 - api.stage) });
+  }
+
   // ── effects (transforms + opacity + a text proxy; never layout) ──────────
   var NUM_RE = /-?\d[\d,]*(?:\.\d+)?/;
   // Travel for the i-th member of a beat: `dist` (px) and `dir` (up/down/left/right) are
@@ -288,15 +576,41 @@
   function travel(beat, i, cfg) {
     var d = typeof beat.dist === "number" ? beat.dist : cfg.distancePx;
     if (beat.parallax) d = d * (1 + 0.45 * (i % 3));
-    var dir = beat.dir || "up";
-    return { x: dir === "left" ? -d : dir === "right" ? d : 0, y: dir === "up" ? d : dir === "down" ? -d : 0 };
+    return along(beat, d);
   }
-  // An SVG node with its own `transform` attribute (an icon group translated into place) keeps
-  // that as its base: GSAP would otherwise REPLACE the translate with the tween value and park the
-  // node at the origin until restore.
+  // ONE AXIS PER SLIDE (2026-12). The choreographer gives every travelling beat of a slide the same
+  // `dir`, and every gesture that travels honours it: `px` along the beat's direction, as the
+  // offset an element starts from. up = from below (it rises) · down = from above · left / right =
+  // from that side. Until then a spring and a whip always rose and a counted number always lifted,
+  // whatever the rest of the slide did.
+  function along(beat, px) {
+    var dir = beat.dir || "up";
+    return { x: dir === "left" ? -px : dir === "right" ? px : 0, y: dir === "up" ? px : dir === "down" ? -px : 0 };
+  }
+  // the kinetic titles move their words and lines through `top`: up (from below) or, on a slide that descends, down
+  function topSign(beat) { return beat.dir === "down" ? -1 : 1; }
+  // An element that carries a transform of its own keeps it as the base of every move.
+  //  * SVG: a node with a `transform` attribute (an icon group translated into place). GSAP would
+  //    otherwise REPLACE the translate with the tween value and park the node at the origin until
+  //    the restore.
+  //  * HTML: a label centred by `translate(-50%)`. GSAP reads such a transform back as "−50 % of
+  //    the box, plus a remainder" and measures the box by offsetWidth, a ROUNDED number, while the
+  //    browser resolves the percentage against the real, fractional width. Once any tween had
+  //    touched the element it sat (offsetWidth − width) / 2 off its place — 0.13 to 0.25 px
+  //    sideways on four labels of a roadmap template, the text re-antialiased for the whole build
+  //    — until the restore snapped it back (2026-12: the "flicker at the end of a move" the
+  //    harness reported as LANDS AT THE END). The element's own matrix is read once and GSAP's
+  //    model is pinned to it in px, percentages off: what it writes is where the browser had it.
   function base(gsap, el) {
-    if (!el.ownerSVGElement || !el.getAttribute("transform")) return { x: 0, y: 0 };
-    return { x: +gsap.getProperty(el, "x") || 0, y: +gsap.getProperty(el, "y") || 0 };
+    if (el.ownerSVGElement) {
+      if (!el.getAttribute("transform")) return { x: 0, y: 0 };
+      return { x: +gsap.getProperty(el, "x") || 0, y: +gsap.getProperty(el, "y") || 0 };
+    }
+    var tf = getComputedStyle(el).transform;
+    if (!tf || tf === "none" || typeof DOMMatrix === "undefined") return { x: 0, y: 0 };
+    var own = new DOMMatrix(tf);
+    gsap.set(el, { xPercent: 0, yPercent: 0, x: own.e, y: own.f });
+    return { x: own.e, y: own.f };
   }
   // Defocus is hardware-accelerated but not free: its cost grows with radius × layer area, and
   // above ~10 px it is the usual cause of a dropped frame (Motion's performance tier list). The
@@ -308,8 +622,9 @@
   // 50–150 ms). Still fromTo tweens: the end state is the static DOM.
   var owned = [];   // every element any beat targets (filled by preResolve)
   function ownedElsewhere(c) { return owned.some(function (o) { return o === c || c.contains(o) || o.contains(c); }); }
-  function followThrough(gsap, tl, el, t, dur, cfg) {
+  function followThrough(gsap, tl, el, t, dur, cfg, beat) {
     if (el.ownerSVGElement) return;
+    var ft = along(beat || {}, 8);     // the content settles along the slide's axis, like its container
     var kids = [].slice.call(el.children).filter(function (c) { return c.nodeType === 1 && !/^(script|style)$/i.test(c.tagName); });
     var ownText = function (c) { return [].slice.call(c.childNodes).some(function (n) { return n.nodeType === 3 && n.textContent.trim().length > 1; }); };
     var flat = [];   // a wrapper without text of its own (a flex column holding title + body) opens one level, so the title leads and its text follows
@@ -322,7 +637,8 @@
     kids.forEach(function (c, k) {
       remember(c);
       var o = parseFloat(getComputedStyle(c).opacity); if (isNaN(o)) o = 1;
-      tl.fromTo(c, { opacity: 0, y: 8 }, { opacity: o, y: 0, duration: 0.3, ease: cfg.ease, immediateRender: true }, t + dur * 0.45 + k * 0.04);
+      var c0 = base(gsap, c);
+      tl.fromTo(c, { opacity: 0, x: c0.x + ft.x, y: c0.y + ft.y }, { opacity: o, x: c0.x, y: c0.y, duration: 0.3, ease: cfg.ease, immediateRender: true }, t + dur * 0.45 + k * 0.04);
     });
   }
   // The emphasis gesture: out of rest and back to rest, both `to` tweens, so it starts from
@@ -347,12 +663,96 @@
     if (tf === null) tf = el.getAttribute("transform") || "";
     return /scale|rotate|matrix|skew/i.test(tf);
   }
+  // ── charts ────────────────────────────────────────────────────────────────
+  // The marks of a static SVG chart. What each shows at second t is written by a tween's own
+  // setter (an accessor on a proxy object, the way the counter's digits are): a rect's geometry
+  // and a dash pattern are not things a tween interpolates honestly, and a callback would not
+  // fire under a seek. At v = 1 every attribute and style is back verbatim, so the end of the
+  // tween is the static chart even before the restore.
+  function proxyTween(tl, t, dur, ease, write) {
+    var cur = 1, px = {};
+    Object.defineProperty(px, "v", { get: function () { return cur; }, set: function (v) { cur = v; write(v); } });
+    tl.fromTo(px, { v: 0 }, { v: 1, duration: dur, ease: ease, immediateRender: true }, t);
+  }
+  // A bar grows from the edge it stands on (`origin`: bottom, top, left or right; one for the beat
+  // or one per member). Its geometry changes, nothing is transformed: an outlined bar keeps its
+  // stroke width and its corners all the way up, and no label near it can be dragged along.
+  function growBar(tl, els, when, dur, ease, origin, own) {
+    els.forEach(function (el, i) {
+      var o = (Array.isArray(origin) ? origin[i] : origin) || "bottom";
+      var wide = o === "left" || o === "right", A = wide ? "width" : "height", P = wide ? "x" : "y";
+      if (el.tagName.toLowerCase() !== "rect" || !el.ownerSVGElement || !el[A] || !el[A].baseVal) {   // not an SVG <rect>: it arrives, it does not grow
+        tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, when(i)); return;
+      }
+      var size = el[A].baseVal.value, pos = el[P].baseVal.value, wasA = el.getAttribute(A), wasP = el.getAttribute(P);
+      var moves = o === "bottom" || o === "right";     // the near edge travels; the edge the bar stands on stays
+      var put = function (name, v) { if (v === null) el.removeAttribute(name); else el.setAttribute(name, v); };
+      proxyTween(tl, when(i), dur, ease, function (v) {
+        if (v >= 1) { put(A, wasA); put(P, wasP); return; }
+        var now = Math.max(0, size * v);
+        put(A, String(Math.round(now * 1000) / 1000));
+        if (moves) put(P, String(Math.round((pos + size - now) * 1000) / 1000));
+      });
+    });
+  }
+  // The ink a stroke lays along its path: [[from, to]…] in path units, read from the computed
+  // dash pattern and offset. A plain stroke is one stretch; a donut segment is the one dash of its
+  // ring. null: a pattern this cannot follow (percentages, a dotted hairline of 400+ dashes).
+  function strokeInk(el, len) {
+    var cs = getComputedStyle(el), raw = cs.strokeDasharray;
+    if (!raw || raw === "none") return [[0, len]];
+    if (raw.indexOf("%") >= 0) return null;
+    var pat = raw.split(/[\s,]+/).map(parseFloat);
+    if (!pat.length || pat.some(function (v) { return isNaN(v) || v < 0; })) return null;
+    if (pat.length % 2) pat = pat.concat(pat);
+    var period = pat.reduce(function (a, b) { return a + b; }, 0);
+    if (!(period > 0)) return [[0, len]];
+    var off = parseFloat(cs.strokeDashoffset) || 0, out = [];
+    for (var p = Math.floor(off / period) * period; p - off < len; p += period) {
+      var q = p;
+      for (var i = 0; i < pat.length; i += 2) {
+        var a = q - off, b = a + pat[i];
+        if (pat[i] > 0 && b > 0 && a < len) out.push([Math.max(0, a), Math.min(len, b)]);
+        q += pat[i] + pat[i + 1];
+      }
+      if (out.length > 400) return null;
+    }
+    return out;
+  }
+  // A stroke revealed along its own path: a line drawn from its first point, a donut segment
+  // sweeping round, an annotation's leader. The dashes stay where the static chart has them (a
+  // dashed benchmark does not crawl while it draws): at v the dash array is the static ink up to
+  // the pen and nothing after it. The pen runs to the END OF THE INK, not of the path, so a
+  // segment that covers 71 % of its ring lands when the tween does.
+  function strokeReveal(tl, els, when, dur, ease, own) {
+    els.forEach(function (el, i) {
+      var t = when(i), len = 0; try { len = el.getTotalLength ? el.getTotalLength() : 0; } catch (e) {}
+      var cs = getComputedStyle(el), ink = (len && cs.stroke && cs.stroke !== "none") ? strokeInk(el, len) : null;
+      if (!ink || !ink.length) { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, t); return; }
+      var reach = ink[ink.length - 1][1], wasD = el.style.strokeDasharray, wasO = el.style.strokeDashoffset;
+      // hidden until the pen sets off (a round cap would leave a dot at the first point)
+      tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: Math.min(0.1, dur / 3), ease: "none", immediateRender: true }, t);
+      proxyTween(tl, t, dur, ease, function (v) {
+        if (v >= 1) { el.style.strokeDasharray = wasD; el.style.strokeDashoffset = wasO; return; }
+        var pen = Math.max(0, reach * v), arr = [], from = null, prev = 0;
+        for (var k = 0; k < ink.length && ink[k][0] < pen; k++) {
+          var a = ink[k][0], b = Math.min(ink[k][1], pen);
+          if (from === null) from = a; else arr.push(a - prev);
+          arr.push(b - a); prev = b;
+        }
+        if (from === null) { from = 0; arr.push(0); }
+        arr.push(len + 16);                               // then nothing, to the end of the path and round again
+        el.style.strokeDasharray = arr.map(function (x) { return Math.round(x * 1000) / 1000; }).join(" ");
+        el.style.strokeDashoffset = String(-Math.round(from * 1000) / 1000);
+      });
+    });
+  }
   function addBeat(gsap, tl, beat, cfg) {
     var els = beat._els || resolve(beat.sel);
     if (!els.length) return 0;
     // (never on an emphasis: a locked icon inside the focal element would vanish and fade back at the point)
     if (beat.effect !== "draw" && beat.effect !== "travel" && beat.effect !== "count-up" && beat.effect !== "pulse" &&
-        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull)$/.test(beat.effect)) {
+        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep)$/.test(beat.effect)) {
       var locked = els.filter(lockedTransform);
       if (locked.length) {
         var atL = Math.max(0, +beat.at || 0), durL = Math.max(0.1, +beat.dur || 0.4), stL = els.length > 1 ? Math.max(0, +beat.stagger || 0) : 0;
@@ -379,58 +779,77 @@
         els.forEach(function (el, i) { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
       case "fade-up": case "fade-left":
         els.forEach(function (el, i) { var t = travel(beat.effect === "fade-left" ? Object.assign({ dir: "left" }, beat) : beat, i, cfg), b0 = base(gsap, el);
+          t = clampTravel(el, t.x, t.y, when(i));
           tl.fromTo(el, { opacity: 0, x: b0.x + t.x, y: b0.y + t.y }, { opacity: own(el), x: b0.x, y: b0.y, duration: dur + (beat.parallax ? 0.08 * (i % 3) : 0), ease: ease, immediateRender: true }, when(i));
-          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg); }); break;
+          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
       case "blur-in": {
         var bpx = blurPx(10, cfg);
-        if (!bpx) { els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, x: b0.x, y: b0.y + 12 }, { opacity: own(el), x: b0.x, y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i)); }); break; }
+        if (!bpx) { els.forEach(function (el, i) { var b0 = base(gsap, el), v0 = along(beat, 12); v0 = clampTravel(el, v0.x, v0.y, when(i)); tl.fromTo(el, { opacity: 0, x: b0.x + v0.x, y: b0.y + v0.y }, { opacity: own(el), x: b0.x, y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i)); }); break; }
         els.forEach(function (el, i) { tl.fromTo(el, { opacity: 0, filter: "blur(" + bpx + "px)" }, { opacity: own(el), filter: "blur(0px)", duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
       }
       case "wipe-right":
         els.forEach(function (el, i) { tl.fromTo(el, { clipPath: "inset(-25% 100% -25% -25%)" }, { clipPath: "inset(-25% -25% -25% -25%)", duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
       case "wipe-down":   // a column reveals from the top down (a wipe-up on a tall member read bottom-to-top)
-        els.forEach(function (el, i) { tl.fromTo(el, { clipPath: "inset(-25% -25% 100% -25%)", y: -dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: 0, duration: dur, ease: ease, immediateRender: true }, when(i));
-          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg); }); break;
+        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(-25% -25% 100% -25%)", y: b0.y - dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
+          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
       case "wipe-up":
-        els.forEach(function (el, i) { tl.fromTo(el, { clipPath: "inset(100% -25% -25% -25%)", y: dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: 0, duration: dur, ease: ease, immediateRender: true }, when(i));
-          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg); }); break;
+        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(100% -25% -25% -25%)", y: b0.y + dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
+          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
 
       // ── kinetic arrivals (structure, heroes) ──
       case "spring":   // emergent arrival: settles from scaleIn (corporate 94 %) with a little rise; never from nothing, never an overshoot
         els.forEach(function (el, i) { var b0 = base(gsap, el), sc = cfg.textScale ? cfg.scaleIn : 1;   // corporate / premium: no transform-scale on anything (a tweened `scale: 1` also overwrote the native scale of an SVG <g transform>)
-          tl.fromTo(el, { opacity: 0, scale: sc, x: b0.x, y: b0.y + Math.min(24, dist), transformOrigin: "50% 50%" },
+          var v1 = along(beat, Math.min(24, dist)); v1 = clampTravel(el, v1.x, v1.y, when(i));
+          tl.fromTo(el, { opacity: 0, scale: sc, x: b0.x + v1.x, y: b0.y + v1.y, transformOrigin: "50% 50%" },
           { opacity: own(el), scale: 1, x: b0.x, y: b0.y, duration: dur, ease: beat.ease || cfg.ease, immediateRender: true }, when(i));
-          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg); }); break;
+          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
       case "rise":
-        els.forEach(function (el, i) { var t = travel(beat, i, cfg), b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, x: b0.x + t.x * 1.5, y: b0.y + t.y * 1.5, scale: cfg.textScale ? 0.985 : 1, transformOrigin: "50% 100%" },
+        els.forEach(function (el, i) { var t = travel(beat, i, cfg), b0 = base(gsap, el); t = clampTravel(el, t.x * 1.5, t.y * 1.5, when(i)); tl.fromTo(el, { opacity: 0, x: b0.x + t.x, y: b0.y + t.y, scale: cfg.textScale ? 0.985 : 1, transformOrigin: "50% 100%" },
           { opacity: own(el), x: b0.x, y: b0.y, scale: 1, duration: dur + (beat.parallax ? 0.1 * (i % 3) : 0), ease: ease, immediateRender: true }, when(i));
-          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg); }); break;
-      case "whip":     // waterfall arrival: hidden until its beat, then binary opacity + whip from below, power4.out
+          if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
+      case "whip":     // waterfall arrival: hidden until its beat, then binary opacity + whip along the slide's axis (from below by default), power4.out
         els.forEach(function (el, i) { var w = (beat.weight === "heavy" ? 70 : beat.weight === "light" ? 36 : 48), b0 = base(gsap, el), o = own(el);
+          var v2 = along(beat, w); v2 = clampTravel(el, v2.x, v2.y, when(i));   // 36 / 48 / 70 px at most: never through a line that is already there
           gsap.set(el, { opacity: 0 });
           // an 80 ms ramp instead of a hard cut: on a projector a binary appearance reads as a flicker
-          tl.fromTo(el, { opacity: 0, y: b0.y + w }, { opacity: o, duration: 0.08, ease: "none", immediateRender: false }, when(i));
-          tl.to(el, { y: b0.y, duration: Math.max(0.13, dur), ease: cfg.hero }, when(i)); }); break;
-      case "slam":     // kinetic slam: scale 1.5 → 1 with the blur clearing — the hero statement hit
-        els.forEach(function (el, i) { tl.fromTo(el, { opacity: 0, scale: cfg.heroScale, filter: "blur(" + blurPx(16, cfg) + "px)", transformOrigin: "50% 50%" },
+          tl.fromTo(el, { opacity: 0, x: b0.x + v2.x, y: b0.y + v2.y }, { opacity: o, duration: 0.08, ease: "none", immediateRender: false }, when(i));
+          tl.to(el, { x: b0.x, y: b0.y, duration: Math.max(0.13, dur), ease: cfg.hero }, when(i)); }); break;
+      case "slam":     // kinetic slam: scale heroScale → 1 with the blur clearing — the hero statement hit
+        // corporate / premium (textScale off): text may translate and fade and nothing else. The
+        // choreographer never plans a slam there; a hand-written spec that asks for one gets a rise.
+        els.forEach(function (el, i) {
+          var b0 = base(gsap, el);
+          if (!cfg.textScale) { var c0 = clampTravel(el, 0, dist, when(i)); tl.fromTo(el, { opacity: 0, y: b0.y + c0.y }, { opacity: own(el), y: b0.y, duration: dur, ease: cfg.hero, immediateRender: true }, when(i)); return; }
+          tl.fromTo(el, { opacity: 0, scale: cfg.heroScale, filter: "blur(" + blurPx(16, cfg) + "px)", transformOrigin: "50% 50%" },
           { opacity: own(el), scale: 1, filter: "blur(0px)", duration: dur, ease: cfg.hero, immediateRender: true }, when(i)); }); break;
-      case "snap":     // side-snap with a motion-blur streak that resolves at settle
-        els.forEach(function (el, i) { var from = (beat.dir === "right" ? 1 : -1) * Math.max(160, dist * 10);
-          tl.fromTo(el, { opacity: 1, x: from, filter: "blur(" + blurPx(14, cfg) + "px)" }, { x: 0, filter: "blur(0px)", duration: dur, ease: cfg.hero, immediateRender: true }, when(i));
+      case "snap":     // side-snap; with a motion-blur streak that resolves at settle where text may be more than moved and faded
+        // corporate / premium (textScale off): text translates and fades and nothing else. The streak was
+        // a 6 px defocus on a title that started 310 px off its place, half off the canvas on a cover
+        // (measured 2026-12: 3.9 px of blur at 66 % opacity, 0.05 s in; legible at 0.6 s). There the
+        // snap is the side entrance alone, from the gesture's own 160 px.
+        els.forEach(function (el, i) { var b0 = base(gsap, el), calm = !cfg.textScale, from = (beat.dir === "right" ? 1 : -1) * (calm ? 160 : Math.max(160, dist * 10));
+          if (calm) tl.fromTo(el, { opacity: 1, x: b0.x + from }, { x: b0.x, duration: dur, ease: cfg.hero, immediateRender: true }, when(i));
+          else tl.fromTo(el, { opacity: 1, x: b0.x + from, filter: "blur(" + blurPx(14, cfg) + "px)" }, { x: b0.x, filter: "blur(0px)", duration: dur, ease: cfg.hero, immediateRender: true }, when(i));
           tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: Math.min(0.12, dur / 3), ease: "power1.out", immediateRender: true }, when(i)); }); break;
-      case "rise-rotate":
-        els.forEach(function (el, i) { tl.fromTo(el, { opacity: 0, y: 90, rotation: 6, transformOrigin: "0% 100%" },
-          { opacity: own(el), y: 0, rotation: 0, duration: dur, ease: cfg.hero, immediateRender: true }, when(i)); }); break;
+      case "rise-rotate":   // a 6° tilt settling as the title rises — only where text may be transformed; elsewhere the rise alone
+        els.forEach(function (el, i) {
+          var b0 = base(gsap, el);
+          if (!cfg.textScale) { var c1 = clampTravel(el, 0, dist, when(i)); tl.fromTo(el, { opacity: 0, y: b0.y + c1.y }, { opacity: own(el), y: b0.y, duration: dur, ease: cfg.hero, immediateRender: true }, when(i)); return; }
+          tl.fromTo(el, { opacity: 0, y: b0.y + 90, rotation: 6, transformOrigin: "0% 100%" },
+          { opacity: own(el), y: b0.y, rotation: 0, duration: dur, ease: cfg.hero, immediateRender: true }, when(i)); }); break;
 
       // ── kinetic text ──
       case "words": {  // the waterfall: words whip in from below, binary opacity, gaps shrinking toward the end
         els.forEach(function (el, i) {
           var spans = splitWords(el);
-          if (!spans) { tl.fromTo(el, { opacity: 0, y: dist }, { opacity: own(el), y: 0, duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
+          if (!spans) { var b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, y: b0.y + clampTravel(el, 0, dist * topSign(beat), when(i)).y }, { opacity: own(el), y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
           var t = when(i), count = spans.length, wdur = count > 12 ? 0.13 : count > 6 ? 0.15 : 0.18;
           var gap0 = Math.min(0.09, 0.6 / count);          // first gap; shrinks across the cascade
+          // `spread`: the choreographer's bound on first word → last word (the title is on stage by half a second)
+          if (typeof beat.spread === "number") { var span = 0; for (var q = 0; q < count - 1; q++) span += 1 - 0.5 * (q / Math.max(1, count - 1));
+            if (span > 0) gap0 = Math.min(gap0, Math.max(0, beat.spread) / span); }
           spans.forEach(function (sp, k) {
-            var w = sp.textContent.length > 7 ? 64 : sp.textContent.length > 3 ? 48 : 36;
+            var w = (sp.textContent.length > 7 ? 64 : sp.textContent.length > 3 ? 48 : 36) * topSign(beat);
             if (sp.hasAttribute("data-motion-unit")) { tl.fromTo(sp, { opacity: 0 }, { opacity: 1, duration: wdur * 1.6, ease: cfg.ease, immediateRender: false }, t); }
             else { tl.fromTo(sp, { opacity: 0, top: w }, { opacity: 1, duration: 0.08, ease: "none", immediateRender: false }, t);
                    tl.to(sp, { top: 0, duration: wdur, ease: cfg.hero }, t); }
@@ -441,12 +860,13 @@
         });
         break;
       }
-      case "words-mask": { // masked rise: each word lifts through a clip window, power3.out
+      case "words-mask": { // masked rise: each word lifts through a clip window, power3.out (on a slide that descends, it drops through one)
         els.forEach(function (el, i) {
-          var spans = splitWords(el);
-          if (!spans) { tl.fromTo(el, { opacity: 0, y: dist, clipPath: "inset(0% 0% 100% 0%)" }, { opacity: own(el), y: 0, clipPath: "inset(0% 0% -30% 0%)", duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
+          var spans = splitWords(el), sg = topSign(beat), shut = sg > 0 ? "inset(100% 0% -30% 0%)" : "inset(-30% 0% 100% 0%)";
+          if (!spans) { var b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, y: b0.y + dist * sg, clipPath: sg > 0 ? "inset(100% 0% 0% 0%)" : "inset(0% 0% 100% 0%)" }, { opacity: own(el), y: b0.y, clipPath: "inset(-30% 0% -30% 0%)", duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
           var st = Math.min(0.06, 0.45 / spans.length), words = spans.filter(function (sp) { return !sp.hasAttribute("data-motion-unit"); });
-          if (words.length) tl.fromTo(words, { top: dist * 0.9, clipPath: "inset(100% 0% -30% 0%)" }, { top: 0, clipPath: "inset(-30% 0% -30% 0%)", duration: Math.max(0.35, dur), ease: cfg.ease, stagger: { each: st, from: beat.from || "start" }, immediateRender: true }, when(i));
+          if (typeof beat.spread === "number" && spans.length > 1) st = Math.min(st, Math.max(0, beat.spread) / (spans.length - 1));
+          if (words.length) tl.fromTo(words, { top: dist * 0.9 * sg, clipPath: shut }, { top: 0, clipPath: "inset(-30% 0% -30% 0%)", duration: Math.max(0.35, dur), ease: cfg.ease, stagger: { each: st, from: beat.from || "start" }, immediateRender: true }, when(i));
           spans.forEach(function (sp, k) { if (sp.hasAttribute("data-motion-unit")) tl.fromTo(sp, { opacity: 0 }, { opacity: own(sp), duration: Math.max(0.35, dur), ease: cfg.ease, immediateRender: true }, when(i) + k * st); });
         });
         break;
@@ -454,14 +874,15 @@
 
       case "lines-mask": { // the premium headline reveal: each rendered LINE lifts through a clip window, lines ~80 ms apart
         els.forEach(function (el, i) {
-          var spans = splitLines(el);
-          if (!spans) { tl.fromTo(el, { opacity: 0, y: dist, clipPath: "inset(0% 0% 100% 0%)" }, { opacity: own(el), y: 0, clipPath: "inset(0% 0% -30% 0%)", duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
+          var spans = splitLines(el), sg = topSign(beat), shut = sg > 0 ? "inset(100% 0% -30% 0%)" : "inset(-30% 0% 100% 0%)";
+          if (!spans) { var b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, y: b0.y + dist * sg, clipPath: sg > 0 ? "inset(100% 0% 0% 0%)" : "inset(0% 0% 100% 0%)" }, { opacity: own(el), y: b0.y, clipPath: "inset(-30% 0% -30% 0%)", duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
           var tops = [], lineOf = spans.map(function (sp) { var y = Math.round(sp.getBoundingClientRect().top / 4) * 4; var k = tops.indexOf(y); if (k < 0) { tops.push(y); k = tops.length - 1; } return k; });
-          var st = Math.min(0.08, 0.45 / tops.length), ldur = Math.max(0.45, dur);
+          var st = Math.min(0.08, 0.45 / tops.length), ldur = Math.max(0.35, dur);   // (0.35: the planner's duration is the truth down to a quick title's)
+          if (typeof beat.spread === "number" && tops.length > 1) st = Math.min(st, Math.max(0, beat.spread) / (tops.length - 1));
           spans.forEach(function (sp, k) {
             var t = when(i) + lineOf[k] * st;
             if (sp.hasAttribute("data-motion-unit")) tl.fromTo(sp, { opacity: 0 }, { opacity: own(sp), duration: ldur, ease: cfg.ease, immediateRender: true }, t);
-            else tl.fromTo(sp, { top: dist * 1.2, clipPath: "inset(100% 0% -30% 0%)" }, { top: 0, clipPath: "inset(-30% 0% -30% 0%)", duration: ldur, ease: cfg.hero, immediateRender: true }, t);
+            else tl.fromTo(sp, { top: dist * 1.2 * sg, clipPath: shut }, { top: 0, clipPath: "inset(-30% 0% -30% 0%)", duration: ldur, ease: cfg.hero, immediateRender: true }, t);
           });
         });
         break;
@@ -469,9 +890,9 @@
 
       // ── data ──
       case "grow-y":
-        els.forEach(function (el, i) { tl.fromTo(el, { scaleY: 0, transformOrigin: "50% 100%" }, { scaleY: 1, duration: dur, ease: beat.ease || cfg.ease, immediateRender: true }, when(i)); }); break;
+        els.forEach(function (el, i) { base(gsap, el); tl.fromTo(el, { scaleY: 0, transformOrigin: "50% 100%" }, { scaleY: 1, duration: dur, ease: beat.ease || cfg.ease, immediateRender: true }, when(i)); }); break;
       case "grow-x":
-        els.forEach(function (el, i) { tl.fromTo(el, { scaleX: 0, transformOrigin: "0% 50%" }, { scaleX: 1, duration: dur, ease: beat.ease || cfg.ease, immediateRender: true }, when(i)); }); break;
+        els.forEach(function (el, i) { base(gsap, el); tl.fromTo(el, { scaleX: 0, transformOrigin: "0% 50%" }, { scaleX: 1, duration: dur, ease: beat.ease || cfg.ease, immediateRender: true }, when(i)); }); break;
       case "draw":     // pen draw, segments overlapping ~75 %, power2.out; markers fade in with the stroke
         els.forEach(function (el, i) {
           var t = at + i * (stagger || dur * 0.25);
@@ -487,33 +908,74 @@
           ["marker-end", "marker-start"].forEach(function (attr) {
             var has = false; for (var p = el; p && p.tagName.toLowerCase() !== "svg"; p = p.parentElement) { if (p.getAttribute && p.getAttribute(attr)) { has = true; break; } }
             if (!has) return;
-            var ownVal = el.getAttribute(attr);
-            tl.call(function () { el.setAttribute(attr, "none"); }, null, t);
-            tl.call(function () { if (ownVal) el.setAttribute(attr, ownVal); else el.removeAttribute(attr); }, null, t + dur * 0.92);
+            var ownVal = el.getAttribute(attr), mk = {};
+            // held by a tween's setter, not a call(): a seek (forward or back) shows the marker exactly when play would
+            Object.defineProperty(mk, "v", { get: function () { return 0; }, set: function (v) {
+              if (v < 0.92) el.setAttribute(attr, "none"); else if (ownVal) el.setAttribute(attr, ownVal); else el.removeAttribute(attr); } });
+            tl.fromTo(mk, { v: 0 }, { v: 1, duration: dur, ease: "none", immediateRender: true }, t);
           });
         });
         break;
-      case "count-up": // the number counts AND grows: two tweens, same position, same ease (1.2–1.6 s reads as a number, not a flash)
+      case "count-up": // a quantity counts up to its value; what it shows at second t is a function of t alone
         els.forEach(function (el, i) {
           var text = el.textContent, m = NUM_RE.exec(text), t = when(i);
-          var cdur = Math.max(0.9, dur);   // 1.2–1.6 s reads as a number; 0.9 when three or more counters run one after another
+          var cdur = Math.max(0.6, dur);   // the choreographer's duration is the truth (the runtime used to floor it at 0.9 s and overrun the plan)
           // Only a QUANTITY counts. An ordinal label ("01", "06", a bare "3" step number) is not a
-          // statistic: it springs in like a mark instead, and never loses its zero padding.
+          // statistic: it arrives like a mark instead, and never loses its zero padding.
           var isLabel = !m || /^0\d/.test(m[0]) || (text.trim() === m[0] && Math.abs(parseFloat(m[0])) <= 20 && m[0].indexOf(".") < 0);
-          if (isLabel) { var b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, scale: cfg.textScale ? 0.2 : 1, y: b0.y + (cfg.textScale ? 0 : 10), x: b0.x, transformOrigin: "50% 50%" }, { opacity: own(el), scale: 1, duration: Math.min(0.6, dur), ease: cfg.ease, immediateRender: true }, t); return; }
+          var b0 = base(gsap, el), lift = along(beat, 10); lift = clampTravel(el, lift.x, lift.y, t);   // the short travel a number arrives on: along the slide's axis
+          if (isLabel) { tl.fromTo(el, { opacity: 0, scale: cfg.textScale ? 0.2 : 1, y: b0.y + (cfg.textScale ? 0 : lift.y), x: b0.x + (cfg.textScale ? 0 : lift.x), transformOrigin: "50% 50%" }, { opacity: own(el), scale: 1, x: b0.x, y: b0.y, duration: Math.min(0.6, dur), ease: cfg.ease, immediateRender: true }, t); return; }
           var raw = m[0], target = parseFloat(raw.replace(/,/g, ""));
-          var decimals = (raw.split(".")[1] || "").length, grouped = raw.indexOf(",") >= 0, width = raw.replace(/,/g, "").split(".")[0].length;
+          var decimals = (raw.split(".")[1] || "").length, grouped = raw.indexOf(",") >= 0;
           var prefix = text.slice(0, m.index), suffix = text.slice(m.index + raw.length);
-          var proxy = { v: 0 };
-          function fmt(v) { var s2 = v.toFixed(decimals); var ip = s2.split(".")[0]; while (ip.length < width) ip = "0" + ip; s2 = ip + (decimals ? "." + s2.split(".")[1] : "");
+          // The number as a reader writes it: no zero padding, no width padding ("099%" and "0,000+" read as an odometer, not a quantity).
+          function fmt(v) { var s2 = v.toFixed(decimals);
             if (grouped) { var pp = s2.split("."); pp[0] = pp[0].replace(/\B(?=(\d{3})+(?!\d))/g, ","); s2 = pp.join("."); } return s2; }
-          tl.set(el, { fontVariantNumeric: "tabular-nums" }, t);
-          tl.fromTo(proxy, { v: 0 }, { v: target, duration: cdur, ease: cfg.ease, immediateRender: true,
-            onUpdate: function () { el.textContent = prefix + fmt(proxy.v) + suffix; }, onComplete: function () { el.textContent = text; } }, t);
+          // A different string is a different box: "0%" is narrower than "73%", and "67%" can be wider
+          // (digits are not all one width). If any string the count may show would shift something
+          // else on the slide (a title beside the number, a unit, a centred row), the box is held
+          // at its final width while it counts and the digits run inside it; if even that moves a
+          // neighbour, the number does not count — it arrives at its value.
+          var before = layoutProbe(el), keep = null, counts = true, HOLD = ["display", "width", "minWidth", "maxWidth", "whiteSpace"], was = {};
+          HOLD.forEach(function (k) { was[k] = el.style[k]; });
+          var put = function (st) { HOLD.forEach(function (k) { el.style[k] = st[k]; }); };
+          var finalW = el.getBoundingClientRect().width / unitPx(el).x;
+          var tries = [prefix + fmt(0) + suffix].concat(["0", "4", "6", "8"].map(function (dg) { return prefix + raw.replace(/\d/g, dg) + suffix; }));
+          var shifts = function () { return tries.some(function (str) { el.textContent = str; return !sameLayout(before, layoutProbe(el)); }); };
+          if (shifts()) {
+            var rg0 = document.createRange(); el.textContent = text; rg0.selectNodeContents(el);
+            keep = { display: getComputedStyle(el).display === "inline" ? "inline-block" : was.display, width: finalW + "px", minWidth: finalW + "px", maxWidth: finalW + "px",
+                     whiteSpace: rg0.getClientRects().length <= 1 ? "nowrap" : was.whiteSpace };
+            put(keep);
+            if (shifts()) counts = false;
+            put(was);
+          }
+          el.textContent = text;
+          if (counts) {
+            // Written by the tween's own setter, never by onUpdate: a seek with suppressEvents (the
+            // harness, a filmstrip, ?t=) renders the tween and therefore the digits, forward or back.
+            // At the tween's end the original string is back verbatim and the width hold is gone.
+            var shown = text, cur = 1, proxy = {};
+            Object.defineProperty(proxy, "v", { get: function () { return cur; }, set: function (v) {
+              cur = v;
+              var done = v >= 1, str = done ? text : prefix + fmt(target * v) + suffix;
+              if (str !== shown) { el.textContent = str; shown = str; }
+              if (keep) put(done ? was : keep);
+            } });
+            tl.fromTo(proxy, { v: 0 }, { v: 1, duration: cdur, ease: cfg.ease, immediateRender: true }, t);
+          }
           if (cfg.textScale) tl.fromTo(el, { opacity: 0, scale: 0.55, transformOrigin: "0% 100%" }, { opacity: own(el), scale: 1, duration: cdur, ease: cfg.ease, immediateRender: true }, t);
-          else tl.fromTo(el, { opacity: 0, y: 10 }, { opacity: own(el), y: 0, duration: Math.min(0.5, cdur), ease: cfg.ease, immediateRender: true }, t);
+          else tl.fromTo(el, { opacity: 0, y: b0.y + lift.y, x: b0.x + lift.x }, { opacity: own(el), y: b0.y, x: b0.x, duration: Math.min(0.5, cdur), ease: cfg.ease, immediateRender: true }, t);
         });
         break;
+
+      // ── charts (choreograph plans a marked chart frame → marks → value labels → annotation) ──
+      case "grow-bar":   // a bar rises from the edge it stands on: its height (or width), never a scale
+        growBar(tl, els, when, dur, beat.ease || cfg.ease, beat.origin, own); break;
+      case "trace":      // a line draws along its path; an annotation's stroke is drawn the same way
+        strokeReveal(tl, els, when, dur, beat.ease || cfg.move, own); break;
+      case "sweep":      // a donut segment sweeps round from where it starts, and settles
+        strokeReveal(tl, els, when, dur, beat.ease || cfg.ease, own); break;
 
       // ── scene primitives (director-authored stories) ──
       case "enter-from": {   // arrive from off-canvas: the whole group travels together and settles
@@ -669,6 +1131,72 @@
         break;
       }
 
+      case "spotlight": {  // word spotlight: the frame travels the sentence word by word to the emphasised word and stays there
+        // The frame ([data-spotlight-frame]) is a child of the emphasised word in the static DOM, so it rests
+        // at its final place with no geometry written by hand; its pieces ([data-bracket="l"|"r"] corner
+        // brackets, or one [data-bracket="u"] underline) are translated — the underline, a shape, is also
+        // stretched; no text is ever scaled. One pass, no loop: it stops on the word and stays.
+        var rootS = document.getElementById("slide"), kS = (rootS.getBoundingClientRect().width / 1920) || 1;
+        els.forEach(function (fr, i) {
+          var word = fr.parentElement, sent = beat._along || (beat.along ? resolve(beat.along)[0] : null) || fr.closest("[data-spotlight]") || (word && word.parentElement);
+          var pieces = [].slice.call(fr.querySelectorAll("[data-bracket]"));
+          if (!word || !sent || !pieces.length) { tl.fromTo(fr, { opacity: 0 }, { opacity: own(fr), duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
+          var wr = word.getBoundingClientRect(), stops = [], walker = document.createTreeWalker(sent, NodeFilter.SHOW_TEXT, null);
+          while (walker.nextNode()) {
+            var tnS = walker.currentNode; if (word.contains(tnS)) break;
+            var reS = /\S+/g, mS; while ((mS = reS.exec(tnS.textContent))) { var rgS = document.createRange(); rgS.setStart(tnS, mS.index); rgS.setEnd(tnS, mS.index + mS[0].length);
+              var rS = rgS.getBoundingClientRect(); if (rS.width > 1) stops.push(rS); }
+          }
+          var maxStops = Math.max(1, +beat.stops || 5);   // a long sentence: the frame touches a few words on the way, not every one
+          if (stops.length > maxStops) { var pick = []; for (var q = 0; q < maxStops; q++) pick.push(stops[Math.round(q * (stops.length - 1) / Math.max(1, maxStops - 1))]); stops = pick; }
+          var at0 = when(i), legs = stops.length, leg = legs ? Math.max(0.12, (dur - 0.2) / (legs + 1)) : 0;
+          var off = function (r, p) {   // the piece's offset from its resting place when the frame sits on box r
+            var side = p.getAttribute("data-bracket");
+            var dx = side === "r" ? (r.right - wr.right) : (r.left - wr.left), dy = side === "u" ? (r.bottom - wr.bottom) : (r.top - wr.top);
+            var o = { x: dx / kS, y: dy / kS };
+            if (side === "u") { o.scaleX = Math.max(0.05, r.width / Math.max(1, wr.width)); o.transformOrigin = "0% 50%"; }   // the underline is a shape: it may stretch
+            return o; };
+          pieces.forEach(function (p) { remember(p); });
+          tl.fromTo(fr, { opacity: 0 }, { opacity: own(fr), duration: 0.2, ease: "power1.out", immediateRender: true }, at0);
+          pieces.forEach(function (p) {
+            if (!legs) return;
+            var first = off(stops[0], p), rest0 = { x: 0, y: 0 }; if (first.scaleX !== undefined) rest0.scaleX = 1;
+            tl.fromTo(p, first, Object.assign({}, first, { duration: 0.2, immediateRender: true }), at0);
+            for (var s = 1; s <= legs; s++) {
+              var to = s < legs ? off(stops[s], p) : rest0;
+              tl.to(p, Object.assign({}, to, { duration: leg * 0.8, ease: cfg.move }), at0 + 0.2 + (s - 1) * leg);
+            }
+          });
+        });
+        break;
+      }
+
+      case "outline-fill": {  // premium titles only: the glyph outlines draw left to right, then the fill wipes in; the end state is ordinary filled text
+        els.forEach(function (el, i) {
+          var cs = getComputedStyle(el), t0 = when(i);
+          var plain = el.children.length === 0 && !el.ownerSVGElement && (el.textContent || "").trim() &&
+                      cs.backgroundImage === "none" && /rgba?\(/.test(cs.color) && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor);
+          if (spec.language !== "premium" || !plain) {   // any other personality, or a title with spans / a background of its own
+            var b0 = base(gsap, el); tl.fromTo(el, { opacity: 0, y: b0.y + dist }, { opacity: own(el), y: b0.y, duration: dur, ease: ease, immediateRender: true }, t0); return;
+          }
+          var ink = cs.color, sw = Math.max(1, Math.round(parseFloat(cs.fontSize) / 40));
+          var draw = Math.max(0.35, dur * 0.55), fill = Math.max(0.35, dur * 0.6);
+          var still = { WebkitTextStrokeWidth: cs.webkitTextStrokeWidth || "0px", WebkitTextStrokeColor: cs.webkitTextStrokeColor || ink,
+                        WebkitTextFillColor: cs.webkitTextFillColor || ink, backgroundImage: "none", backgroundClip: cs.backgroundClip || "border-box",
+                        WebkitBackgroundClip: cs.webkitBackgroundClip || "border-box", backgroundSize: cs.backgroundSize, backgroundPosition: cs.backgroundPosition,
+                        clipPath: cs.clipPath || "none" };
+          var drawn = { WebkitTextStrokeWidth: sw + "px", WebkitTextStrokeColor: ink, WebkitTextFillColor: "transparent",
+                        backgroundImage: "linear-gradient(90deg, " + ink + " 0%, " + ink + " 50%, transparent 50%, transparent 100%)",
+                        backgroundSize: "200% 100%", backgroundPosition: "100% 0%", backgroundClip: "text", WebkitBackgroundClip: "text" };
+          tl.set(el, drawn, 0);
+          tl.fromTo(el, { clipPath: "inset(-20% 100% -20% -20%)" }, { clipPath: "inset(-20% -20% -20% -20%)", duration: draw, ease: cfg.ease, immediateRender: true }, t0);
+          tl.fromTo(el, { backgroundPosition: "100% 0%" }, { backgroundPosition: "0% 0%", duration: fill, ease: cfg.move, immediateRender: false }, t0 + draw * 0.8);
+          tl.fromTo(el, { WebkitTextStrokeWidth: sw + "px" }, { WebkitTextStrokeWidth: "0px", duration: fill * 0.5, ease: cfg.move, immediateRender: false }, t0 + draw * 0.8 + fill * 0.5);
+          tl.set(el, still, t0 + draw * 0.8 + fill);   // ordinary filled text again before the entrance ends; the snapshot restore removes the inline styles
+        });
+        break;
+      }
+
       // ── emphasis (the last beat) ──
       // The point is made FROM THE LANDED STATE: two `to` tweens (out, then back to rest). A fromTo
       // here re-applied its from-state to an element that had already landed and animated it back —
@@ -716,7 +1244,21 @@
     var needsPath = spec.beats.some(function (b) { return b.effect === "travel"; });
     building = domReady().then(stylesReady).then(loadGsap).then(function (gsap) {
       return needsPath ? loadMotionPath().then(function () { return gsap; }) : gsap;
-    }).then(function (gsap) {
+    }).then(function (gsap) { return construct(gsap, false); }).catch(function (err) {
+      // No GSAP (offline) or a broken spec: the slide must still be readable.
+      unveil(); restoreAll();
+      api.info = { error: String(err && err.message || err), total_ms: 0, steps: 0, resolved: [], static: isStatic };
+      post({ type: "ready", total_ms: 0, steps: 0, static: isStatic, error: api.info.error });
+      return api.info;
+    });
+    return building;
+  }
+  // The build itself, in one synchronous piece: from the resting DOM to a paused timeline with
+  // every from-state applied. It runs once per load — and again, with stepping on, when the
+  // presenter steps back from a slide that has already been put back to its resting DOM (the
+  // restore un-splits text and removes what the build added, so the old tweens point at nothing).
+  function construct(gsap, again) {
+    {
       var k = typeof spec.intensity === "number" ? spec.intensity : 1;   // dark slides: 0.85 — travel and defocus read brighter on a projector
       var cfg = {
         // blur dial: how much defocus the pack allows — "none" 0 · "subtle" 0.4 · "full" 1 (Roman, 2026-10-04: "too much blur")
@@ -739,6 +1281,9 @@
       // the washes, a breath on the hero. It starts when the entrance completes and is killed +
       // restored by toEnd(), so the slide at rest (export, QA, going back) is the static slide.
       preResolve(spec);
+      markStages();             // presenter steps: which step each member belongs to (nothing unless ?steps=1)
+      measureText(spec);        // the resting slide's text lines, before any from-state moves or rewrites them
+      prepareCarry();           // a stand-in for every element that travels across a cut, cloned from the untouched DOM (nothing unless a pair is planned)
       var idleTl = gsap.timeline({ paused: true });
       (spec.idle || []).forEach(function (b) { addIdle(gsap, idleTl, b, cfg); (b._els || []).forEach(function (e) { idleEls.push(e); }); });
       // the camera wrapper is an idle target too
@@ -748,37 +1293,72 @@
         // the entrance is over: everything goes back to the static DOM now (the split markup, the
         // transforms), except what the idle timeline keeps driving until the slide is left
         if (idleTl.getChildren().length && !isStatic) { restoreAll({ exceptIdle: true }); idleTl.play(0); } else restoreAll();
+        api.restored = true;
         post({ type: "complete" });
+        if (api.stages) { api.stage = api.stages.length - 1; api.settled = true; postStep(); }
       } });
       var resolved = [], steps = 0;
       var stepBefore = {};
       (spec.steps || []).forEach(function (st) { (st.beats || []).forEach(function (id, i) { if (i === 0) stepBefore[id] = true; }); });
       spec.beats.forEach(function (beat) {
-        if (stepBefore[beat.id]) {
+        if (!nStages && stepBefore[beat.id]) {     // a spec from engine ≤ 1.8.0 (one step per beat), played as that engine played it
           // Hold here until the presenter asks for the next step. addPause fires only during
           // playback, so progress(1)/toEnd() still jumps straight to the end state.
           tl.addPause(Math.max(0, +beat.at || 0), function () { api.stepsDone += 1; post({ type: "step", remaining: api.stepsRemaining() }); });
           steps += 1;
         }
+        var had = tl.getChildren(true, true, false), hadTop = nStages > 1 ? tl.getChildren(false, true, true) : null;
         var n = addBeat(gsap, tl, beat, cfg);
+        beat._tw = tl.getChildren(true, true, false).filter(function (c) { return had.indexOf(c) < 0; });   // this beat's tweens: a cut may land the beat before the build starts
+        if (hadTop) beat._top = tl.getChildren(false, true, true).filter(function (c) { return hadTop.indexOf(c) < 0; });
         resolved.push({ id: beat.id, role: beat.role, effect: beat.effect, n: n });
       });
+      // presenter steps: the same tweens, moved so that each step plays as one piece, and a pause between two steps
+      api.stages = null; api.stage = 0; api.settled = false; api.restored = false;
+      if (nStages) {
+        if (nStages > 1) addRiders(gsap, tl, cfg);
+        var stages = nStages > 1 ? retimeStages(tl) : [{ start: 0, settle: tl.duration() }];   // stepping on, a slide without steps: the auto timeline as it is
+        stages[stages.length - 1].settle = Math.max(stages[stages.length - 1].settle, tl.duration());
+        stages.forEach(function (st, g) {
+          if (g === 0) return;
+          st.inflight = 0;      // by construction none; a tween this build could not place is counted, and check_motion fails on it
+          (tl.getChildren(false, true, true)).forEach(function (c) { if (c.data !== "isPause" && c.startTime() < st.start - 1e-4 && c.startTime() + c.totalDuration() > st.start + 1e-4) st.inflight += 1; });
+          // (a seek that lands exactly on a pause leaves its zero-length callback unfired, and GSAP then fires it
+          //  when play resumes from there: only the pause the playhead really stopped at may settle a step)
+          tl.addPause(st.start, function () { var i = api.stages ? api.stages.indexOf(st) : -1; if (i < 1 || api.stage !== i - 1 || api.settled) return; api.settled = true; postStep(); });
+        });
+        api.stages = stages;
+      }
       api.tl = tl; api.steps = steps; api.built = true;
       window.__timelines[spec.file || location.pathname.split("/").pop()] = tl;
       tl.progress(0);           // from-states applied → safe to show
-      if (seekT !== null) { tl.pause(); tl.time(Math.min(seekT, tl.duration()), true); }   // ?t= — a frozen frame, no autoplay
+      if (stepK !== null && api.stages) {      // ?step=k — settled step k, or (&t=) that far into its build; no autoplay
+        var sk = Math.max(1, Math.min(api.stages.length, stepK)) - 1, at = stageSettle(sk);
+        if (seekT !== null) at = Math.min(api.stages[sk].start + seekT, at);
+        tl.pause(); tl.time(at, true); api.stage = sk; api.settled = seekT === null;
+      } else if (seekT !== null) { tl.pause(); tl.time(Math.min(seekT, tl.duration()), true); }   // ?t= — a frozen frame, no autoplay
       unveil();
-      api.info = { total_ms: Math.round(tl.duration() * 1000), steps: steps, resolved: resolved, static: isStatic };
-      post({ type: "ready", total_ms: api.info.total_ms, steps: steps, static: isStatic });
+      api.info = { total_ms: Math.round(tl.duration() * 1000), steps: api.stages && api.stages.length > 1 ? api.stages.length : steps, resolved: resolved, static: isStatic,
+                   stages: api.stages ? api.stages.map(function (st) { return { start: Math.round(st.start * 1000) / 1000, settle: Math.round(st.settle * 1000) / 1000, inflight: st.inflight || 0 }; }) : null };
+      if (!again) post({ type: "ready", total_ms: api.info.total_ms, steps: steps, stages: api.stages ? api.stages.length : 0, static: isStatic });
       return api.info;
-    }).catch(function (err) {
-      // No GSAP (offline) or a broken spec: the slide must still be readable.
-      unveil(); restoreAll();
-      api.info = { error: String(err && err.message || err), total_ms: 0, steps: 0, resolved: [], static: isStatic };
-      post({ type: "ready", total_ms: 0, steps: 0, static: isStatic, error: api.info.error });
-      return api.info;
-    });
-    return building;
+    }
+  }
+  // where the playhead rests once step g has been played: the pause before the next one, or the end
+  function stageSettle(g) { return g + 1 < api.stages.length ? api.stages[g + 1].start : api.tl ? api.tl.duration() : api.stages[g].settle; }
+  function rebuild() {
+    if (!window.gsap || !api.built) return;
+    var landed = spec.beats.filter(function (b) { return b._landed; }).map(function (b) { return b.id; });
+    finishArrival(); settledIn = false;
+    stopIdle();
+    if (api.idle) api.idle.kill();
+    if (api.tl) api.tl.kill();
+    restoreAll();                          // the resting DOM: what the first build started from
+    originals = []; created = []; idleEls = [];
+    spec.beats.forEach(function (b) { b._landed = false; b._tw = null; b._top = null; });
+    api.built = false;
+    construct(window.gsap, true);
+    if (landed.length) { landBeats(landed); dropLandedStages(); }  // what a cut carried in stays carried
   }
   // Idle effects. `sel` names the focal element; the camera moves the slide's content wrapper
   // (the #slide child that contains it), never #slide itself (its transform is the scaler's).
@@ -823,14 +1403,446 @@
     }
   }
   function stopIdle() { if (api.idle) { api.idle.pause(); api.idle.progress(0); } }
-  function play() { if (api.tl && seekT === null) api.tl.play(); }
-  function nextStep() { if (api.tl && api.tl.paused()) api.tl.play(); }
+  // ── an element that travels across the cut (2026-12) ─────────────────────────────────────
+  // A pair of neighbouring slides marks one element `data-carry="<id>"`; choreograph.py measures
+  // both rests and writes the difference:
+  //   spec.carry.move      what this slide carries IN from the slide before it (spec.carry.from)
+  //   spec.carryNext.move  the mirror: what it hands to the slide after it (.to) — the same
+  //                        table is how the element arrives here on the way back
+  //   spec.carryNext.keep  what else stays on stage while this slide is left (the same thing in
+  //                        the same place on both slides)
+  // The viewer runs the cut (`carry?` → `leave` on the slide being left, `enter{carry}` on the
+  // one arriving): everything the outgoing slide built fades, the stages dissolve, the element
+  // stays and moves. Four things the measurements of the spike decided:
+  //   * The element itself never moves: it may sit inside a card that is still building (its
+  //     opacity is the card's). A STAND-IN travels — a clone in this document, a child of #slide
+  //     laid over the element's resting box, made from the untouched DOM before any from-state
+  //     exists. The original is hidden until the move is over and whatever contains it has
+  //     landed; then one flips for the other, as a function of the timeline's time.
+  //   * It is moved, never scaled or rotated, and through its layout position (left / top), not a
+  //     transform: laid out where the element was laid out, it is painted on the same pixels at
+  //     any viewport scale (see startOffset).
+  //   * The traveller has a timeline of its own. In the build's timeline a presenter-step pause
+  //     that fell inside the move stopped it short of its place until the next key press.
+  //   * A slide left in the middle of its build is frozen where it is and fades from there; it
+  //     is not snapped to its end first.
+  // Nothing here runs unless the viewer asks: a slide opened alone, jumped to, or reached through
+  // any other cut builds exactly as it always did.
+  var MOVE_S = 0.55, LEAVE_SHARE = 0.85, ARRIVE_S = 0.25, ARRIVE_INK_MS = 40;
+  var INHERITED = ["color", "font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant", "font-feature-settings",
+                   "font-kerning", "line-height", "letter-spacing", "word-spacing", "text-align", "text-transform", "text-indent", "white-space",
+                   "direction", "text-rendering", "-webkit-font-smoothing", "text-shadow", "-webkit-text-fill-color"];
+  var arrival = null;        // the arrival in progress: {tl, clones, rules, saved, settled, started}
+  var settledIn = false;     // this slide was last shown settled (going back): `play` and `seek` leave its own timeline alone
+  var leaveState = null;     // this slide is being left through a carry cut: {tl, clones, saved, froze}
+  function slideScale() { var sl = document.getElementById("slide"); return (sl && sl.offsetWidth ? sl.getBoundingClientRect().width / sl.offsetWidth : 1) || 1; }
+  function carryWith(other) {      // the move table this slide shares with a neighbour, whichever side of the cut it is on
+    var c = spec.carry || {}, nx = spec.carryNext || {};
+    if (other && nx.to === other) return nx.move || [];
+    if (other && c.from === other) return c.move || [];
+    return [];
+  }
+  function liveEl(mv) {            // (a restore that rewrites a parent's markup replaces the node: resolve again)
+    if (!mv._el || !mv._el.isConnected) mv._el = resolve(mv.sel)[0] || null;
+    return mv._el;
+  }
+  // how much of an element shows right now: its own opacity times every ancestor's, 0 when hidden
+  // (`above`: the ancestors only, and opacity only — while the slide is measured the veil holds everything `visibility: hidden`)
+  function shownOpacity(el, above) {
+    var root = document.getElementById("slide"), o = 1;
+    if (!above && getComputedStyle(el).visibility === "hidden") return 0;
+    for (var e = above ? el.parentElement : el; e && e !== root; e = e.parentElement) {
+      var cs = getComputedStyle(e); if (cs.display === "none") return 0;
+      var v = parseFloat(cs.opacity); o *= isNaN(v) ? 1 : v;
+    }
+    return o;
+  }
+  function makeStandIn(el) {
+    var slide = document.getElementById("slide"); if (!slide || !el) return null;
+    var sr = slide.getBoundingClientRect(), k = slideScale(), r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (r.width < 1 || r.height < 1) return null;
+    var c = el.cloneNode(true);
+    c.removeAttribute("id"); c.removeAttribute("data-carry"); c.setAttribute("data-motion-standin", el.getAttribute("data-carry") || "");
+    c.setAttribute("aria-hidden", "true");
+    [].slice.call(c.querySelectorAll("[id]")).forEach(function (n) { n.removeAttribute("id"); });
+    INHERITED.forEach(function (p) { c.style.setProperty(p, cs.getPropertyValue(p)); });
+    c.style.position = "absolute"; c.style.margin = "0"; c.style.boxSizing = "border-box"; c.style.zIndex = "40"; c.style.pointerEvents = "none";
+    c.style.left = ((r.left - sr.left) / k) + "px"; c.style.top = ((r.top - sr.top) / k) + "px"; c.style.right = "auto"; c.style.bottom = "auto";
+    c.style.width = (r.width / k) + "px"; c.style.height = (r.height / k) + "px"; c.style.maxWidth = "none"; c.style.minWidth = "0";
+    c.style.transform = "none"; c.style.transition = "none"; c.style.animation = "none";
+    if (/^inline/.test(cs.display) && cs.display !== "inline-flex" && cs.display !== "inline-grid") c.style.display = "inline-block";
+    var above = shownOpacity(el, true);       // an ancestor's opacity is lost with the ancestor: the stand-in carries it itself
+    if (above < 0.999) c.style.opacity = String((parseFloat(cs.opacity) || 1) * above);
+    return c;
+  }
+  function prepareCarry() {
+    var keep = ((spec.carryNext || {}).keep || []).map(function (sel) { return { sel: sel, keep: true }; });
+    if (spec.carryNext) spec.carryNext._keep = keep;
+    ((spec.carry || {}).move || []).concat((spec.carryNext || {}).move || [], keep).forEach(function (mv) {
+      mv._el = resolve(mv.sel)[0] || null;
+      mv._clone = mv._el ? makeStandIn(mv._el) : null;
+    });
+  }
+  api.standIn = makeStandIn;       // (a probe may compare a stand-in with the element it stands for)
+  // Where a stand-in starts, relative to its rest, in slide px: the difference of the two rests,
+  // unrounded. The stand-in is moved through its LAYOUT position (left / top), never a transform:
+  // at its first frame it is laid out exactly where the element was laid out on the slide being
+  // left, so the browser paints it on the same pixels at any viewport scale. (A transform is its
+  // own snapping context: at 1280 × 720 a translated stand-in differed from the untransformed
+  // element by MAE 3.9–4.9 inside its box, max 79 / 255; by left / top it is 0.0–0.1.) It is an
+  // absolutely positioned child of #slide that nothing else is laid out against.
+  function startOffset(mv) {
+    var f = mv.from, r = mv.rest;
+    if (Array.isArray(f) && Array.isArray(r)) return { x: f[0] - r[0], y: f[1] - r[1] };
+    return { x: +mv.dx || 0, y: +mv.dy || 0 };
+  }
+  function newArrival(settled) {
+    var st = { clones: [], rules: [], saved: [], settled: !!settled, started: false };
+    st.tl = window.gsap.timeline({ paused: true, onComplete: function () { if (arrival === st) { finishArrival(); if (st.settled) post({ type: "complete" }); } } });
+    return st;
+  }
+  // an arrival still playing — a traveller, or a settled slide's content fading in: no step is at rest until it is over
+  function flying() { return !!arrival; }
+  // The stand-in of one move, added to an arrival's timeline: at the place the element had on the
+  // other slide when the timeline is at `at`, at rest MOVE_S later, exchanged for the original at `flip`.
+  function addTraveller(st, mv, at, flip) {
+    var el = liveEl(mv), slide = document.getElementById("slide");
+    if (!el || !mv._clone || !slide) return false;
+    var clone = mv._clone.cloneNode(true), off = startOffset(mv), ease = (spec.easing && spec.easing.move) || "power2.inOut";
+    var left = parseFloat(clone.style.left) || 0, top = parseFloat(clone.style.top) || 0;
+    slide.appendChild(clone); st.clones.push(clone);
+    // the original is hidden by a rule on the mark the designer wrote, never by its own style attribute:
+    // the build restores that attribute when it completes, and the stand-in may still be travelling
+    var rule = document.createElement("style");
+    rule.setAttribute("data-motion-carry", "");
+    rule.textContent = '#slide [data-carry="' + String(mv.id).replace(/["\\]/g, "\\$&") + '"]{visibility:hidden !important}';
+    (document.head || document.documentElement).appendChild(rule); st.rules.push(rule);
+    // both are written by a tween's own setter: the frame is a function of the timeline's time
+    var px = {}, p = 0, shown = 0;
+    Object.defineProperty(px, "p", { get: function () { return p; }, set: function (v) { p = v;
+      clone.style.left = (left + off.x * (1 - v)) + "px"; clone.style.top = (top + off.y * (1 - v)) + "px"; } });
+    Object.defineProperty(px, "shown", { get: function () { return shown; }, set: function (v) { shown = v;
+      rule.disabled = v >= 1; clone.style.visibility = v >= 1 ? "hidden" : ""; } });
+    st.tl.fromTo(px, { p: 0 }, { p: 1, duration: MOVE_S, ease: ease, immediateRender: true }, at);
+    st.tl.fromTo(px, { shown: 0 }, { shown: 1, duration: 0.001, ease: "none", immediateRender: true }, Math.max(at + MOVE_S, flip) + 0.001);
+    return { clone: clone, off: off, left: left, top: top, ease: ease };
+  }
+  // On a settled arrival the slide's text fades in while the traveller is on its way: a line it
+  // passes over is held back until it has gone by (text that arrives later is no obstacle — the
+  // travel clamp's rule), then fades in behind it. → [{el, at}] for the text blocks to hold.
+  function crossedText(mv, tr) {
+    var slide = document.getElementById("slide"), k = slideScale(), sr = slide.getBoundingClientRect(), own = liveEl(mv), out = [];
+    var w = (parseFloat(tr.clone.style.width) || 0) * k, h = (parseFloat(tr.clone.style.height) || 0) * k;
+    var fn = window.gsap.parseEase(tr.ease) || function (u) { return u; }, N = 22, seen = [];
+    textNodes.forEach(function (tn) {
+      var host = tn.host; if (!host || !host.isConnected || seen.indexOf(host) >= 0) return; seen.push(host);
+      if (own && (own === host || own.contains(host)) || host.closest("[data-motion-standin]")) return;      // its own words
+      var rg = document.createRange(); rg.selectNodeContents(host);
+      var rects = [].slice.call(rg.getClientRects()).filter(function (r) { return r.width > 1 && r.height > 1; });
+      var last = -1;
+      for (var i = 0; i <= N; i++) {
+        var v = fn(i / N), x = sr.left + (tr.left + tr.off.x * (1 - v)) * k, y = sr.top + (tr.top + tr.off.y * (1 - v)) * k;
+        if (rects.some(function (r) { return Math.min(x + w, r.right) - Math.max(x, r.left) > 2 && Math.min(y + h, r.bottom) - Math.max(y, r.top) > 2; })) last = i;
+      }
+      if (last < 0 || last >= N) return;            // never crossed — or it rests on it, which is the layout's business
+      var blk = tn.block && tn.block !== slide ? tn.block : host, at = (last + 1) / N * MOVE_S;
+      var had = out.filter(function (o) { return o.el === blk; })[0];
+      if (had) had.at = Math.max(had.at, at); else out.push({ el: blk, at: at });
+    });
+    return out;
+  }
+  function absEnd(t) {             // when a tween of the build ends, on the build's own clock
+    var e = t.startTime() + t.totalDuration() / (t.timeScale() || 1), par = t.parent;
+    while (par && par !== api.tl && par.parent) { e = par.startTime() + e / (par.timeScale() || 1); par = par.parent; }
+    return e;
+  }
+  // Forward, the first time: the slide builds while its carried element travels — beside the
+  // build, never inside it. The stand-in stays until every beat that owns the element has landed.
+  function startTravel(moves) {
+    var st = newArrival(false);
+    moves.forEach(function (mv) {
+      var el = liveEl(mv), flip = MOVE_S; if (!el) return;
+      spec.beats.forEach(function (b) {
+        if (b._landed || !b._els) return;
+        b._els.forEach(function (e, i) {
+          if (!(e === el || e.contains(el) || el.contains(e)) || (b._st && b._st[i] > 0)) return;      // (an owner is never in a later step: the planner's rule)
+          // this member's own tweens (a group beat's other members may belong to a later step, minutes away)
+          var end = 0, unit = api.units && api.units[b.id + (b._els.length > 1 ? "#" + (i + 1) : "")];
+          (b._tw || []).forEach(function (t) {
+            var tg = t.targets ? t.targets() : [];
+            if (!tg.some(function (x) { return x && x.nodeType === 1 && (x === e || e.contains(x)); })) return;
+            try { end = Math.max(end, absEnd(t)); } catch (err) {}
+          });
+          if (!end) end = unit ? unit[1] : memberStart(b, i, b._els.length) + Math.max(0.1, +b.dur || 0.4);
+          flip = Math.max(flip, end - (api.t0 || 0));
+        });
+      });
+      addTraveller(st, mv, 0, flip);
+    });
+    if (!st.clones.length) { st.tl.kill(); return; }
+    st.tl.pause(0);
+    arrival = st; api.moveTl = st.tl;
+  }
+  // what a slide has built: the top-level children of #slide that hold anything a beat owns (the
+  // ground, a wash, the footer are no beat's and stay)
+  function builtKids() {
+    var slide = document.getElementById("slide");
+    return [].slice.call(slide ? slide.children : []).filter(function (ch) {
+      return !/^(script|style)$/i.test(ch.tagName) && !ch.hasAttribute("data-motion-standin") && owned.some(function (o) { return ch === o || ch.contains(o); });
+    });
+  }
+  // Shown settled: going back, or forward again into a slide that has already played. Nothing is
+  // built a second time. What the slide has built fades in as one piece (two finished slides
+  // dissolving into each other are two texts on top of each other: the viewer starts this fade
+  // when the outgoing slide is all but gone) — unless the stage brings the slide in whole
+  // (`cover`: a push) — and a carried element travels back to its place here.
+  function arriveSettled(m, moves) {
+    finishArrival(); unleave();
+    if ((m && m.back) || !api.stages || api.restored) toEnd(); else showStage(api.stage);
+    settledIn = true;
+    var st = newArrival(true), n = 0, holds = [];
+    (moves || []).forEach(function (mv) {
+      var tr = addTraveller(st, mv, 0, MOVE_S); if (!tr) return;
+      n += 1;
+      crossedText(mv, tr).forEach(function (c) { var had = holds.filter(function (h) { return h.el === c.el; })[0]; if (had) had.at = Math.max(had.at, c.at); else holds.push(c); });
+    });
+    var fadeIn = function (el, at, dur) {
+      if (st.saved.some(function (sv) { return sv.el === el; })) return;
+      var o = parseFloat(getComputedStyle(el).opacity); if (isNaN(o)) o = 1; if (o < 0.02) return;
+      st.saved.push({ el: el, style: el.getAttribute("style") });
+      st.tl.fromTo(el, { opacity: 0 }, { opacity: o, duration: dur, ease: "power1.out", immediateRender: true }, at);
+    };
+    // text the traveller passes over waits for it (a block that is a top-level child itself simply fades in later)
+    holds.forEach(function (c) { fadeIn(c.el, c.at, 0.16); });
+    if (!(m && m.cover)) builtKids().forEach(function (ch) { fadeIn(ch, 0, ARRIVE_S); });
+    if (st.tl.getChildren().length) { st.tl.pause(0); arrival = st; api.moveTl = st.tl; if (api.stages) postStep(); }
+    else st.tl.kill();
+    post({ type: "entered", first_ms: 0, landed: 0, swapped: 0, ink_ms: arrival ? ARRIVE_INK_MS : 0, moved: n, back: !!(m && m.back) });
+  }
+  // put an element's style attribute back as it was. (Removing it right after a tween wrote to it through
+  // the CSSOM leaves `style=""` behind in Chromium; set first, then remove, is clean — and the end state
+  // must be the static DOM byte for byte.)
+  function putStyle(sv) {
+    if (sv.style == null) { sv.el.setAttribute("style", ""); sv.el.removeAttribute("style"); }
+    else sv.el.setAttribute("style", sv.style);
+  }
+  function finishArrival() {
+    var st = arrival; if (!st) return;
+    arrival = null; api.moveTl = null;
+    try { st.tl.kill(); } catch (e) {}
+    st.clones.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    st.rules.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    st.saved.forEach(putStyle);
+    if (api.stages) postStep();        // the traveller has landed: a settled step may be told now
+  }
+  // The slide being LEFT through a carry cut. What it carries to the neighbour (and what is the
+  // same in the same place there) is swapped for a stand-in and stays; everything else it has
+  // built fades out before the stages dissolve. A finished slide is first put back to its static
+  // DOM (idle motion off: a camera push would have moved the box the stand-in is laid over). A
+  // slide still building is frozen where it is — its content fades from whatever it shows, and
+  // the kept element's stand-in fades up from as much of the element as was on stage.
+  function unleave() {
+    var st = leaveState; if (!st) return;
+    leaveState = null; api.leaveTl = null;
+    try { st.tl.kill(); } catch (e) {}
+    st.clones.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    st.saved.forEach(putStyle);
+    if (st.froze) toEnd();             // left in mid-build: that build is over (it would have ended unseen)
+  }
+  function leave(m) {
+    if (!api.tl || !window.gsap) { post({ type: "left", kept: 0 }); return; }
+    finishArrival(); unleave();
+    var slide = document.getElementById("slide"), st = { clones: [], saved: [], froze: false, tl: window.gsap.timeline({ paused: true }) };
+    stopIdle();
+    if (api.restored || api.tl.progress() >= 1) { restoreAll(); api.restored = true; }
+    else if (!api.tl.paused()) { api.tl.pause(); st.froze = true; }
+    var dur = Math.max(0.05, LEAVE_SHARE * (+m.ms || 200) / 1000);      // over before the stages have dissolved, whatever the frame cadence
+    var nx = spec.carryNext || {};
+    carryWith(m.to).concat(nx.to === m.to ? (nx._keep || []) : []).forEach(function (mv) {
+      var el = liveEl(mv); if (!el || !mv._clone) return;
+      var clone = mv._clone.cloneNode(true), now = shownOpacity(el);
+      slide.appendChild(clone); st.clones.push(clone);
+      var rest = parseFloat(getComputedStyle(clone).opacity); if (isNaN(rest)) rest = 1;
+      st.saved.push({ el: el, style: el.getAttribute("style") }); el.style.visibility = "hidden";
+      if (now < rest - 0.02) st.tl.fromTo(clone, { opacity: now }, { opacity: rest, duration: dur, ease: "power1.out", immediateRender: true }, 0);
+    });
+    builtKids().forEach(function (ch) {
+      var o = parseFloat(getComputedStyle(ch).opacity); if (isNaN(o)) o = 1; if (o < 0.02) return;
+      st.saved.push({ el: ch, style: ch.getAttribute("style") });
+      st.tl.fromTo(ch, { opacity: o }, { opacity: 0, duration: dur, ease: "power1.in", immediateRender: true }, 0);
+    });
+    leaveState = st; api.leaveTl = st.tl;
+    if (m.held) st.tl.pause(0); else st.tl.play(0);
+    post({ type: "left", kept: st.clones.length });
+  }
+  // ── arriving through a cut ────────────────────────────────────────────────
+  // The viewer sends `enter` with the key press, before `play`. Until 2026-12 the incoming slide
+  // faded in with every element still held in its from-state, so the screen washed to an empty
+  // frame between two slides. Now the slide is told where the viewer comes from:
+  //   * what the choreographer found the same in the same place as on that slide (spec.carry.same:
+  //     same role, same box, same words) is landed at once — it never left the screen;
+  //   * what holds its place but changes its words (spec.carry.place: a title or eyebrow at the
+  //     same origin) arrives by a short fade with no travel, as the build starts;
+  //   * a covering cut (a push, a hard cut) brings the whole title tier in with it (spec.lead),
+  //     and where that tier holds nothing readable, the slide's first readable content too.
+  // The build then starts at the first beat that is left. A landed beat's tweens are killed and
+  // its elements put back exactly as the static DOM has them, so the end state is untouched.
+  function landBeats(ids) {
+    var beats = spec.beats.filter(function (b) { return ids.indexOf(b.id) >= 0 && !b._landed && b._els && b._els.length; });
+    if (!beats.length) return [];
+    var els = []; beats.forEach(function (b) { b._els.forEach(function (e) { els.push(e); }); });
+    // a beat that lives inside a landed element (a number inside a carried card) lands with it
+    spec.beats.forEach(function (b) {
+      if (beats.indexOf(b) < 0 && !b._landed && b._els && b._els.length &&
+          b._els.every(function (e) { return els.some(function (h) { return h !== e && h.contains(e); }); })) beats.push(b);
+    });
+    beats.forEach(function (b) { (b._tw || []).forEach(function (t) { t.kill(); }); b._landed = true; });
+    originals.forEach(function (o) { if (els.some(function (h) { return h === o.el || h.contains(o.el); })) restoreOne(o); });
+    return beats;
+  }
+  // How long after the build starts does this slide carry enough to read? An eyebrow is not
+  // enough (three of them measured 0.06 % of the frame in ink); a title line or a paragraph is.
+  // The viewer starts the build that much before the outgoing slide is gone, so the two meet.
+  // Estimated from the resting text boxes: each beat's lines count from the moment they show
+  // (a card's content trails its container), until they add up to 2 % of the slide's area — or
+  // the title shows, which is readable on its own however short it is.
+  function textArea(el) {   // the area of the text lines inside an element, on the resting slide
+    var a = 0; textNodes.forEach(function (tn) { if (el === tn.host || el.contains(tn.host)) tn.rects.forEach(function (r) { a += (r[2] - r[0]) * (r[3] - r[1]); }); }); return a;
+  }
+  function readableArea() { var rb = document.getElementById("slide").getBoundingClientRect(); return 0.02 * rb.width * rb.height; }
+  // A covering cut brings the title tier in with the stage. A slide without a title (a quote under
+  // an eyebrow, a directed scene that opens on its statement) would still slide in as an empty
+  // card: its lead is a label nobody can read from the back of the room. Such a slide brings its
+  // first readable content too — the next beats in time, at most two of them, until a title or
+  // 2 % of the slide in text is on the card. Scene machinery (a travelling token, a spotlight, an
+  // emphasis) is never landed: its tweens own more than their own elements.
+  function landReadable(landed) {
+    var have = 0, titled = false, extra = [], need = readableArea();
+    landed.forEach(function (b) { if (b.role === "title") titled = true; (b._els || []).forEach(function (el) { have += textArea(el); }); });
+    var rest = spec.beats.filter(function (b) { return !b._landed && b._els && b._els.length; })
+      .sort(function (x, y) { return (+x.at || 0) - (+y.at || 0); });
+    for (var i = 0; i < rest.length && extra.length < 2 && !titled && have < need; i++) {
+      var b = rest[i];
+      if (b._landed || b.role === "emphasis" || /^(travel|spotlight|pulse|focus-pull|lift|settle|pop|enter-from)$/.test(b.effect)) continue;
+      landBeats([b.id]).forEach(function (x) { extra.push(x); if (x.role === "title") titled = true; (x._els || []).forEach(function (el) { have += textArea(el); }); });
+    }
+    return extra;
+  }
+  function inkTime(rest, swapped, first) {
+    var need = readableArea();
+    var marks = [];
+    var areaIn = textArea;
+    swapped.forEach(function (b) { (b._els || []).forEach(function (el) { marks.push({ t: first + 0.06, a: areaIn(el) }); }); });
+    rest.forEach(function (b) {
+      var els = b._els || [], dur = Math.max(0.1, +b.dur || 0.4);
+      els.forEach(function (el, i) { marks.push({ t: memberStart(b, i, els.length) + (b.followThrough ? dur * 0.45 + 0.1 : b.effect === "count-up" ? 0.15 : 0.08), a: areaIn(el), title: b.role === "title" }); });
+    });
+    marks.sort(function (x, y) { return x.t - y.t; });
+    var sum = 0;
+    for (var i = 0; i < marks.length; i++) { sum += marks[i].a; if (sum >= need || (marks[i].title && marks[i].a > 0)) return marks[i].t; }
+    return marks.length ? marks[marks.length - 1].t : first;
+  }
+  function enter(m) {
+    if (!api.tl) { post({ type: "entered", first_ms: 0, landed: 0, swapped: 0 }); return; }
+    unleave();
+    // the carry cut (the viewer says so, and only between the planned pair): what travels in from the slide being left
+    var moves = (m && m.carry) ? carryWith(m.from).filter(function (mv) { return mv._clone; }) : [];
+    // Going back — or forward again into a slide that has already played, with something carried in:
+    // the slide is shown settled, never built a second time; only its traveller moves.
+    if ((m && m.back) || ((api.entered || api.restored) && moves.length)) { arriveSettled(m, moves); return; }
+    if (!api.entered) {
+      finishArrival(); settledIn = false;
+      api.entered = true;
+      var c = spec.carry || {}, same = !!(m && m.from && c.from === m.from);
+      // a carried element that is a beat of its own does not build: it is on stage already
+      var own = [];
+      moves.forEach(function (mv) { spec.beats.forEach(function (b) { if (b._els && b._els.length === 1 && b._els[0] === liveEl(mv)) own.push(b.id); }); });
+      var landed = landBeats(((m && m.cover) ? (spec.lead || []) : []).concat(same ? (c.same || []) : []).concat(own));
+      if (m && m.cover) landed = landed.concat(landReadable(landed));
+      var swapped = (same && !(m && m.cover)) ? landBeats(c.place || []) : [];
+      var rest = spec.beats.filter(function (b) { return !b._landed; });
+      // presenter steps: the arrival is the first step and nothing beyond it
+      var stop = null;
+      if (api.stages && api.stages.length > 1) {
+        dropLandedStages();
+        if (api.stages.length > 1) { stop = api.stages[1].start; rest = rest.filter(function (b) { return !b._st || b._st.indexOf(0) >= 0; }); }
+      }
+      var starts = rest.map(function (b) { return api.units && b._top && b._top.length ? Math.min.apply(null, b._top.map(function (t) { return t.startTime(); })) : Math.max(0, +b.at || 0); });
+      var first = rest.length ? Math.min.apply(null, starts) : 0;
+      if (stop !== null) first = rest.length ? Math.min(first, Math.max(0, stop - 0.18)) : Math.max(0, stop - 0.18);
+      swapped.forEach(function (b) { (b._els || []).forEach(function (el) {
+        var o = parseFloat(getComputedStyle(el).opacity); if (isNaN(o)) o = 1;
+        api.tl.fromTo(el, { opacity: 0 }, { opacity: o, duration: stop !== null ? Math.max(0.01, Math.min(0.16, stop - first - 0.005)) : 0.16, ease: "power1.out", immediateRender: true }, first); }); });
+      api.t0 = Math.max(0, first - 0.02);
+      if (moves.length) api.t0 = Math.max(0, first - 0.2 * MOVE_S);     // the rest of the build sets off a fifth of the way into the move
+      // A slide that needs longer to become readable than the cut lasts (five small labels, then
+      // the text 0.8 s in) would leave the screen empty even with its build started at the key
+      // press. It arrives part-built instead: the build starts as far in as it takes for the
+      // readable part to land when the outgoing slide is gone (`meet`, from the viewer).
+      var ink = inkTime(rest, swapped, first), meet = (m && typeof m.meet === "number" && m.meet > 0) ? m.meet / 1000 : null;
+      if (stop !== null) ink = Math.min(ink, stop);
+      if (meet !== null && ink - api.t0 > meet) api.t0 = Math.max(api.t0, ink - meet);
+      if (stop !== null) api.t0 = Math.max(0, Math.min(api.t0, stop - 0.02));      // never past the first pause: `play` must still come to rest on it
+      api.tl.pause(); api.tl.time(api.t0, true);
+      if (api.stages) { api.stage = 0; api.settled = false; }
+      api.arrival = { first_ms: Math.round(first * 1000), landed: landed.length, swapped: swapped.length,
+                      ink_ms: Math.round(Math.max(0, ink - api.t0) * 1000) };
+      if (moves.length) { startTravel(moves); api.arrival.moved = arrival ? arrival.clones.length : 0; }
+    }
+    post(Object.assign({ type: "entered" }, api.arrival));
+    if (api.stages) postStep();
+  }
+  function play() {
+    if (!api.tl || seekT !== null || stepK !== null) return;
+    if (arrival && !arrival.started) { arrival.started = true; arrival.tl.play(); }      // the traveller's own clock (and, on a settled arrival, the content's fade)
+    if (settledIn) return;                                        // shown settled: the slide itself has nothing to play
+    if (api.stages && (api.settled || api.restored)) return;     // a slide waiting on a step, or already at rest: `play` is not a key press
+    // (a slide whose every beat a cut carried in has nothing left to play, and GSAP completes no empty
+    //  timeline: with stepping on the viewer is still told that the slide is at rest)
+    if (api.stages && api.stages.length === 1 && api.tl.duration() - api.tl.time() < 1e-4) { api.settled = true; postStep(); return; }
+    api.tl.play();
+  }
+  // Forward. At rest between two steps: play the next one (it stops by itself at the next pause,
+  // or at the end). While a step is still building: bring it to rest at once — a second press is
+  // never lost and never skips a step the room has not seen.
+  function nextStep() {
+    if (!api.tl) return;
+    if (!api.stages) { if (api.tl.paused()) api.tl.play(); return; }
+    var last = api.stages.length - 1;
+    if (flying()) { var wasSettled = api.settled; finishArrival(); if (wasSettled) return; }   // the carried element lands at once; the press is not a step
+    if (api.settled) {
+      if (api.stage >= last) return;                               // the slide is complete: leaving it is the viewer's move
+      api.stage += 1; api.settled = false; postStep(); api.tl.play();
+    } else if (api.stage >= last) { api.tl.pause(); api.tl.progress(1); }   // (not suppressed: the completion restores the DOM and reports)
+    else { api.tl.pause(); api.tl.time(stageSettle(api.stage), true); api.settled = true; postStep(); }
+  }
+  // Back: the previous settled step, at once (an arrival played backwards reads as an undo).
+  // From the first step there is nothing to go back to here: the viewer goes to the slide before.
+  function prevStep() {
+    if (!api.tl || !api.stages || api.stage <= 0) return;
+    showStage(api.stage - 1);
+  }
+  function showStage(g) {
+    finishArrival(); unleave();
+    var last = api.stages.length - 1;
+    if (g >= last) { toEnd(); return; }
+    if (api.restored) rebuild();           // the slide was put back to its resting DOM: build it again, in the same task (no frame in between)
+    stopIdle(); api.tl.pause(); api.tl.time(stageSettle(Math.max(0, g)), true);
+    api.stage = Math.max(0, g); api.settled = true; postStep();
+  }
   function toEnd() {
+    finishArrival(); unleave();
     stopIdle();
     if (api.tl) { api.tl.pause(); api.tl.progress(1, true); }
-    restoreAll(); api.stepsDone = api.steps;
+    restoreAll(); api.stepsDone = api.steps; api.restored = true;
+    if (api.stages) { api.stage = api.stages.length - 1; api.settled = true; postStep(); }
   }
-  function restart() { if (api.tl) { stopIdle(); restoreAll(); api.stepsDone = 0; api.tl.pause(); api.tl.progress(0); api.tl.play(); } }
+  function restart() {
+    if (!api.tl) return;
+    finishArrival(); unleave(); settledIn = false;
+    if (api.stages) { rebuild(); api.stage = 0; api.settled = false; postStep(); api.tl.play(); return; }
+    stopIdle(); restoreAll(); api.stepsDone = 0; api.tl.pause(); api.tl.progress(0); api.tl.play();
+  }
 
   // ── wiring ────────────────────────────────────────────────────────────────
   if (isStatic) return;   // nothing else happens: no veil was added, DOM untouched
@@ -840,8 +1852,19 @@
     if (!m || m.ns !== NS) return;
     switch (m.type) {
       case "play": build().then(play); break;
+      case "enter": build().then(function () { enter(m); }); break;
+      case "seek": build().then(function () {
+        // the traveller (and a settled arrival's fade) run on a clock of their own: the same t
+        if (arrival) { arrival.tl.pause(); arrival.tl.time(Math.max(0, Math.min(+m.t || 0, arrival.tl.duration())), true); }
+        // (with stepping on the build a cut starts is the first step: it comes to rest at the first pause, as `play` would)
+        if (api.tl && !settledIn) { stopIdle(); api.tl.pause(); api.tl.time(Math.max(0, Math.min((api.t0 || 0) + (+m.t || 0), api.stages ? stageSettle(0) : api.tl.duration())), true); }
+        post({ type: "seeked" }); }); break;
+      case "carry?": build().then(function () { post({ type: "carry", n: api.tl ? carryWith(m["with"]).filter(function (mv) { return mv._clone; }).length : 0 }); }); break;
+      case "leave": build().then(function () { leave(m); }); break;
+      case "seek-leave": if (leaveState) { leaveState.tl.pause(); leaveState.tl.time(Math.max(0, Math.min(+m.t || 0, leaveState.tl.duration())), true); } break;
       case "next-step": nextStep(); break;
-      case "to-end": build().then(toEnd); break;
+      case "prev-step": prevStep(); break;
+      case "to-end": build().then(function () { toEnd(); post({ type: "ended" }); }); break;
       case "restart": build().then(restart); break;
       case "set-static":
         try {
@@ -857,6 +1880,13 @@
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       post({ type: "key", key: e.key, shiftKey: e.shiftKey });
       if (/^(Arrow|Page|Home|End| |Spacebar|Enter|Backspace)/.test(e.key) || e.key === " ") e.preventDefault();
+    });
+  }
+  if (!embedded && stepsOn) {       // a stepped slide opened on its own: the same keys the viewer answers to
+    document.addEventListener("keydown", function (e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^(ArrowRight|ArrowDown|PageDown| |Spacebar)$/.test(e.key)) { e.preventDefault(); if (e.shiftKey) prevStep(); else nextStep(); }
+      else if (/^(ArrowLeft|ArrowUp|PageUp|Backspace)$/.test(e.key)) { e.preventDefault(); prevStep(); }
     });
   }
   build().then(function () { if (!embedded) play(); });

@@ -1,12 +1,12 @@
 ---
 name: svg-reconstruct
 description: |
-  Builds slide diagrams as SVG from computed geometry (20 recipes: donut, pie, gauge, cycle,
-  hub-and-spoke, org chart, funnel, pyramid, process, matrix, venn, roadmap, timeline,
-  flowchart, …) with a render-versus-reference diff loop, instead of hand-tuned path strings.
-  Use for any radial, segmented or repeating-geometry visual, and always when a screenshot
-  must be matched: "rebuild this SVG", "recreate this diagram", "make it look like this
-  screenshot", "the donut/gauge doesn't look right".
+  Builds a slide diagram as an SVG from computed geometry. Use it for any radial, segmented or
+  repeating-geometry visual, and always when a screenshot must be matched: "rebuild this SVG",
+  "recreate this diagram", "make it look like this screenshot", "the donut/gauge doesn't look
+  right". 20 recipes (donut, pie, gauge, cycle, hub-and-spoke, org chart, funnel, pyramid,
+  process, matrix, venn, roadmap, timeline, flowchart, …) and a render-versus-reference diff
+  loop replace hand-tuned path strings.
 license: MIT for the pipeline logic; the design-system pack it drives carries its own terms — see LICENSE.md
 metadata:
   author: Roman Iuferev
@@ -18,7 +18,7 @@ You rebuild reference visualizations as SVG for deck slides — geometry
 computed, never eyeballed; gradients assumed present until proven flat;
 icons reconstructed with real detail; curved/rotated text actually follows
 its arc. This is a specialist sub-skill of `deck-designer`'s "Bespoke SVG
-visuals" step (see `.{PLUGIN}/agents/deck-designer.md`), not a replacement for it:
+visuals" step (see `{PLUGIN}/roles/deck-designer.md`), not a replacement for it:
 deck-designer still owns the slide's chrome, title, and template choice —
 this skill owns the diagram that fills the content area.
 
@@ -51,7 +51,8 @@ parametric-config-first instead of "author inline SVG and eyeball it."
 - **Design-system tokens only** for colors (`svgkit/presets.py`, which resolves them
   from the active pack), the pack's font stack
   for text (the module default), and the existing minimum type sizes
-  (`presets.MIN_LABEL_PX` = 16, `presets.MIN_BODY_PX` = 20). This skill
+  (`presets.MIN_LABEL_PX`, `presets.MIN_BODY_PX`: the pack's `svg.minLabelPx` /
+  `svg.minBodyPx`, never below its `typography.minFontSizePx`). This skill
   produces a diagram that still has to pass `brand-audit` once it's
   embedded in a slide — matching tokens from the start avoids a revision
   loop there.
@@ -65,7 +66,14 @@ parametric-config-first instead of "author inline SVG and eyeball it."
 Identify the diagram type from the reference screenshot, or — for a
 freeform diagram with no reference (a data-driven donut, a generated
 flowchart from a described process) — from the data/labels themselves.
-Check the Recipe Index below. If nothing matches, use `recipes/_generic.md`'s
+Check the Recipe Index below, or list the registered types with their
+one-line uses:
+
+```bash
+python3 "{PLUGIN}/skills/svg-reconstruct/scripts/recipe_brief.py" --list
+```
+
+If nothing matches, use `recipes/_generic.md`'s
 decomposition approach — and if this exact shape recurs a second time,
 graduate it to a real recipe (see README.md "Extending") instead of
 re-improvising.
@@ -95,7 +103,19 @@ eyeballed.
 
 ### 3 · BUILD
 
-Fill in `configs/<name>.json` per the matching `recipes/<type>.md` schema,
+Print the recipe's brief first — its doc (`recipes/<type>.md`: schema,
+build steps, failure checks), the example config to copy and the exact
+build and verify commands, in ≤ 2 KB:
+
+```bash
+python3 "{PLUGIN}/skills/svg-reconstruct/scripts/recipe_brief.py" <type> --deck-dir "<deck>"
+```
+
+`--deck-dir` (inside a deck) puts the deck into the printed build command, so the
+builder takes its colours from the deck's pack rather than the session default.
+
+That is what `deck-designer` is told to run; it replaces reading the
+`svgkit/*.py` sources. Fill in `configs/<name>.json` per that schema,
 then:
 
 ```python
@@ -130,7 +150,7 @@ structural element — reconsider, don't keep nudging numbers past round 6.
 
 **Without a reference (freeform diagram):** there's no pixel target to
 diff against, so `mae` isn't available — the gate is the Design Principles
-checklist above instead. Render the SVG and check it against every bullet
+checklist below instead. Render the SVG and check it against every bullet
 there explicitly (depth, hue variety, label legibility, one focal point,
 deliberate whitespace, restraint, contrast) before moving to REPORT. This
 is not optional just because there's no reference — it's the only check a
@@ -152,8 +172,8 @@ ambiguity; do not silently ship a guess as if it were measured.
 ### 6 · Hand off to deck-designer
 
 The recipe's `build()` returns a path to a standalone `<svg>` document.
-To embed it in a slide's content area (per
-`deck-designer/SKILL.md`'s "Bespoke SVG visuals" host-template pattern):
+To embed it in a slide's content area (the host-template pattern `deck-designer`
+follows, `{PLUGIN}/skills/imprimatur/references/designer-bespoke-svg.md` § How to build one):
 
 1. Open the built SVG file and take everything between `<defs>...</defs>`
    and the closing `</svg>` (or call `svgkit.canvas.fragment()` from the
@@ -169,8 +189,10 @@ To embed it in a slide's content area (per
    sizes correct at the final size) or wrap the fragment in a `<g
    transform="scale(...)">` (acceptable but stroke widths won't scale
    proportionally in older renderers — verify visually).
-4. Run the slide through the normal pipeline: `deck-designer`'s Step 4
-   self-check, then `brand-audit`, then `design-crit` — this
+4. Run the slide through the normal pipeline: the `STATIC PASS/FAIL`
+   verdict the write hook prints on every write, the one `qa.py` batch
+   per chunk that `deck-designer` runs and its stop gate enforces, then
+   the §5 audits (`brand-audit`, `design-crit`, `blind-crit`) — this
    skill's output is not exempt from those gates just because the
    geometry is provably correct. A correct donut can still use an
    off-brand gradient stop or an undersized label.
@@ -196,7 +218,7 @@ To embed it in a slide's content area (per
 | `matrix` | 2x2 quadrant grid with plotted points (BCG-style) |
 | `venn` | 2-3 overlapping translucent circles |
 | `kpi_cards` | Grid of metric cards: big number, label, icon, delta |
-| `bar` / `line` / `pie` / `area` / `radar` / `stacked_bar` | Standard chart shapes — **only** for exact-match image reconstruction; for live-data charts in a deck, prefer `design-system/charts/` (ECharts) instead |
+| `bar` / `line` / `area` / `radar` / `stacked_bar` | Standard chart shapes (and `pie` above) — **only** for exact-match image reconstruction; for live-data charts in a deck, prefer the pack's `{PACK}/charts/` (ECharts) instead |
 
 Full schema + build steps + failure checks for each: `recipes/<type>.md`.
 Runnable example: `configs/example_<type>.json`.
@@ -262,10 +284,11 @@ looking at the rendered SVG, not just the `mae` number.
 Read in this order before reconstructing anything:
 
 1. This file (workflow + hard rules)
-2. `recipes/<type>.md` for the classified type (schema + failure checks)
-3. `configs/example_<type>.json` (a working reference config)
-4. `svgkit/presets.py` (token defaults resolved from the active pack — colors, font, min sizes)
-5. `{PACK}/SKILL.md` if the output is about to be embedded
+2. `scripts/recipe_brief.py <type>` for the classified type — it prints
+   `recipes/<type>.md` (schema + failure checks) and
+   `configs/example_<type>.json` (a working reference config) together
+3. `svgkit/presets.py` (token defaults resolved from the active pack — colors, font, min sizes)
+4. `{PACK}/SKILL.md` if the output is about to be embedded
    in a slide — the brand rules that govern the *slide*, not just the
    diagram, still apply (logo, footer chrome, eyebrow format, etc. are
    untouched by this skill; only the diagram content area is in scope

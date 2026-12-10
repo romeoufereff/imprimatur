@@ -30,30 +30,102 @@ Extra checks: <content-traceability or client-specific rules, if any>         (b
 Report once, in your definition's table format.
 ```
 
-`run_in_background: true` for both; neither modifies files, so they cannot step on each
+in the background, both; neither modifies files, so they cannot step on each
 other. Do not restate the ten frameworks or the nine checks — they are in the agent
 definitions.
 
+## The blind pass
+
+design-crit reads the brief and the plan before it looks, so it can see the intended slide
+instead of the one on screen. `blind-crit` gets the pictures only — a hook denies it every
+read that is not an image or `findings.md` — and it is a separate agent, not a design-crit
+mode, for that reason: its abilities (read, alone) and its lane in `orchestrator_guard.py`
+key on its agent type, which a mode inside design-crit (Bash, a boot that cats the brief)
+could not have.
+
+1. **Render and gate the evidence**, in the turn you spawn the other two auditors:
+   `blind_crit.py render --deck-dir D` → `D/blind/r1/NN-slug.png` at half the canvas, plus
+   the evidence gate (one render per slide, the right size, not blank, no two identical, none
+   older than its slide). Exit 1 = **RECAPTURE**: fix the capture; never spawn on it.
+2. **Spawn** one `blind-crit` per ≤ 14 renders, in the background, prompt =
+   `BLIND · round 1` + the PNG paths. Nothing else: no brief, no messages, no plan.
+3. **Save** its report verbatim to `D/blind/r1/report.md` (several instances: one after the
+   other) and run `blind_crit.py verdict --deck-dir D`. It prints each reading (`SAYS`) beside
+   the brief's `Message:` (`BRIEF`) and flags, by itself, a reading that carries none of the
+   message's figures (not on a cover, closing or divider slide, by the pack's
+   `templateRoles`: their line is a title, a date or a section name). Judge the rest: a reading **matches** when it carries the message's
+   claim — the same subject and the same claim, direction or number; one that names the topic
+   but not the claim, or another claim, is a mismatch. Re-run with `--mismatch 3,7`. "The
+   designer meant it" is not a match: the reading is the evidence.
+4. **The verdict word is the script's**, by the rule in `blind_crit.py` (recapture > revise on
+   any major finding or mismatch > pass). Report it verbatim. Its `revise` slides enter the
+   merged fix list below as must-fix, each mismatch with SAYS and BRIEF quoted side by side;
+   only the user can waive one (§ A blind finding the evidence contradicts). Every verdict is
+   recorded (`gates.blind`): step 6 is done only when the last one is `pass`, so approving
+   every slide does not close a `revise`. A reading whose figures are on no part of its slide
+   is `recapture`: the critic saw no picture (check that its reads return images).
+5. **Re-check after the revision** with a **fresh** instance (one that saw its own verdict
+   anchors on it): `blind_crit.py render --deck-dir D --round 2 --files <touched>` (it adds every
+   slide with an open finding from round 1, touched or not: a re-check scores only what it
+   sees), spawn
+   `blind-crit` with `RECHECK`, the new PNG paths and `D/blind/r1/findings.md` (the critic's
+   own findings, no brief text), save to `D/blind/r2/report.md`, run
+   `blind_crit.py verdict --deck-dir D --round 2 --recheck [--mismatch …]`. Each finding is
+   scored resolved / partial / unresolved (unscored = unresolved), at most three regressions
+   count, and partial or unresolved never recomputes to pass. Round 3 follows the second
+   revision; still `revise` there → escalate (the two-round cap below holds).
+
+Cost: one render per slide (~1 s) and about 1.5 K tokens per image inside the blind critic;
+nothing enters your context but the verdict output.
+
+## A blind finding the evidence contradicts
+
+A critic reading only pictures can misread one ("the middle box is empty" on a box that holds
+its label). The report stays the critic's: never write into `blind/rN/report.md` beyond what the
+critic returned — the verdict script flags a report that names slide source. In order:
+
+1. **Remove the ambiguity by design.** A misreading says what a viewer may miss too: make the
+   element unmistakable (one treatment for the elements of a set, a label that reads at the
+   critic's size, no near-empty shape beside full ones). It is an ordinary revision; a fresh
+   critic re-checks it (step 5). Never invent content to fill a gap the brief leaves open.
+2. **Record the dispute beside the report**, not in it: `blind/rN/disputes.md` — the finding's
+   id, what the source and the render show (a measured fact: the label's text, a pixel sample).
+3. **Only the user waives it.** On their word, a waiver goes in `{DECK}/waivers.json`:
+   `{"check": "blind.major", "slide": "04", "target": "<a piece of the finding>", "reason": "…",
+   "by": "owner"}` (`blind.mismatch` targets a piece of the critic's "says:" reading). The
+   verdict prints it WAIVED and stops counting it; the review page and the export summary list
+   it. With nobody at the keyboard and no such word on record, stop and escalate: never waive
+   for the user.
+
+## Waivers
+
+`qa.py` includes the copy lint and line-break checks. An exception the **owner** accepts goes
+on record in `{DECK}/waivers.json` (check, slide, target, reason — `scripts/waivers.py`; ≤ 5
+per deck, floor checks never), never as a silent edit or an agent's own call.
+
 ## Merge into one revision batch
 
-When both reports land, build one numbered fix list per slide: brand-audit FAILs (always
-fix, exact line + token), design-crit `REVISE` rows you accept (judgment — accept the top
+When the reports land, build one numbered fix list per slide: brand-audit FAILs (always
+fix, exact line + token), blind-crit `revise` slides (always, per § The blind pass), design-crit `REVISE` rows you accept (judgment — accept the top
 finding unless it contradicts the brief; document a decline in `design-decisions.md`
 § Deviations), and any deck-level finding (template swap, re-inserted breather → re-lock the
-plan row and re-run `plan_check.py`). Route per `phase-4-design.md` § Revision routing —
-one designer pass for the whole batch, ≤ 3 fixes per spawn/message, several spawns in
-parallel if the fixes span chunks.
+plan row and re-run `plan_check.py`). Route and re-check per **`fix-routing.md`** (the
+one table for audit findings and review comments) and `phase-4-design.md` § Revision
+routing — one designer pass carrying the whole numbered list, several spawns in parallel
+only if the fixes span chunks and are independent.
 
 ## Re-check discipline
 
-After the designer reports `revised`:
+After the designer reports `revised` (the rule is `fix-routing.md`'s; this is its audit-round
+reading):
 
 - **Script-only re-check** is the default: `qa.py --deck-dir D --files <touched> --json`.
   A token swap, a reworded label, a resized element needs nothing more.
 - **Judgment re-check** only when the finding was judgment-type (logo, eyebrow, focal point,
-  narrative role) **and** the fix changed layout: one targeted `SendMessage` to the auditor
+  narrative role) **and** the fix changed layout: one targeted message to the auditor
   that raised it, with `slide_body.py <slide>` output for that slide only. Never re-spawn an
-  auditor for a re-check; never re-review the whole deck.
+  auditor for a re-check; never re-review the whole deck. The one exception is blind-crit:
+  its re-check is a fresh spawn on the touched slides' new renders (§ The blind pass, 5).
 - **Deck-level tally** after a template swap comes from `plan_check.py`, not a second crit.
 
 **Max 2 revision rounds per deck stage**, and the per-slide cap of 2 cycles still holds — a
@@ -81,6 +153,8 @@ audits cost 20 min per deck for no additional coverage.
 ## Done when
 
 - [ ] Both auditors spawned in the same turn with the header block; both reports in
+- [ ] Blind pass: evidence gate OK, `blind-crit` report saved, `blind_crit.py verdict` word
+      reported verbatim; after a revision, a fresh re-check scored every finding
 - [ ] One merged fix list routed in one designer pass (≤ 2 rounds)
 - [ ] Touched slides re-checked by script (judgment re-check only where warranted)
 - [ ] Deck-level verdict PASS (from `plan_check.py` + design-crit's named tells) or resolved

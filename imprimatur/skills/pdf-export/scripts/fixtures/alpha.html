@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Alpha</title>
+<!-- verify_pdf_export.py fixture: a plain 1920×1080 slide, no pack, no network.
+     test_verify_pdf_export.py copies it into a scratch deck as 01-alpha.html. -->
+<style>
+  html, body { margin: 0; background: #ffffff; }
+  #slide { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+           font-family: Helvetica, Arial, sans-serif; color: #1a1a2e; }
+  .band { position: absolute; left: 0; top: 0; width: 1920px; height: 220px; background: #2f5d8a; }
+  h1 { position: absolute; left: 120px; top: 300px; margin: 0; font-size: 96px; }
+  .card { position: absolute; left: 120px; top: 560px; width: 760px; height: 320px; background: #e8eef5; }
+</style></head>
+<body><div id="slide">
+  <div class="band"></div>
+  <h1>Alpha: the first page</h1>
+  <div class="card"></div>
+</div></body></html>

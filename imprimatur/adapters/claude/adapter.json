@@ -1,0 +1,42 @@
+{
+  "$comment": "The Claude Code adapter: how pipeline.json's neutral roles, abilities and hook events map onto Claude Code. build.py turns it into agents/*.md, hooks/hooks.json and .claude-plugin/plugin.json (generated, committed, checked by build_adapters.py --check). `imprimatur next` prints the `how` lines when `detect` matches the environment it runs in.",
+  "agent": "Claude Code",
+  "detect": {"env": ["CLAUDECODE"]},
+  "builder": "build.py",
+  "role_file": "agents/{role}.md",
+  "model": "inherit",
+  "role_prefix": "imprimatur:",
+  "tools": {
+    "read": ["Read"],
+    "write": ["Write"],
+    "edit": ["Edit"],
+    "shell": ["Bash"],
+    "search": ["Grep", "Glob"]
+  },
+  "builtin_roles": {
+    "source-extract": "Explore"
+  },
+  "how": {
+    "subagents": "start each role with the Agent tool, `subagent_type: \"imprimatur:<role>\"` (the source-extract role: `subagent_type: \"Explore\"`, medium breadth, with its brief's instruction); several at once go out in one turn with `run_in_background: true`. The prompt opens with the header line and gives paths, never content. Continue a live role (a revision of its own slides) with SendMessage.",
+    "orchestrator": "you (the session running the pipeline) do this step; the hooks run the early checks as you go"
+  },
+  "notes": {
+    "blind-read-guard": "On Claude Code a hook enforces this: it denies every `Read` that is not an image or a `findings.md`.",
+    "edit-needs-read": "On Claude Code `Edit` requires a prior `Read` of the file, so this ranged `Read` (with the `offset`/`limit` the script printed) is unavoidable; it is also the only one.",
+    "static-verdict": "On Claude Code a `PostToolUse` hook runs this check after every `Write`/`Edit` on a slide and shows `STATIC PASS <file>` or `STATIC FAIL <file>: <lines>` as a system reminder: read that verdict instead of running the command. If no verdict arrives after an edit, the hook is broken — report that in your summary; the orchestrator can prove it with `scripts/telemetry/hook_probe.py`.",
+    "stop-gate": "On Claude Code a `SubagentStop` hook re-runs `qa.py` on your chunk and blocks your report while anything fails.",
+    "write-guards": "On Claude Code a `PreToolUse` hook blocks any Bash that writes slide HTML or loops over `new_slide.py`, and a read guard blocks the large templates and points you back here."
+  },
+  "events": {
+    "before-shell": {"event": "PreToolUse", "matcher": "Bash"},
+    "before-read": {"event": "PreToolUse", "matcher": "Read"},
+    "before-write": {"event": "PreToolUse", "matcher": "Write"},
+    "after-file-change": {"event": "PostToolUse", "matcher": "Write|Edit", "if_tools": ["Write", "Edit"]},
+    "after-shell": {"event": "PostToolUse", "matcher": "Bash", "if_tools": ["Bash"]},
+    "role-start": {"event": "SubagentStart"},
+    "role-stop": {"event": "SubagentStop"}
+  },
+  "hook_command": "python3 \"${CLAUDE_PLUGIN_ROOT}/<script>\"",
+  "manifest": ".claude-plugin/plugin.json",
+  "manifest_fields": ["name", "displayName", "version", "description", "author", "license", "keywords"]
+}

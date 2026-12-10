@@ -8,7 +8,9 @@ reach every consumer, and did I introduce a token collision while making it?" It
 by the same design as the rest of this skill — it reads only design-system.json,
 tailwind.config.js and the pack's own HTML files, and needs no deck orchestrator installed.
 
-Four checks, each tied to a documented failure mode (see references/amendment-patterns.md):
+Five checks, each tied to a documented failure mode (see references/amendment-patterns.md);
+the fifth — the optional prose layer or evidence tags naming tokens tailwind.config.js no
+longer defines — only runs when the pack has those layers:
 
   1. token collisions   — the same token name defined in more than one Tailwind theme category
                            (colors vs fontSize is the classic one: one wins the cascade silently).
@@ -324,6 +326,33 @@ def gather_targets(pack):
     return targets
 
 
+def check_layer_drift(manifest, canonical):
+    """The optional prose / evidence layers against the canonical tokens (5th check).
+
+    A named rule or a don't that names `<prefix>-<token>` keeps naming it after the token is
+    renamed; evidence tags keep tagging a token that was dropped. Both read as authority, so
+    a stale one is drift like a stale inline config. Packs without the layers pass untouched.
+    """
+    problems = []
+    prefix = (manifest.get("tokens") or {}).get("prefix", "")
+    if not prefix:
+        return problems
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pack_layers
+    defined = set()
+    for kv in canonical.values():
+        defined |= {k[len(prefix) + 1:] for k in kv if k.startswith(prefix + "-")}
+    for ref in sorted(pack_layers.prose_token_refs(manifest, prefix)):
+        if ref not in defined:
+            problems.append(f"design-system.json prose names `{prefix}-{ref}`, which "
+                            f"tailwind.config.js does not define — the rule outlived its token")
+    colors = {k[len(prefix) + 1:] for k in (canonical.get("colors") or {}) if k.startswith(prefix + "-")}
+    sizes = {k[len(prefix) + 1:] for k in (canonical.get("fontSize") or {}) if k.startswith(prefix + "-")}
+    lp, _ = pack_layers.check_evidence(manifest, colors or None, sizes or None)
+    problems += [f"design-system.json {p}" for p in lp]
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(description="Audit an existing HTML design-system pack for drift.")
     ap.add_argument("--pack", required=True)
@@ -383,6 +412,7 @@ def main():
         all_hex_hits += find_hex_hits(text, rel, owned, span)
 
     warnings += check_hex_census(all_hex_hits)
+    problems += check_layer_drift(manifest, canonical)
 
     result = {"pack": pack, "files_scanned": len(targets),
               "problems": problems, "warnings": warnings}

@@ -75,6 +75,11 @@
             "type": "command",
             "if": "Bash(*html2pptx.py*)",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/export_notify.py\""
+          },
+          {
+            "type": "command",
+            "if": "Bash(*export_html.py*)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/export_notify.py\""
           }
         ]
       }

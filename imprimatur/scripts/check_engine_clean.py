@@ -81,7 +81,11 @@ def main():
     # Python plus the shipped SVG example configs. The configs are the fixtures the
     # svg-reconstruct skill tells you to start from, so a stale value there is copied into
     # the next reconstruction exactly as one in code would be.
-    scan = sorted(glob.glob(os.path.join(PLUGIN, "**", "*.py"), recursive=True))
+    # The default pack lives inside the engine folder (1.10) but is brand content, not
+    # engine code: it is never scanned, whatever pack is active.
+    pack_dir = os.path.join(PLUGIN, "design-system") + os.sep
+    scan = sorted(p for p in glob.glob(os.path.join(PLUGIN, "**", "*.py"), recursive=True)
+                  if not p.startswith(pack_dir))
     scan += sorted(glob.glob(os.path.join(PLUGIN, "skills", "svg-reconstruct",
                                           "configs", "*.json")))
 

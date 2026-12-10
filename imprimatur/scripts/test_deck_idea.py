@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Tests for the deck idea, its anchor and the swap test, and the titles-only read.
+
+plan_check.py: a deck-brief.md with the three lines filled and a swap test that "breaks"
+passes; a missing line, a template placeholder, or a swap test the idea survives ("a style,
+not an idea") each FAIL naming the line; a deck with no deck-brief.md is not judged on it.
+The shipped template's filled example and the eval fixture brief must themselves pass.
+
+narrative_brief.py --titles: each brief's Message: line, in order (the heading when a brief
+has none); --titles --built: the first <h1>/<h2> of each built slide, "(no title)" when none.
+
+Usage:  python3 scripts/test_deck_idea.py
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = os.path.dirname(HERE)
+results = []
+
+DECISIONS = """# Design decisions
+## Locked choices
+- accent: primary
+## Slides
+| # | File | Template | Visual | Focal | Status |
+|---|---|---|---|---|---|
+| 1 | 01-cover.html | 01-cover | none | title | planned |
+| 2 | 02-a.html | 06-title-body | bespoke | diagram | planned |
+| 3 | 03-b.html | 03-divider | none | title | planned |
+"""
+
+IDEA = """# Deck Brief — Test
+## Intake
+- **Audience:** executive
+## Idea
+- **Deck idea:** Every night the warehouse waits for the 22:00 load is a day of late replenishment.
+- **Anchor:** Nordwind restocks 140 stores from one overnight batch that lands after the trucks are loaded.
+- **Swap test:** breaks — without Nordwind's single overnight load and its truck schedule there is no lost day to win back.
+"""
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  — {detail}" if detail and not ok else ""))
+
+
+def run(script, *args):
+    p = subprocess.run([sys.executable, os.path.join(HERE, script), *args], capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+def plan(tmp, name, brief):
+    deck = os.path.join(tmp, name)
+    os.makedirs(deck)
+    open(os.path.join(deck, "design-decisions.md"), "w").write(DECISIONS)
+    if brief is not None:
+        open(os.path.join(deck, "deck-brief.md"), "w").write(brief)
+    return run("plan_check.py", "--deck-dir", deck, "--variance", "low", "--breather", "01-cover,03-divider")
+
+
+def test_plan_check(tmp):
+    rc, out = plan(tmp, "ok", IDEA)
+    check("idea + anchor + swap test that breaks → PASS", rc == 0 and "PASS" in out, out)
+    rc, out = plan(tmp, "none", None)
+    check("no deck-brief.md → not judged on the idea", rc == 0, out)
+    rc, out = plan(tmp, "no-anchor", re.sub(r"^- \*\*Anchor:\*\*.*\n", "", IDEA, flags=re.M))
+    check("missing Anchor: → FAIL naming it", rc == 1 and "no Anchor: line" in out, out)
+    rc, out = plan(tmp, "placeholder", IDEA.replace(
+        "Every night the warehouse waits for the 22:00 load is a day of late replenishment.",
+        "<one sentence: the angle only this deck can take>"))
+    check("template placeholder in Deck idea: → FAIL", rc == 1 and "no Deck idea: line" in out, out)
+    rc, out = plan(tmp, "style", IDEA.replace("breaks — without", "survives — it would work for any retailer; without"))
+    check("a swap test the idea survives → FAIL: a style, not an idea",
+          rc == 1 and "a style, not an idea" in out, out)
+
+
+def test_shipped_briefs(tmp):
+    tpl = open(os.path.join(PLUGIN, "skills", "imprimatur", "templates", "deck-brief-template.md")).read()
+    blocks = re.findall(r"```markdown\n(.*?)```", tpl, re.S)
+    filled = blocks[-1] if blocks else ""
+    rc, out = plan(tmp, "tpl-filled", filled)
+    check("the template's filled example passes its own check", rc == 0, out)
+    rc, out = plan(tmp, "tpl-blank", blocks[0] if blocks else "")
+    check("the template's blank form fails until filled", rc == 1 and "no Deck idea: line" in out, out)
+    fixture = open(os.path.join(PLUGIN, "skills", "imprimatur", "evals", "stage-designer", "deck-brief.md")).read()
+    rc, out = plan(tmp, "eval-fixture", fixture)
+    check("the eval fixture brief carries an idea that passes", rc == 0, out)
+
+
+def test_titles(tmp):
+    deck = os.path.join(tmp, "titles")
+    os.makedirs(deck)
+    open(os.path.join(deck, "narrative-outline.md"), "w").write("""# Narrative Outline — T
+Framework: SCQA — x
+Arc: x
+
+## SLIDE 1: Cover
+Message:    "Nordwind loses a selling day to every overnight load"
+Structure:  cover
+## SLIDE 2: The gap
+Structure:  two columns
+## SLIDE 3: Closing
+Message:    [Two decisions unlock the pilot in January]
+""")
+    rc, out = run("narrative_brief.py", "--deck-dir", deck, "--titles")
+    want = ["01  Nordwind loses a selling day to every overnight load", "02  The gap",
+            "03  Two decisions unlock the pilot in January"]
+    check("--titles: each Message: in order, the heading when none, quotes stripped",
+          rc == 0 and out.strip().splitlines() == want, out)
+    open(os.path.join(deck, "01-cover.html"), "w").write(
+        "<html><head><title>x</title></head><body><h1>Nordwind loses<br>a selling day</h1><h2>sub</h2></body></html>")
+    open(os.path.join(deck, "02-gap.html"), "w").write("<html><body><p>no heading</p></body></html>")
+    rc, out = run("narrative_brief.py", "--deck-dir", deck, "--titles", "--built")
+    check("--titles --built: first <h1> per slide, '(no title)' when none",
+          rc == 0 and out.strip().splitlines() == ["01  Nordwind loses a selling day", "02  (no title)"], out)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        test_plan_check(tmp)
+        test_shipped_briefs(tmp)
+        test_titles(tmp)
+    print(f"\n{results.count(True)}/{len(results)} passed")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -27,8 +27,29 @@ auditor judges values, not template choice — neither needs the list, and both
 re-read their boot on every turn (2026-10-04 measurement: 9,850 B vs the "~2 KB"
 the agent definitions promised).
 
+The pack's optional prose layer (`design-system.json` → `prose`: character, named
+rules, do's and don'ts, known gaps, elevation ladder) is printed as `## Pack rules`,
+capped at PROSE_BUDGET bytes so the designer boot stays inside its ≤ 3.5 KB budget;
+whatever does not fit is counted and pointed at, never silently dropped. `--prose`
+prints only that layer, uncapped (design-crit cites the rules by name from it).
+A pack without the block prints nothing extra — the brief is byte-identical.
+
+The pack's `diagram` block, when it has one, is printed as `## Diagram vocabulary`: the
+decision colour (`decisionRole`, default `accent`), its tint, and what the colour means in
+this pack (`decisionMeaning`, optional). That meaning is one pack's convention, so the
+critics read it from here instead of carrying it in their own prompts; a pack that declares
+no meaning leaves it to each deck's legend. `--prose` prints this section too (design-crit's
+boot reads only that form). A pack without a `diagram` block prints nothing extra.
+
+Pack resolution is `ds_config.load()`'s: `--design-system`, else the deck's own
+`deck-state.json` → `design_system` (`--deck-dir`, else $DECK, else the cwd), else
+$DECK_DESIGN_SYSTEM, else the default pack. An agent's Bash call runs from the session's
+cwd with no $DECK exported, so in a deck context pass `--deck-dir "$DECK"`: without it the
+brief describes the session's default pack, not the deck's (2026-12-01: design-crit on an
+ACME-pinned deck reported "the pack declares no named rules" from the EPAM pack's brief).
+
 Usage:
-    pack_brief.py [--design-system PATH] [--no-templates]
+    pack_brief.py [--deck-dir DECK | --design-system PATH] [--no-templates] [--prose]
 """
 import argparse
 import glob
@@ -67,14 +88,127 @@ def extract_line(text, prefix):
     return None
 
 
+# Bytes the prose layer may add to the brief. The designer boot is promised ≤ 3 KB and
+# tested at ≤ 3.5 KB; the token/type part of a public pack's brief is ~1.5 KB, so the
+# layer gets what is left with headroom. Order is priority: named rules (the critic cites
+# them), known gaps (so nobody invents around them), don'ts, character, elevation.
+PROSE_BUDGET = 1550
+
+
+def _clip(text, n):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def prose_lines(ds, budget=PROSE_BUDGET):
+    """The pack's prose layer as brief lines, or [] when the pack declares none.
+
+    With a budget, each entry is clipped to one line and entries that do not fit are
+    counted in a closing pointer line. budget=None prints everything in full.
+    """
+    prose = ds.get("prose")
+    if not isinstance(prose, dict) or not prose:
+        return []
+    full = budget is None
+    entries = []  # (section, line)
+    for r in prose.get("namedRules") or []:
+        if not isinstance(r, dict) or not r.get("name"):
+            continue
+        enf = r.get("enforcedBy") or []
+        enf = [enf] if isinstance(enf, str) else enf
+        line = f"{r['name']}: {r.get('rule', '')}"
+        if full and r.get("why"):
+            line += f" Why: {r['why']}"
+        line = "  - " + (line if full else _clip(line, 160))
+        if enf and full:  # what enforces a rule matters to the critic, not the designer
+            line += f" [{', '.join(enf)}]"
+        entries.append(("Named rules", line))
+    for d in prose.get("dos") or []:
+        if not isinstance(d, dict):
+            continue
+        if full:
+            entries.append(("Do / don't", f"  - Do: {d.get('do', '')} | Don't: {d.get('dont', '')}"
+                            + (f" Why: {d['why']}" if d.get("why") else "")))
+        elif d.get("dont"):
+            why = f" — {d['why']}" if d.get("why") else ""
+            entries.append(("Do / don't", "  - " + _clip(f"Don't {d['dont'].rstrip('.')}{why}", 140)))
+    gaps = [g for g in prose.get("knownGaps") or [] if g]
+    if gaps:
+        entries.insert(sum(1 for s, _ in entries if s == "Named rules"),
+                       ("Known gaps", "  " + (" · ".join(g.rstrip(".") for g in gaps) if full
+                                       else _clip(" · ".join(g.rstrip(".") for g in gaps), 200))))
+    if prose.get("character"):
+        entries.append(("Character", "  " + (prose["character"] if full else _clip(prose["character"], 170))))
+    elev = [e for e in prose.get("elevation") or [] if isinstance(e, dict) and e.get("level")]
+    if elev:
+        entries.append(("Elevation", "  " + " < ".join(
+            f"{e['level']} ({e.get('build', '')})" for e in elev)))
+
+    out, used, cut = ["## Pack rules (design-system.json → prose; cite a rule by name)"], 0, 0
+    order = ["Character", "Named rules", "Do / don't", "Known gaps", "Elevation"]
+    kept = []
+    for sec, line in entries:
+        cost = len(line) + 1 + (len(sec) + 4)
+        if not full and used + cost > budget:
+            cut += 1
+            continue
+        used += cost
+        kept.append((sec, line))
+    for sec in order:
+        rows = [l for s, l in kept if s == sec]
+        if rows:
+            out.append(f"{sec}:")
+            out += rows
+    if cut:
+        out.append(f"  (+{cut} more — `pack_brief.py --prose` prints the whole layer)")
+    return out
+
+
+def diagram_lines(ds):
+    """The pack's diagram vocabulary as brief lines, or [] when it declares no `diagram` block."""
+    d = ds.get("diagram")
+    if not isinstance(d, dict) or not d:
+        return []
+    tokens = ds.tokens()
+    roles = ds.get("roles", {}) or {}
+
+    def show(role):
+        tok = roles.get(role) if isinstance(roles.get(role), str) else None
+        hexv = tokens.get(tok) if tok else None
+        return f"{role}" + (f" = {hexv}" if hexv else "")
+
+    role = d.get("decisionRole", "accent")
+    tint = d.get("decisionTintRole")
+    meaning = (d.get("decisionMeaning") or "").strip()
+    out = ["## Diagram vocabulary (design-system.json → diagram)",
+           f"  decision colour: {show(role)}" + (f" · tint {show(tint)}" if tint else ""),
+           f"  it means: {meaning}" if meaning else
+           "  it means: (not declared by this pack — the deck's own legend says; it must mean "
+           "that one thing on every slide)",
+           f"  connectors: {d.get('connectorRole', 'primary')} · exception paths dashed "
+           f"{d.get('exceptionRole', 'muted')} · ≤ {d.get('maxPanelStyles', 3)} panel styles"]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
-    ap.add_argument("--design-system", default=None)
+    ap.add_argument("--design-system", default=None, help="Override the pack (beats --deck-dir)")
+    ap.add_argument("--deck-dir", default=None,
+                    help="Deck folder: its deck-state.json 'design_system' selects the pack "
+                         "(same resolution as ds_config.py --deck-dir)")
     ap.add_argument("--no-templates", action="store_true",
                     help="Omit the ## Templates index (designer / auditor boot — only the planner needs it)")
+    ap.add_argument("--prose", action="store_true",
+                    help="Print only the pack's prose layer, in full (design-crit)")
     args = ap.parse_args()
 
-    ds = load(args.design_system)
+    ds = load(args.design_system, deck_dir=args.deck_dir)
+    if args.prose:
+        lines = prose_lines(ds, budget=None) or [
+            "## Pack rules", "  (not declared by this pack — no named rules to cite)"]
+        dl = diagram_lines(ds)
+        print("\n".join(lines + ([""] + dl if dl else [])))
+        return
     skill_path = os.path.join(ds.root, "SKILL.md")
     skill_text = open(skill_path, encoding="utf-8").read() if os.path.isfile(skill_path) else None
 
@@ -142,6 +276,13 @@ def main():
     if not canonical and not brand_note:
         lines.append("  (not declared)")
     lines.append("")
+
+    pl = prose_lines(ds)
+    if pl:
+        lines += pl + [""]
+    dl = diagram_lines(ds)
+    if dl:
+        lines += dl + [""]
 
     # Template index — every template on disk, grouped as base + its variants, with the
     # one-line description from the pack's SKILL.md table when there is one, and the

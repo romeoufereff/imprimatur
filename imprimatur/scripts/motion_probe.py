@@ -37,7 +37,10 @@ with sync_playwright() as pw:
         # the focal element (the emphasis target): a flicker on one title is invisible to a whole-frame
         # mean, so its box is measured at full resolution on its own
         focal = page.evaluate("""() => { const m = window.__imprimaturMotion; const e = m.spec && m.spec.emphasis; if (!e || !e.sel) return null;
-            const el = document.querySelector(m.toSelector(e.sel)); if (!el) return null; const r = el.getBoundingClientRect();
+            // (the element the runtime resolved before it built anything: a travel token inserted since shifts positional selectors)
+            const b = (m.spec.beats || []).find(x => x.role === 'emphasis' && Array.isArray(x._els) && x._els.length);
+            let el = b ? b._els[0] : null; if (!el) try { el = document.querySelector(m.toSelector(e.sel)); } catch (err) {}
+            if (!el) return null; const r = el.getBoundingClientRect();
             return {x: Math.max(0, r.left - 4), y: Math.max(0, r.top - 4), w: Math.min(1920, r.width + 8), h: Math.min(1080, r.height + 8)}; }""")
         frames = []; focals = []; t0 = time.time()
         while (time.time() - t0) * 1000 < total + 2500:

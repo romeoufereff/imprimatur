@@ -15,7 +15,7 @@ Resolution order:
      is found from `deck_dir=`, else $DECK, else `--deck-dir`/`--files`/any path argument
      on the command line (walking up to the nearest deck-state.json), else the cwd.
   3. $DECK_DESIGN_SYSTEM        — the machine-wide default pack
-  4. <repo>/imprimatur-design-system — the pack shipped alongside the engine
+  4. <engine root>/design-system  — the pack shipped inside the engine folder
 
   (2) exists because hooks and scripts run in the SAME process environment for every deck
   on the machine: with only (3) a client deck built while the env named the EPAM pack had
@@ -44,8 +44,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _paths import plugin_root, default_pack  # noqa: E402
 
 PLUGIN_ROOT = plugin_root(__file__)
-# The pack ships as a sibling folder of the plugin, not inside it, so that the
-# engine and the brand content stay separable even though they travel together.
+# The default pack ships inside the engine folder (`design-system/`), so an agent that
+# installs only that folder still has one. It stays a separate folder with its own
+# manifest: the engine never reads a brand value from anywhere but the pack.
 DEFAULT_DS = default_pack(__file__)
 MANIFEST_NAME = "design-system.json"
 
@@ -158,6 +159,33 @@ class DesignSystem:
     @property
     def templates_dir(self):
         return self.path(self.get("tokens.templatesDir", "templates"))
+
+    def template_stems(self):
+        """Every template stem (file name without .html) the pack ships, in name order."""
+        import glob as _glob
+        return [os.path.splitext(os.path.basename(p))[0]
+                for p in sorted(_glob.glob(os.path.join(self.templates_dir, "*.html")))]
+
+    def pick_template(self, role):
+        """One template stem for a structural role, from THIS pack: the first
+        `templateRoles.<role>` entry that exists on disk, else a guess from the names —
+        `cover`: the first stem whose name says cover, else the first template; any other
+        role: the first template that is not a cover or closing. Engine tests and evals
+        that need "some content template" ask here instead of naming one pack's file,
+        which is how `02-content-bullets` ended up hardcoded in tests that then failed on
+        every pack that was not EPAM's (2026-10-28). None when the pack has no templates."""
+        stems = self.template_stems()
+        if not stems:
+            return None
+        roles = self.get("templateRoles") or {}
+        for stem in roles.get(role) or []:
+            if stem in stems:
+                return stem
+        covers = set(roles.get("cover") or []) | {s for s in stems if "cover" in s.lower()}
+        if role == "cover":
+            return next((s for s in stems if s in covers), stems[0])
+        closings = set(roles.get("closing") or []) | {s for s in stems if "clos" in s.lower()}
+        return next((s for s in stems if s not in covers and s not in closings), stems[0])
 
     @property
     def fonts_dir(self):
@@ -503,8 +531,8 @@ def load(explicit=None, deck_dir=None):
 
 def _print_header(ds, deck_dir):
     """WP8: the ready-to-paste boot-sequence block every spawn prompt and
-    SendMessage carries as its first line, so a fresh agent never has to
-    `find` / `ls ~/.claude/plugins` its way to the plugin, pack, or deck.
+    every message that continues a role carries as its first line, so a fresh
+    agent never has to `find` its way to the plugin, pack, or deck.
     """
     deck_abs = os.path.abspath(deck_dir) if deck_dir else "<unset>"
     print(f"PLUGIN={PLUGIN_ROOT} · PACK={ds.root} · DECK={deck_abs} · DS_NAME={ds.name}")

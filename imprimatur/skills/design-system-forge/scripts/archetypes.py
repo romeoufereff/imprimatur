@@ -251,6 +251,49 @@ def _closing(ctx):
     ])
 
 
+def _hero_still(ctx):
+    # One pre-rendered still fills the slide; the headline lives in a DECLARED text-safe
+    # rectangle on the quiet side (check_hero.py holds the title inside it and samples its
+    # contrast against the pixels actually under it). The slot ships empty on the deep ground:
+    # the forge does not know the brand's imagery. Fill it with a data: URI ≤ heroStill.maxBytes
+    # (render_still.py draws an on-brand placeholder from the pack's own roles).
+    ground = ctx.c("deep", "bg") or ctx.c("primary", "bg")
+    on_dark = ctx.c("white") or ctx.c("surface") or ctx.c("muted-soft")
+    w = round((ctx.w - ctx.edge * 2) * 0.52)
+    h_title = ctx.block_h("hero", lines=2)
+    h = ctx.block_h("eyebrow") + 24 + h_title + 32 + ctx.block_h("lead", lines=2)
+    band = round(ctx.h * 0.09)              # slide-base's footer chrome keeps its own ground below the still
+    top = ctx.h - band - round(ctx.h * 0.06) - h
+    return "\n".join([
+        f'  <div data-hero-still role="img" aria-label="Hero still" class="absolute left-0 top-0 right-0 bottom-[{band}px] {ground}"></div>',
+        f'  <div data-text-safe class="absolute left-[{ctx.edge}px] top-[{top}px] w-[{w}px] h-[{h}px]">',
+        f'    <div class="{ctx.step("eyebrow")} {on_dark} uppercase tracking-[0.22em] mb-[24px]">Section or client name</div>',
+        f'    <h1 class="{ctx.step("hero")} {on_dark}">The headline over the still</h1>',
+        f'    <p class="{ctx.step("lead")} {on_dark} mt-[32px]">One supporting line, inside the same quiet rectangle.</p>',
+        "  </div>",
+    ])
+
+
+def _thesis_spotlight(ctx):
+    # One sentence, one emphasised word. The spotlight frame (an underline in the primary role)
+    # sits under that word in the static DOM, so print and PPTX carry the emphasis; with motion
+    # on, the director's `spotlight` beat walks the frame across the sentence to it, once.
+    cur = Cursor(round(ctx.h * 0.28))
+    y = cur.take(ctx.block_h("title", lines=3), gap=48)
+    bar = ctx.c("primary", "bg") or ctx.c("ink", "bg")
+    return "\n".join([
+        f'  <div class="absolute left-[{ctx.edge}px] top-[{y}px] w-[{round((ctx.w - ctx.edge * 2) * 0.85)}px]">',
+        f'    <p data-spotlight class="{ctx.step("title")} {ctx.c("ink")}">The one sentence the room should '
+        f'<span class="relative">remember<span data-spotlight-frame aria-hidden="true" '
+        f'class="absolute left-0 right-0 bottom-[-6px] h-[{max(4, round(ctx.px("title") / 10))}px]">'
+        f'<span data-bracket="u" class="absolute inset-0 {bar}"></span></span></span>.</p>',
+        "  </div>",
+        f'  <div class="absolute left-[{ctx.edge}px] top-[{cur.y}px] w-[{round((ctx.w - ctx.edge * 2) * 0.6)}px]">',
+        f'    <p class="{ctx.step("body")} {ctx.c("body")}">The evidence for it, in one line.</p>',
+        "  </div>",
+    ])
+
+
 ARCHETYPES = [
     # Gradient slots belong only to layouts whose text is styled for a dark ground. The
     # cover sets its headline in the ink role, which is picked to sit on the light surface.
@@ -260,6 +303,8 @@ ARCHETYPES = [
     ("04-statement", "One idea, large, with room around it.", _statement, None),
     ("05-metrics", "Three measures as equal cards.", _metrics, None),
     ("06-closing", "Next steps and the ask.", _closing, None),
+    ("07-hero-still", "Title over one pre-rendered still, headline in a declared text-safe rectangle.", _hero_still, None),
+    ("08-thesis-spotlight", "One sentence; the emphasised word carries the spotlight frame.", _thesis_spotlight, None),
 ]
 
 

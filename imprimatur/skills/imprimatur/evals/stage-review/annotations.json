@@ -1,0 +1,58 @@
+{
+  "deck": "stage-review",
+  "created": "2026-12-01T10:30:00Z",
+  "annotations": [
+    {
+      "id": "a1",
+      "slide_file": "01-day-old.html",
+      "slide_index": 1,
+      "scope": "element",
+      "selector": "#slide > div:nth-of-type(3) > h2",
+      "tag": "h2",
+      "classes": "text-acme-title text-acme-ink font-acme font-semibold",
+      "text_snippet": "Current situation",
+      "comment": "This title only names the topic. Make it say what the three columns prove.",
+      "status": "open"
+    },
+    {
+      "id": "e1",
+      "kind": "edit",
+      "slide_file": "02-stock-outs.html",
+      "slide_index": 2,
+      "scope": "element",
+      "selector": "#slide > div:nth-of-type(3) > p:nth-of-type(1)",
+      "selector_matches": 1,
+      "tag": "p",
+      "classes": "text-acme-body-sm text-acme-body font-acme",
+      "text_snippet": "of fresh lines are empty when the doors open, twice the ambient rate of 2.0%.",
+      "decl": {"font-size": "34px", "line-height": "1.4"},
+      "intent": [{"prop": "font-size", "was": "28px", "now": "34px", "note": "type step -> acme-lead (28px -> 34px)"}],
+      "comment": "Direct edit — type step -> acme-lead (28px -> 34px)",
+      "status": "open"
+    },
+    {
+      "id": "a2",
+      "slide_file": "02-stock-outs.html",
+      "slide_index": 2,
+      "scope": "element",
+      "selector": "#slide > div:nth-of-type(3) > p:nth-of-type(2)",
+      "tag": "p",
+      "classes": "text-acme-caption text-acme-muted font-acme mt-8",
+      "text_snippet": "Source: store shelf audits, trailing 13 weeks, all 140 stores.",
+      "comment": "Set this source line at 16px so it reads as a footnote and stops competing with the caption.",
+      "status": "open"
+    },
+    {
+      "id": "a3",
+      "slide_file": "03-approval.html",
+      "slide_index": 3,
+      "scope": "element",
+      "selector": "#slide > div:nth-of-type(7) > p:nth-of-type(3)",
+      "tag": "p",
+      "classes": "inline-block mt-6 px-4 py-1 bg-acme-primary text-acme-label text-acme-white font-acme",
+      "text_snippet": "Runs on its own",
+      "comment": "Send runs on its own, but its tag is filled blue like the manager's step, and the legend says blue means a manager decides. Make it look like the other automatic steps.",
+      "status": "open"
+    }
+  ]
+}

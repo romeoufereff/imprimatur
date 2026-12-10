@@ -28,23 +28,29 @@ Full procedure: `{PLUGIN}/skills/deck-review/SKILL.md`.
    This is what tells a resumed session — and `export_gate.py` — that the review round
    happened rather than being skipped.
 
-2. **Read `annotations.json`** when the user says they are done. It carries written comments
+2. **Record the facts, then read `annotations.json`** when the user says they are done.
+   First `python3 "{PLUGIN}/scripts/fact_record.py" --deck-dir "<deck>" --before` — every
+   title, figure and name, per slide, before anything is changed (it refuses a new baseline
+   while the previous round's check is unsettled). The annotations carry written comments
    and `kind:"edit"` direct manipulations. **Run `apply_edits.py --deck-dir "<deck>"` first**
    so staged edits are materialised — until then the slide files show the pre-edit design.
-   Promote each edit into real source (tokens/classes) per deck-review §2, resolve it, re-run
-   the applier so its override drops out. Then route the round as **one batch**:
-   - **up to 3 text-only comments** — apply them yourself with `Edit` (the static verdict
-     arrives with each edit), then `qa.py --files <touched> --json`; no designer spawn;
-   - **everything else** — targeted asks (resize / recolour / move / remove) and structural
-     asks (new layout, split slide, add a visual, reorder) alike go to **one** designer
-     spawn or `SendMessage` per `phase-4-design.md` § Revision routing, carrying the whole
-     numbered list (split across parallel spawns only when fixes span chunks and are
-     independent). Then `qa.py` on the touched slides; both auditors' judgment rows via
-     targeted `SendMessage` only where layout changed.
+   Then route the round — comments and staged edits together — as **one batch** by
+   **`fix-routing.md`**: up to 3 text-only comments are your own edits; every targeted or
+   structural ask, and every staged edit to promote into real source (deck-review §2), goes
+   in one designer pass carrying the whole numbered list; re-checks are
+   `qa.py --files <touched> --json`, with an auditor's judgment rows only where layout
+   changed. After the promotions, re-run the applier so the promoted overrides drop out.
    The orchestrator never rebuilds a slide itself. The audit that produced this rule found a
    review round done "by hand" in the main session: 51 slide Edits, 32 render reads, four
    designer spawns for the same slide, and a session that ended at 614 K context.
    Mark each annotation `resolved` (one-line note) or `declined` (reason).
+   Then `fact_record.py --deck-dir "<deck>" --check`: a title, figure or name that is gone or
+   altered fails it until restored or explained — one reason per item (`echo "<why>" |
+   fact_record.py --deck-dir "<deck>" --reason <id>`; a removed slide takes one
+   `--reason-slide`). A comment that asked for the change is a reason, quoted with its id
+   ("Review comment a3 asked to drop the cost figure from the title"); boilerplate is refused.
+   Moved items are reported, not failed. `export_gate.py` blocks export while the last check
+   failed or the slide text changed after it.
 
 3. **Regenerate the harness** and ask for a re-review. Loop until **zero open comments** and
    the user accepts. Before calling the deck review-clean,
@@ -72,5 +78,7 @@ Full procedure: `{PLUGIN}/skills/deck-review/SKILL.md`.
 - [ ] Harness generated and handed over (or fast-track recorded per §1)
 - [ ] `deck-state.json` carries `review.offered: true` (or `review.fast_track: true`)
 - [ ] Every annotation `resolved` or `declined`-with-reason (zero `open`); `apply_edits.py --check` exits 0
-- [ ] Touched slides re-checked (script for targeted edits; judgment rows for structural changes)
+- [ ] `fact_record.py --check` passes on the round's last change (every lost or altered item restored or explained)
+- [ ] Touched slides re-checked per `fix-routing.md` (script; judgment rows only where layout changed)
+- [ ] Each re-checked slide back to `approved` (`log_slide.py --deck-dir "<deck>" --n <n> --status approved`), and a final whole-deck `qa.py --deck-dir "<deck>"` passes on the files as they now are — the export door refuses a slide not approved and a QA pass older than the last edit
 - [ ] User explicitly accepts; ready to ask PDF / PPTX / both
