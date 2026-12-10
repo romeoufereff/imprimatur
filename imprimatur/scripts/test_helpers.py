@@ -220,6 +220,23 @@ def main():
               dev_lines() == ["- 06: legacy one", "- 06: dev six second, revised"], str(dev_lines()))
         p = run([ls, "--deck-dir", deck, "--append"])
         check("log_slide: --append without --deviation is rejected", p.returncode != 0)
+
+        # ── log_slide.py: a status change alone keeps the slide's row (1.10.1) ──
+        def row(n):
+            dd = open(os.path.join(deck, "design-decisions.md"), encoding="utf-8").read()
+            return next((l for l in dd.splitlines() if l.startswith(f"| {n:02d} |")), None)
+        before = row(6)
+        p = run([ls, "--deck-dir", deck, "--n", "6", "--status", "approved"])
+        st = {s["n"]: s for s in json.load(open(os.path.join(deck, "deck-state.json")))["slides"]}
+        check("log_slide: --n 6 --status approved alone changes only the status, in both files",
+              p.returncode == 0 and before and row(6) == before.replace("| written |", "| approved |")
+              and st[6]["status"] == "approved" and st[6]["template"] == "01-cover" and st[6]["visual"] == "none",
+              (p.stderr[-300:], before, row(6), st.get(6)))
+        open(os.path.join(deck, "09-t9.html"), "w").write("<html></html>")
+        p = run([ls, "--deck-dir", deck, "--n", "9", "--status", "approved"])
+        check("log_slide: a status change for a slide with no row yet still asks for its template, visual, focal",
+              p.returncode != 0 and "no row" in p.stderr and row(9) is None, p.stderr[-300:])
+        os.remove(os.path.join(deck, "09-t9.html"))
         for n in (1, 6, 7):
             os.remove(os.path.join(deck, f"{n:02d}-t{n}.html"))
 

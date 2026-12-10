@@ -10,7 +10,9 @@ Do not proceed unless §9 is clear: a review round is on record (`review.offered
 way, and the user has accepted. If a comment is still open, return to §9; if no review round
 is recorded, §9 has not happened — run it. All but the acceptance are mechanical: every
 exporter runs the door at entry and refuses with the reason and the command that fixes it
-(`bin/imprimatur check export --deck-dir <deck>` runs the same door on its own, and
+(`bin/imprimatur check export --deck-dir <deck>` runs the same door on its own,
+`bin/imprimatur export pdf|pptx|html --deck-dir <deck> [--output <file>]` runs an exporter and
+its verify in one command, and
 `export_gate.py` runs it before the command). Reaching it with the gate unclear means the
 workflow already went wrong.
 

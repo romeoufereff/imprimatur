@@ -314,7 +314,8 @@ Detail, commands, spawn prompt: `references/phase-10-export.md`. Gate: review on
 `approved`, a whole-deck `qa.py --deck-dir` pass on the files as they are now (and on a motion
 deck a `motion_harness.py` pass), explicit acceptance. The engine enforces it: every exporter
 runs the door at entry (`{PLUGIN}/bin/imprimatur check export --deck-dir {DECK}` runs the same
-door on its own), and `export_gate.py` runs it before the command; reaching it unclear means
+door on its own; `{PLUGIN}/bin/imprimatur export pdf|pptx|html --deck-dir {DECK}` runs an exporter and its
+verify in one command), and `export_gate.py` runs it before the command; reaching it unclear means
 the workflow already went wrong. **Ask the format** (PDF = fidelity reference; PPTX = editable; HTML = one
 offline file that keeps the transitions and motion; both PDF and PPTX when in doubt). Then
 **one fresh agent (no role brief) runs the export and its verify** in the background; you

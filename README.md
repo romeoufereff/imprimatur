@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.10.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.10.2, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 

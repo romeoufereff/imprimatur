@@ -7,8 +7,11 @@
     imprimatur next --deck-dir D [--json]       the step that is due, who does it, how, and
                                                 the check to run after it
     imprimatur blind --deck-dir D [--round N]   the blind pass in a session with no subagents
+    imprimatur export pdf|pptx|html --deck-dir D [--output F]
+                                                the exporter, then its verifier; refused at the
+                                                export door like the exporter run directly
 
-Each subcommand is a thin call into scripts/ (doctor.py, gates.py, process.py), so running the script
+Each subcommand is a thin call into scripts/ (doctor.py, gates.py, process.py, export_cmd.py), so running the script
 directly does exactly the same thing.
 """
 import os
@@ -18,7 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 COMMANDS = {"doctor": ("doctor", "main"), "check": ("gates", "main"),
-            "next": ("process", "main"), "blind": ("process", "blind_main")}
+            "next": ("process", "main"), "blind": ("process", "blind_main"),
+            "export": ("export_cmd", "main")}
 
 
 def main(argv):

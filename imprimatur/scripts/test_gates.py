@@ -236,6 +236,14 @@ def main():
         rc, r = cli("export", "--deck-dir", d)
         check("pack: QA recorded again on the accepted pack → the door passes", rc == 0, r)
 
+        # imprimatur export (1.10.1): this deck passes the door, so the exporter itself runs;
+        # it has no index.html, so the exporter stops, and its own exit code comes back (not 2)
+        p = subprocess.run([PY, CLI, "export", "html", "--deck-dir", d, "--output", os.path.join(d, "driver.html")],
+                           capture_output=True, text=True, timeout=300)
+        check("imprimatur export html: a deck that passes the door reaches the exporter; its exit code is passed back",
+              p.returncode not in (0, 2) and "BLOCKED" not in p.stderr and "index.html" in p.stderr
+              and "did not finish" in p.stderr, (p.returncode, p.stderr[-400:]))
+
         # no hooks: every exporter refuses an unreviewed deck on its own
         d = new_deck("unreviewed")
         os.makedirs(os.path.join(d, ".pptx-ir"))
@@ -247,6 +255,13 @@ def main():
                   p.returncode == 2 and "BLOCKED" in p.stderr
                   and not any(os.path.exists(os.path.join(d, f"x{e}")) for e in (".pdf", ".pptx", ".html")),
                   (p.returncode, p.stderr[-300:]))
+
+        for fmt in ("pdf", "pptx", "html"):
+            before = set(os.listdir(d))
+            p = subprocess.run([PY, CLI, "export", fmt, "--deck-dir", d], capture_output=True, text=True, timeout=300)
+            check(f"imprimatur export {fmt}: an unreviewed deck is refused at the door (exit 2, nothing written)",
+                  p.returncode == 2 and "refused at the export door" in p.stderr and set(os.listdir(d)) == before,
+                  (p.returncode, p.stderr[-300:], set(os.listdir(d)) - before))
 
         # fail closed: the door cannot read the state → exporters refuse; the hook lets it pass
         d = new_deck("broken")

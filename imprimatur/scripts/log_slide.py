@@ -50,6 +50,8 @@ Usage:
     log_slide.py --deck-dir D --n N --template <stem> --visual none|chart|pipeline|bespoke \\
                  --focal "<up to ~12 words>" [--status written|revised|approved|pending] \\
                  [--title "<slide title>"] [--decision "key=value"]... [--deviation "..." [--append]]
+    log_slide.py --deck-dir D --n N --status approved      (a status change alone: the slide's
+                                                            existing row supplies the rest)
     log_slide.py --deck-dir D --locked
     log_slide.py --deck-dir D --summary [--slides A-B]
 """
@@ -159,6 +161,18 @@ def upsert_locked(sections, order, key, value):
     while insert_at > 0 and not lines[insert_at - 1].strip():
         insert_at -= 1
     lines.insert(insert_at, new_line)
+
+
+def existing_row(sections, n):
+    """Slide N's row in the `## Slides` table as {file, template, visual, focal, status}, or None."""
+    n_str = f"{int(n):02d}"
+    for line in sections.get("Slides", [])[2:]:
+        s = line.strip()
+        if s.startswith(f"| {n_str} |") or s.startswith(f"| {int(n)} |"):
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if len(cells) == 6:
+                return dict(zip(("n", "file", "template", "visual", "focal", "status"), cells))
+    return None
 
 
 def upsert_slide_row(sections, order, n, file, template, visual, focal, status):
@@ -382,9 +396,18 @@ def main():
                     sys.exit(f"error: no {prefix}*.html in {deck_dir} — pass --file or run new_slide.py first")
                 else:
                     sys.exit(f"error: several {prefix}*.html in {deck_dir} ({', '.join(cands)}) — pass --file")
+            # A status change alone (`--n N --status approved`) keeps the slide's row: whatever
+            # is not passed is taken from its existing row in design-decisions.md. A slide with
+            # no row yet still needs all four.
+            have = existing_row(sections, args.n)
+            if have:
+                for key in ("template", "visual", "focal"):
+                    if not getattr(args, key):
+                        setattr(args, key, have[key])
             missing = [f for f in ("template", "visual", "focal", "file") if not getattr(args, f)]
             if missing:
-                sys.exit(f"error: --n requires --{', --'.join(missing)} too")
+                sys.exit(f"error: --n requires --{', --'.join(missing)} too"
+                         + ("" if have else f" (slide {args.n} has no row in {DECISIONS_FILE} yet)"))
             for w, limit in [(args.focal, 12)]:
                 if w and len(w.split()) > 16:  # generous slack past the ~12-word guidance
                     print(f"warn: --focal is {len(w.split())} words — keep it to ~12 or fewer",

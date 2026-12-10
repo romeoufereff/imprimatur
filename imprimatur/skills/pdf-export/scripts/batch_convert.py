@@ -52,7 +52,7 @@ def main():
     parser.add_argument("--scale", type=int, default=2, help="device_scale_factor: 2=retina (default), 1=standard")
     parser.add_argument("--viewport-width", type=int, default=1920)
     parser.add_argument("--viewport-height", type=int, default=1080)
-    parser.add_argument("--glob", default="*.html", help="Glob pattern for slide files (default: *.html)")
+    parser.add_argument("--glob", default="[0-9]*.html", help="Glob pattern for slide files (default: [0-9]*.html, the numbered slides; a deck folder also holds index.html and exported .html files)")
     parser.add_argument("--keep-individual", action="store_true", help="Keep per-slide PDFs after merging")
     parser.add_argument("--debug", action="store_true", help="Save debug PNG alongside each PDF")
     args = parser.parse_args()
@@ -63,8 +63,8 @@ def main():
         sys.exit(1)
     _require_export(str(deck_dir.resolve()), "batch_convert.py")
 
-    # Never treat the deck viewer or the review harness as slides — with the default
-    # '*.html' glob they would otherwise become extra PDF pages.
+    # Never treat the deck viewer or the review harness as slides, even under a wide --glob
+    # ('*.html' also matches exported single-file decks: the default is '[0-9]*.html').
     NON_SLIDES = {"index.html", "slide-review.html"}
     slides = [p for p in sorted(deck_dir.glob(args.glob)) if p.name not in NON_SLIDES]
     if not slides:

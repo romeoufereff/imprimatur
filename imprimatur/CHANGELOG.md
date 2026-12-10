@@ -2,6 +2,19 @@
 
 One line per change, newest version first. Release notes before 1.6.1 live in the git log.
 
+## 1.10.2
+
+- House pack `charts/bar-chart.html` and `charts/donut-chart.html`: the chart scripts wrote `fontFamily: ''Museo Sans', sans-serif'` (four and two times); the doubled quote threw a syntax error, so neither chart ever drew. These are the files the pack names for designers to copy. Fixed, and their chart text raised to the pack's 18 px floor (it was 13–16 px, which the dead charts hid from the canvas check), as template 16 was in 1.9.1.
+- `conformance/CHECKLIST.md`: five checks before a live agent run (every model including the subagents', pictures reaching the critic, the provider's quota, this run's own folders, a start check), how to record an escalation at the round cap, and three looks before recording. Learned from the 1.10.0 live reruns.
+
+## 1.10.1
+
+Three defects found by taking the first real deck built under 1.9 through 1.10.0's export door.
+
+- `log_slide.py --deck-dir D --n N --status approved` works as the review phase documents it: a status change alone takes the slide's template, visual and focal point from its existing row in `design-decisions.md` and changes only the status, there and in `deck-state.json`. Before, `--n` refused to run without all three, so the documented approval command failed. A slide with no row yet still needs them.
+- New `imprimatur export pdf|pptx|html --deck-dir D [--output F] [--no-verify]`: runs the exporter, then its verifier, and returns the verifier's verdict. It adds no gate of its own; each exporter still runs the export door first, so the command is refused exactly when the exporter would be (exit 2). Default output `<deck>/<deck name>-<date>.<format>`; arguments after `--` go to the exporter.
+- `batch_convert.py` (PDF) defaults to the numbered slides (`[0-9]*.html`), like the PPTX and HTML exporters. Its old default `*.html` also took the deck folder's exported single-file decks as pages: a 16-slide deck came out as 22 pages, which the PDF verifier rightly failed.
+
 ## 1.10.0
 
 Any agent, stages 1–6: the engine finds itself and its pack from any location, with no install manifest beside it, the pipeline's must-pass gates live in the engine, so they hold in an agent without hooks, the engine names the step that is due, and what every agent reads names no agent: one manifest, role briefs in plain terms, each agent's adapter generated from them (Claude Code, Codex, oh-my-pi and Pi, with an MCP server for Codex and oh-my-pi); and a conformance kit proves the gates hold here and checks what an agent's run left.

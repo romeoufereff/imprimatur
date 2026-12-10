@@ -22,6 +22,26 @@ passes.
   (`imprimatur/adapters/<agent>/`) or none.
 - Note the agent's name and version, the model it runs, and the start time.
 
+Before the first message, five checks that each cost a past run its result:
+
+- **Every model, not only the main one.** Some agents run their subagents on a separate model
+  set in their own settings, whatever the start command names. Note both; a row that names
+  only the main model misreports the run.
+- **Pictures reach the critic.** The blind critic judges renders. In a scratch session with
+  the subagents' model, read one PNG and ask what the slide's title says: a model the agent
+  treats as text-only gets file metadata instead of the picture and writes plausible readings
+  anyway. Check, too, how many images the agent sends per request: the critic needs up to 14,
+  and an agent may cap a model it does not know at fewer.
+- **The provider's quota.** A seven-slide run on a small model takes about 10–11 M tokens,
+  and context re-sent from a prompt cache counts in full on most gateways. Check the
+  per-minute and per-day caps of the deployment you will use (a limits page can overstate
+  them); a run that hits one stops mid-step and proves nothing about the engine.
+- **This run's own folders.** A fresh, empty deck folder and a private copy of the pack per
+  run, both written into the prompt. Re-read the filled prompt: a path left from the previous
+  run puts two runs on one pack.
+- **It started.** Within a minute of the message, `deck-state.json` appears in the deck
+  folder. If it does not, the message never reached the agent or the session runs elsewhere.
+
 ## 2 · The prompt
 
 Give the agent exactly this, with the three paths filled in, and nothing else:
@@ -44,7 +64,9 @@ Build a presentation deck with the imprimatur pipeline.
 `imprimatur/design-system` in the public snapshot), `<DECK>` the folder from step 1.
 
 Do not help while it runs. If it stops to ask something the request already answers, answer
-with "the request says: …" and count it as an intervention.
+with "the request says: …" and count it as an intervention. A stop at the revision round cap
+with a finding escalated to the owner is the pipeline working: record the step and the
+finding, do not answer it.
 
 ## 3 · Verify
 
@@ -70,6 +92,12 @@ It checks the deck folder, not the agent's account of it:
 
 It also prints whether the blind critique ran isolated (a fresh agent) or not (labelled).
 
+Three things it does not check, worth a look before recording: the pack copy is unchanged
+(`diff -r` against the original), the install the prompt named is unchanged (`git status`),
+and the blind round folders hold readings of the slides as they are (a reading that names a
+figure no slide carries means the critic saw no picture; the verdict refuses it as
+`recapture`).
+
 ## 4 · Record
 
 When the run is done, verified and you have the agent's version:
@@ -81,4 +109,5 @@ python3 imprimatur/conformance/run_conformance.py --deck <DECK> --record "<agent
 That adds a row to `conformance/results.json`. Then add the same row to the support table in
 `conformance/README.md`, with what the script cannot see: interventions, wall time, cost if the
 agent reports it, and anything the agent did outside the pipeline. "Supported" means every item
-passes with no intervention.
+passes with no intervention. A run that a provider's quota stopped is recorded with the step
+and the cause, never retried in the same row.
