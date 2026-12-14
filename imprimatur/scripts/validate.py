@@ -24,6 +24,10 @@ font weights, off-brand font declarations, emoji, drop-shadow classes, decorativ
 left-accent bars, and a mandatory data-template attribute (proof the slide was copied
 from a template rather than generated from the model's own default aesthetic).
 
+Two checks hold for every pack: a `text-` / `bg-` / `border-<prefix>-X` class whose token the
+pack's Tailwind config does not declare is a FAIL (it styles nothing), and visible text that no
+class, inline style or CSS rule gives a font size is a WARN (it renders at 16px).
+
 Note on render-level overflow: a pack may sanction templates that intentionally bleed
 ONE decorative element past the canvas edge (clipped by #slide's overflow:hidden) via
 exemptions.decorBleedAllowlist or the data-decor-bleed="ok" attribute. That is
@@ -34,6 +38,7 @@ import glob
 import os
 import re
 import sys
+from html.parser import HTMLParser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _targets  # noqa: E402
@@ -312,6 +317,159 @@ def allowed_hexes(ds):
     return hexes
 
 
+# ── classes that style nothing ──────────────────────────────────────────────
+# Tailwind drops a class it does not know without a word, so a misspelt token ships as
+# unstyled text: dark on dark, or the browser's default colour. Each utility reads its own
+# part of the pack's config, so a size name does not make a background class real.
+CLASS_SECTIONS = {"text": ("colors", "textColor", "fontSize"),
+                  "bg": ("colors", "backgroundColor", "backgroundImage"),
+                  "border": ("colors", "borderColor", "borderWidth")}
+CLASS_ATTR_RE = re.compile(r'(?<![\w-])class\s*=\s*("([^"]*)"|\'([^\']*)\')')
+STYLE_BLOCK_RE = re.compile(r'<style\b[^>]*>(.*?)</style>', re.S | re.I)
+NOT_MARKUP_RE = re.compile(r'<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>', re.S | re.I)
+VARIANT_RE = re.compile(r'^(?:(?:[\w-]+|\[[^\]]*\]):)*!?')
+
+
+def config_blocks(text, key):
+    """The body of every `key: { … }` block in a Tailwind config."""
+    for m in re.finditer(r'(?<![\w-])' + re.escape(key) + r'[\'"]?\s*:\s*\{', text):
+        depth = 0
+        for j in range(m.end() - 1, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    yield text[m.end():j]
+                    break
+
+
+def config_names(ds, *sections):
+    """Every token name the pack's config declares under any of `sections`. A colour group
+    written as an object (`'<prefix>': { blue: … }`) gives `<prefix>-blue`."""
+    try:
+        with open(ds.config_file, encoding="utf-8") as f:
+            text = re.sub(r'/\*.*?\*/|(?<![:\'"])//[^\n]*', "", f.read(), flags=re.S)
+    except OSError:
+        return set()
+    names = set()
+    for section in sections:
+        for body in config_blocks(text, section):
+            names.update(re.findall(r'[\'"]([\w-]+)[\'"]\s*:', body))
+            for group in config_blocks(body, ds.token_prefix):
+                for sub_name in re.findall(r'[\'"]?([\w-]+)[\'"]?\s*:', group):
+                    names.add(ds.token_prefix if sub_name == "DEFAULT" else f"{ds.token_prefix}-{sub_name}")
+    return names
+
+
+def undefined_classes(source, ds):
+    """`text-` / `bg-` / `border-` classes naming a pack token that does not exist. A class the
+    file's own <style> defines is real whatever the config says."""
+    prefix = ds.token_prefix
+    use = re.compile(r'^(text|bg|border(?:-[trblxyse])?)-(' + re.escape(prefix) + r'-[\w-]+)(?:/[\w.\[\]%]+)?$')
+    defined = {kind: config_names(ds, *sections) for kind, sections in CLASS_SECTIONS.items()}
+    if not any(defined.values()):
+        return []   # no readable config: requireInlineTailwindConfig and the token checks speak
+    in_css = {c.replace("\\", "") for css in STYLE_BLOCK_RE.findall(source)
+              for c in re.findall(r'\.((?:\\.|[\w-])+)', css)}
+    bad = set()
+    for m in CLASS_ATTR_RE.finditer(NOT_MARKUP_RE.sub(" ", source)):
+        for cls in (m.group(2) or m.group(3) or "").split():
+            hit = use.match(VARIANT_RE.sub("", cls))
+            if hit and hit.group(2) not in defined[hit.group(1).split("-")[0]] and cls not in in_css:
+                bad.add(cls)
+    return sorted(bad)
+
+
+# ── text with no size ───────────────────────────────────────────────────────
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+             "source", "track", "wbr"}
+UNSEEN_TAGS = {"head", "script", "style", "template", "noscript", "title", "desc", "defs"}
+STOCK_SIZE_RE = re.compile(r'^text-(?:xs|sm|base|lg|[2-9]?xl)(?:/[\w.\[\]]+)?$')
+ARBITRARY_SIZE_RE = re.compile(r'^text-\[(?:length:|(?:\d*\.)?\d+(?:px|rem|em|pt|%|vw|vh)|(?:calc|clamp|min|max)\()')
+SETS_SIZE_RE = re.compile(r'(?<![\w-])font(?:-size)?\s*:')
+
+
+def sizing_selectors(source):
+    """(tag, id, classes) of the last compound of every CSS selector that sets a font size."""
+    out = []
+    for css in STYLE_BLOCK_RE.findall(source):
+        css = re.sub(r'/\*.*?\*/', "", css, flags=re.S)
+        css = re.sub(r'@font-face\s*\{[^}]*\}', "", css)
+        for selectors, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+            if not SETS_SIZE_RE.search(body):
+                continue
+            for selector in selectors.split(","):
+                parts = re.split(r'[\s>+~]+', selector.strip())
+                last = re.sub(r'::?[\w-]+(?:\([^)]*\))?|\[[^\]]*\]', "", parts[-1])
+                tag = re.match(r'[a-zA-Z][\w-]*|\*', last)
+                ident = re.search(r'#([\w-]+)', last)
+                classes = set(re.findall(r'\.([\w-]+)', last))
+                if tag or ident or classes:
+                    out.append((tag.group(0).lower() if tag else None,
+                                ident.group(1) if ident else None, classes))
+    return out
+
+
+class _Sizes(HTMLParser):
+    """Walks the markup and keeps each element that holds text of its own and gets no font
+    size from itself or any element around it."""
+
+    def __init__(self, size_names, selectors):
+        super().__init__(convert_charrefs=True)
+        self.size_names, self.selectors = size_names, selectors
+        self.stack = []          # (tag, sized, unseen, class string)
+        self.found = []          # (tag, class string, text)
+
+    def _sized(self, tag, a, classes):
+        for cls in classes:
+            bare = VARIANT_RE.sub("", cls)
+            if (STOCK_SIZE_RE.match(bare) or ARBITRARY_SIZE_RE.match(bare)
+                    or (bare.startswith("text-") and bare[5:].split("/")[0] in self.size_names)):
+                return True
+        if SETS_SIZE_RE.search(a.get("style") or "") or a.get("font-size"):
+            return True
+        return any((t in (None, "*", tag)) and (i is None or i == a.get("id")) and c <= set(classes)
+                   for t, i, c in self.selectors)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in VOID_TAGS:
+            return
+        a = {k: (v or "") for k, v in attrs}
+        classes = a.get("class", "").split()
+        outer_sized, outer_unseen = self.stack[-1][1:3] if self.stack else (False, False)
+        unseen = (outer_unseen or tag in UNSEEN_TAGS or "hidden" in a or "data-speaker-notes" in a
+                  or bool({"hidden", "sr-only", "visually-hidden", "speaker-notes"} & set(classes))
+                  or (tag == "aside" and "notes" in classes)
+                  or bool(re.search(r'display\s*:\s*none', a.get("style", ""))))
+        self.stack.append((tag, outer_sized or self._sized(tag, a, classes), unseen, a.get("class", "")))
+
+    def handle_startendtag(self, tag, attrs):
+        pass
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                return
+
+    def handle_data(self, data):
+        if not self.stack or not re.search(r'[^\W_]', data):
+            return
+        tag, sized, unseen, cls = self.stack[-1]
+        if not sized and not unseen and tag not in ("html", "body"):
+            self.found.append((tag, cls, " ".join(data.split())))
+
+
+def unsized_text(source, ds):
+    """[(tag, classes, text)] for text no class, style or CSS rule gives a size: it renders at
+    the browser's 16px default, whatever the pack's floor is."""
+    walker = _Sizes(config_names(ds, "fontSize"), sizing_selectors(source))
+    walker.feed(source)
+    walker.close()
+    return walker.found
+
+
 def check_file(path, ds, tokens, gradients=None, palette=None, template_stems=None):
     name = os.path.basename(path)
     s = open(path, encoding='utf-8').read()
@@ -402,6 +560,19 @@ def check_file(path, ds, tokens, gradients=None, palette=None, template_stems=No
             elif canon is None:
                 warns.append(f'gradient token {tok} not in {cfg_name} — add it there '
                              f'or remove it here')
+
+    # --- every pack token class must exist, and visible text must have a size ---
+    # Unconditional, like head identity: a class that styles nothing is a broken slide in
+    # any pack, not a brand rule a pack opts into.
+    for cls in undefined_classes(s, ds):
+        name_part = cls[cls.index(prefix + '-'):].split('/')[0]
+        fails.append(f'undefined class "{cls}": {os.path.basename(ds.config_file)} defines no '
+                     f'"{name_part}" this utility can use, so it styles nothing')
+    unsized = unsized_text(s, ds)
+    if unsized:
+        shown = '; '.join(f'<{t} class="{c[:40]}"> "{text[:30]}"' for t, c, text in unsized[:3])
+        warns.append(f'{len(unsized)} text element(s) with no font-size class, so they render at '
+                     f'the browser default of 16px: {shown}{" …" if len(unsized) > 3 else ""}')
 
     # --- brand gradient canon ---
     if ds.rule('enforceGradientCanon'):

@@ -104,6 +104,61 @@ def test_variance_source(tmp):
     check("variance: state and brief agree → no warning", "WARN" not in out, out)
 
 
+def test_cadence_waiver(tmp):
+    """A fixed storyline can leave no room for a breather: the owner waives `plan.cadence`,
+    one run at a time, and nothing else."""
+    import json
+
+    deck = os.path.join(tmp, "cadence")
+    os.makedirs(deck)
+    # high variance allows 3 dense slides in a row: two runs here are too long (02-06, 08-11)
+    stems = ["01-cover", "04-a", "05-b", "06-c", "07-d", "08-e", "03-divider", "09-f", "10-g", "11-h", "12-i"]
+    rows = "".join(f"| {n} | {n:02d}-s.html | {t} | {'bespoke' if n % 3 == 0 else 'none'} | x | planned |\n"
+                   for n, t in enumerate(stems, 1))
+    table = "# Design decisions\n## Slides\n| # | File | Template | Visual | Focal | Status |\n|---|---|---|---|---|---|\n"
+    open(os.path.join(deck, "design-decisions.md"), "w").write(table + rows)
+
+    def go(*waivers_list):
+        path = os.path.join(deck, "waivers.json")
+        json.dump(list(waivers_list), open(path, "w"))
+        return run("plan_check.py", "--deck-dir", deck, "--variance", "high", "--breather", "01-cover,03-divider")
+
+    why = "the storyline was fixed by the committee before design started"
+    first = {"check": "plan.cadence", "slide": "deck", "target": "5 consecutive non-breather slides starting at slide 02",
+             "reason": why, "by": "owner"}
+    second = dict(first, target="4 consecutive non-breather slides starting at slide 08")
+    rc, out = go()
+    check("cadence: each run that is too long is its own FAIL, and the waiver route is printed",
+          rc == 1 and "5 consecutive" in out and "4 consecutive" in out and '"plan.cadence"' in out, out)
+    rc, out = go(first)
+    check("cadence: a waiver for one run leaves the other failing",
+          rc == 1 and "WAIVED plan.cadence" in out and "1 plan violation" in out and "FAIL  4 consecutive" in out, out)
+    rc, out = go(first, second)
+    check("cadence: both runs waived → PASS, each printed WAIVED with its reason",
+          rc == 0 and out.count("WAIVED plan.cadence") == 2 and why in out and "PASS" in out, out)
+    rc, out = go(dict(first, reason="fixed storyline"), second)
+    check("cadence: a reason under 20 characters waives nothing",
+          rc == 1 and "reason under 20 characters" in out and "FAIL  5 consecutive" in out, out)
+    rc, out = go(first, dict(second, target="9 consecutive"))
+    check("cadence: a waiver that matches no run is reported stale", rc == 1 and "waiver stale" in out, out)
+
+    sys.path.insert(0, HERE)
+    import waivers
+
+    class NoPack:
+        def get(self, key, default=None):
+            return default
+
+    go(first, second)
+    rep = waivers.apply(deck, NoPack(), [])
+    check("cadence: the slide gates skip plan.* waivers instead of calling them stale",
+          not rep["stale"] and not rep["ignored"], rep)
+    open(os.path.join(deck, "design-decisions.md"), "w").write(table + rows.replace("| 05-b |", "| 04-a |"))
+    rc, out = go(first, second)
+    check("cadence: the waiver does not excuse another plan rule (an adjacent repeat)",
+          rc == 1 and "adjacent repeats" in out, out)
+
+
 def test_shipped_briefs(tmp):
     tpl = open(os.path.join(PLUGIN, "skills", "imprimatur", "templates", "deck-brief-template.md")).read()
     blocks = re.findall(r"```markdown\n(.*?)```", tpl, re.S)
@@ -149,6 +204,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         test_plan_check(tmp)
         test_variance_source(tmp)
+        test_cadence_waiver(tmp)
         test_shipped_briefs(tmp)
         test_titles(tmp)
     print(f"\n{results.count(True)}/{len(results)} passed")

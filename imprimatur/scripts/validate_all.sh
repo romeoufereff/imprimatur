@@ -147,6 +147,9 @@ if [[ $FAST -eq 0 ]]; then
     stage "WCAG AA contrast"         "$PY" "$HERE/check_contrast.py" "${SLIDES[@]}"
     stage "canvas bounds+collisions" "$PY" "$HERE/check_overflow.py" "${SLIDES[@]}"
     stage "silent paint"             "$PY" "$HERE/check_paint.py"    "${SLIDES[@]}"
+  # The gradient contrast sampler hides labels to measure behind them: the page it hands on to
+  # the next check must be the page it got.
+  stage "gradient sampler leaves the page as found" "$PY" "$HERE/test_check_gradient.py"
     # Stragglers, one-word heading tails, flat type ramp: WARN unless the pack's textLayout
     # gates a rule, so this stage fails only on a pack that has asked for it.
     stage "line breaks + type ramp"  "$PY" "$HERE/check_text_layout.py" "${SLIDES[@]}"
@@ -157,6 +160,8 @@ fi
 # Template sample copy (check_copy.py, template mode): placeholders are a template's job; a
 # banned phrase is a WARN for the pack owner (the deck run FAILs whatever a slide keeps).
 stage "copy lint: template sample copy" "$PY" "$HERE/check_copy.py" --templates
+# Text that ships unstyled: a pack token class that does not exist (FAIL), text nothing sizes (WARN).
+stage "unknown token classes, unsized text" "$PY" "$HERE/test_validate_classes.py"
 stage "audit eval: recall + precision" "$PY" "$HERE/run_evals.py" audit
 # log_slide.py --deviation (1.6.5): a revision round's --append calls keep one line per slide
 stage "bookkeeping eval: one Deviations line per slide" "$PY" "$HERE/run_evals.py" bookkeeping
@@ -237,6 +242,8 @@ if [[ $FAST -eq 0 ]]; then
 else
   stage "copy lint, text layout, waivers (no browser)" "$PY" "$HERE/test_text_checks.py" --no-browser
 fi
+# Every figure, week marker and quote on the slides, looked up in the deck's sources (report only).
+stage "trace check: values against the sources" "$PY" "$HERE/test_trace_check.py"
 # Facts survive a restyle or a refine round (fact_record.py, read by the export gate); the deck
 # idea's anchor and swap test (plan_check.py) and the titles-only read (narrative_brief.py).
 stage "fact record: restyle keeps, changes named" "$PY" "$HERE/test_fact_record.py"

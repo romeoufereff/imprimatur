@@ -55,6 +55,14 @@ A "breather" is a section divider, big-idea, big-stat, or pull-quote slide — o
 thing after a run of dense slides. A "visual slide" is any slide whose primary content
 is a chart, pipeline, or bespoke SVG rather than cards/bullets.
 
+**A storyline fixed in advance** (the user gave the slide list, in order) can leave no room
+for a breather. Try a breather template for a slide that carries one big thing first; if none
+fits, the cadence rule can be waived, **by the owner and on their word only**, in the deck's
+`waivers.json`, one entry per run that is too long:
+`{"check": "plan.cadence", "slide": "deck", "target": "5 consecutive non-breather slides starting at slide 03", "reason": "…", "by": "owner"}`
+(the reason is at least 20 characters; `plan_check.py` prints the waived run). The other plan
+rules have no waiver.
+
 **Default from outcome:** pitch → `high` · capability brief → `high` · Executive Readout
 → `high` · status update → `medium` · internal / quick update → `low`.
 

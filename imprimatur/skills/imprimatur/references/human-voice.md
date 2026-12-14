@@ -69,6 +69,21 @@ Pick three or four deliberate departures for this deck and write them on the out
 budget decision; second person in titles"). Choose different ones for the next deck. Leave
 the rest of the deck alone.
 
+## A device you did not write
+
+The copy lint budgets rhetorical devices per deck, contrast frames ("X, not Y", "Not X. Y.")
+included. It leaves out a contrast frame the deck was handed: its sentence stands word for
+word in `Input/source-notes.md` or `Input/source-tables.md`, or on the `Required text:` line
+of `deck-brief.md`. So:
+
+- Quote it exactly. A reworded quote is your sentence and counts.
+- Wording the user requires goes on the brief's `Required text:` line, in their words. Never
+  add a line there (or to the sources) to get your own phrasing past the budget.
+- Anything else over budget: rewrite it. If the owner wants it kept, that is a waiver in the
+  deck's `waivers.json`, on their word, with their reason:
+  `{"check": "copy.device.contrast-frame", "slide": "deck", "target": "×3", "reason": "…", "by": "owner"}`
+  (`target` is the count the finding prints, so a fourth use is not covered).
+
 ## On the slide
 
 The designer sets copy from the brief; it does not invent any.

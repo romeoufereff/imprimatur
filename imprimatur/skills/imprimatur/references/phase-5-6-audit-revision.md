@@ -12,8 +12,10 @@ open `qa.py` FAIL.
 
 **(b) Judgment — two read-only agents, spawned together.** Several rules have no script:
 logo placement and sizing, eyebrow format, acronym expansion, contrast over gradient
-backgrounds (which `check_contrast.py` defers), any content-traceability check you name
-(a number on a slide must appear in `source-notes.md` or `source-tables.md`). That is `brand-audit`. The ten
+backgrounds (which `check_contrast.py` defers), traceability (`trace_check.py --deck-dir D`
+lists every figure, week marker and quote that `source-notes.md` and `source-tables.md` do not
+hold, and tentative values shown without a label; it reports, `brand-audit` judges), and any
+content check you name. That is `brand-audit`. The ten
 design frameworks, the named tells and the deck-level variance verdict are `design-crit`.
 
 ## Spawn both in parallel
@@ -26,7 +28,7 @@ Deck brief: <deck>/deck-brief.md · Plan: <deck>/design-decisions.md
 Slides: <deck>/deck-state.json lists them (N slides); read bodies with slide_body.py
 QA: run `qa.py --deck-dir DECK --json` once and treat FAILs as audit FAILs   (brand-audit only)
 Plan check: `plan_check.py --deck-dir DECK` output is your deck-level tally   (design-crit only)
-Extra checks: <content-traceability or client-specific rules, if any>         (brand-audit only)
+Extra checks: <client-specific rules, if any>                                 (brand-audit only)
 Report once, in your definition's table format.
 ```
 

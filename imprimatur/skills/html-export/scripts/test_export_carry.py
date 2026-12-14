@@ -105,7 +105,7 @@ def make_deck(root, pack, stem):
     return deck, files, a, c
 
 
-def walk(html, n_slides, carried):
+def walk(html, n_slides, carried, settle_ms=1800):
     """Real key presses on the export: ArrowRight to the last slide, ArrowLeft back to the first.
     → (rows, failures). `carried` = {(from, to): id} for the four carried cuts (1-based)."""
     from playwright.sync_api import sync_playwright
@@ -120,7 +120,7 @@ def walk(html, n_slides, carried):
         cur = 1
         for key, to in [("ArrowRight", k) for k in range(2, n_slides + 1)] + [("ArrowLeft", k) for k in range(n_slides - 1, 0, -1)]:
             page.wait_for_function("!window.__imprimaturViewer.state().busy", timeout=10000)
-            page.wait_for_timeout(1800)          # the slide on stage has finished building
+            page.wait_for_timeout(settle_ms)     # the slide on stage has finished building
             page.keyboard.press(key)
             page.wait_for_timeout(1400)
             log = page.evaluate("window.__walk.log")
@@ -201,6 +201,20 @@ def main():
         check("walk: real key presses 1 → 4 → 1 on the export land on every slide; on all four carried cuts the element stays on show in every frame, "
               "a stand-in travels, and it rests on the arriving slide with no stand-in left", not fails and len(rows) == 6, fails)
 
+        # The same deck with ~1 s cuts: the viewer takes no key while one is running, so a verifier
+        # that waits a fixed 700 ms presses Home into the cut End started and reports "Home did not
+        # return to slide 1" (a deck ending on a closing slide's light-leak, 0.8 s, did).
+        index = os.path.join(deck, "index.html")
+        src = open(index, encoding="utf-8").read()
+        m = re.search(r"window\.__DECK\s*=\s*(\{.*?\});\s*</script>", src, re.S)
+        cfg = dict(json.loads(m.group(1)), transition={"type": "light-leak", "durationMs": 900}, transitions={})
+        open(index, "w", encoding="utf-8").write(src[:m.start(1)] + json.dumps(cfg) + src[m.end(1):])
+        slow = os.path.join(root, "slow-cuts.html")
+        export_html.build(deck, slow)                          # (the same test-only path as above)
+        sv = run([os.path.join(HERE, "verify_html_export.py"), "--deck-dir", deck, "--html", slow])
+        check("verify_html_export.py: PASS on 1 s cuts too (it waits for each cut to end, End and Home included)",
+              sv.returncode == 0, (sv.stdout + sv.stderr)[-900:])
+
         chart_stems = [s for s in stems if "echarts.init" in open(os.path.join(ds.templates_dir, s + ".html"), encoding="utf-8").read()]
         if chart_stems:
             cdeck = os.path.join(root, "chart-deck")
@@ -229,6 +243,23 @@ def main():
                   (cv.stdout + cv.stderr)[-900:])
         else:
             print("      (no template in this pack draws a chart at run time: the chart export is not exercised)")
+
+        # a glyph carried in, then driven round the slide by a director's travel (`token`, 2026-12): the
+        # export plays it, verify finds every slide faithful to its static render, and the walk sees the
+        # carry hand the glyph over (on show in every frame, one stand-in, none left)
+        import test_motion_harness as tmh
+        tdeck = os.path.join(root, "token-deck")
+        _, tcho = tmh.build_token_deck(tdeck, ds.root, stem=stems[0])
+        check("token deck: choreograph plans the carry and the scene's travel of the carried glyph", tcho.returncode == 0 and "carry `tractor` travels" in tcho.stdout,
+              (tcho.stdout + tcho.stderr)[-500:])
+        tout = os.path.join(root, "token-deck.html")
+        export_html.build(tdeck, tout)                     # (the same test-only path as above)
+        tv = run([os.path.join(HERE, "verify_html_export.py"), "--deck-dir", tdeck, "--html", tout])
+        check("token deck: verify_html_export.py PASS — every slide faithful to its static render with the travel in the file", tv.returncode == 0, (tv.stdout + tv.stderr)[-900:])
+        trows, tfails = walk(tout, 2, {(1, 2): "tractor", (2, 1): "tractor"}, settle_ms=4200)
+        for r in trows:
+            print("      " + json.dumps(r))
+        check("token deck: real key presses 1 → 2 → 1 — the carried glyph is on show in every frame of both cuts, a stand-in travels, none is left", not tfails and len(trows) == 2, tfails)
     finally:
         if not a.keep:
             shutil.rmtree(root, ignore_errors=True)

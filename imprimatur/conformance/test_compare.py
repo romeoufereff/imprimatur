@@ -167,6 +167,12 @@ def unit():
     check("a fact taken off the slides is named as missing",
           score.facts_kept(without, config["facts"])[1] == ["retention-124"])
     request = open(lib.SAMPLE, encoding="utf-8").read()
+    # Slides 4 and 5 draw one box per name. A name the request says nothing about leaves an empty
+    # box, which the blind critic rightly flags: the run stops at the round cap for no fault of its own.
+    flat = " ".join(request.split()).lower()
+    bare = [n for n in ("ingest", "the semantic model", "delivery", "shadow", "reconcile", "cut over", "retire")
+            if not re.search(n + r" \([^)]{8,}\)", flat)]
+    check("the request says something about every part and every step it names", not bare, bare)
     extra = score.unsourced_figures(texts, request, lib.PLUGIN)
     check("a figure the request does not hold is listed, the request's own are not", extra == ["03: 71%"], extra)
 

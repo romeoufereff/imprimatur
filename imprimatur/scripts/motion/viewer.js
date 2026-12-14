@@ -73,6 +73,7 @@
 
   var stages = [document.getElementById("stage-a"), document.getElementById("stage-b")];
   var frames = stages.map(function (s) { return s.querySelector("iframe"); });
+  layerHint(false);     // (an index.html assembled before 2026-12 sets will-change on .stage for good: the inline style wins)
   var counter = document.getElementById("counter");
   var motionBtn = document.getElementById("motion-toggle");
   var stepsBtn = document.getElementById("steps-toggle");
@@ -249,7 +250,13 @@
     return bez((lo + hi) / 2, x1, x2);
   }
   // start the cut's layers; `held` → paused at 0 for a frame-exact seek (the harness)
+  // `will-change` only for the length of a cut (2026-12). A stage that keeps it after a push or a
+  // push-depth keeps the raster it had mid-cut: the arrived slide sat 0.04–1.2 MAE off its static
+  // pixels (single pixels up to 96/255) until something repainted it whole; dropping the hint on
+  // arrival brings it back to 0.000 (measured; resetting the committed transform alone did not).
+  function layerHint(on) { stages.forEach(function (s) { s.style.willChange = on ? "transform, opacity" : "auto"; }); if (leak) leak.style.willChange = on ? "opacity" : "auto"; }
   function startLayers(spec, outStage, inStage, held) {
+    layerHint(true);
     inStage.style.zIndex = 2; outStage.style.zIndex = 1;
     inStage.style.visibility = "visible";
     if (!spec.layers.length) { inStage.style.opacity = 1; inStage.style.transform = "none"; return []; }
@@ -279,6 +286,7 @@
   // ── navigation ────────────────────────────────────────────────────────────
   function arrived(idle, n) {
     hide(stages[active]);
+    layerHint(false);          // the arrived stage is rastered again, whole, at rest
     active = idle; current = n;
     setCounter();
     busy = false;
@@ -297,7 +305,7 @@
     // (a slide the cut has just loaded is still building: it answers when it has; one that was waiting answers at once)
     var a = ack(active, "carry", 150), b = ack(idle, "carry", state[idle].ready ? 150 : 800);
     post(frames[active], { type: "carry?", "with": slides[n] });
-    post(frames[idle], { type: "carry?", "with": slides[current] });
+    post(frames[idle], { type: "carry?", "with": slides[current], arriving: true });   // (arriving: shown settled, its traveller at rest — never "left mid-travel")
     return Promise.all([a, b]).then(function (r) { return (r[0] && r[1] && r[0].n > 0 && r[1].n > 0) ? dirn : null; });
   }
   function go(n, dir, neighbour) {

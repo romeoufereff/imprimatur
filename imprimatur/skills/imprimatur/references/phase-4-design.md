@@ -38,7 +38,8 @@ Chunk agents then run in parallel without needing each other's output.
    `data-logo="ok"` exempted the lockup from every check.
 4. `python3 {PLUGIN}/scripts/plan_check.py --deck-dir D` — fix every violation it prints
    (max repeats, adjacent repeat on `high`, min visual slides, breather cadence, hero moment)
-   until it says PASS. The pack declares its breather templates (`templateRoles.breather` in
+   until it says PASS. A storyline fixed in advance that cannot take a breather: the owner can
+   waive that one rule (`plan.cadence`, `taste-dials.md` § VARIANCE); never waive it yourself. The pack declares its breather templates (`templateRoles.breather` in
    `design-system.json`; `pack_brief.py` prints them) — pass `--breather <stems>` only for a
    pack that does not. This replaces the designer's old "rhythm check" and design-crit's
    manual tally.

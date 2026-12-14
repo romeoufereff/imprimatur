@@ -16,7 +16,10 @@ record, specific to one finding, with its reason, and every gate prints it.
           collision, contrast, static.palette, …); or a blind-crit finding the evidence
           contradicts: `blind.major` (target: a piece of the major finding's text) or
           `blind.mismatch` (target: a piece of the critic's "says:" reading). Only
-          `blind_crit.py verdict` reads the blind.* waivers; the gates read the rest
+          `blind_crit.py verdict` reads the blind.* waivers; the gates read the rest, except
+          `plan.cadence` (a storyline fixed in advance with no room for a breather; target:
+          a piece of that violation, e.g. "5 consecutive non-breather slides starting at slide
+          03"; slide "deck"), which only `plan_check.py` reads
   slide   the slide file (or its NN number); "deck" for a deck-level finding (copy.device.*)
   target  a piece of the finding's text (≥ 3 characters, case-insensitive) that matches exactly
           ONE finding of that check on that slide. A target that matches several is ignored and
@@ -62,6 +65,7 @@ FLOOR = (
 # validate.py reports free-text FAIL lines; this names each one by what it checks, so a waiver
 # can say which kind of static finding it covers. First match wins.
 STATIC_IDS = [
+    ("static.undefined-class", r"^undefined class"),
     ("static.head-identity", r"head block does not match"),
     ("static.data-template", r"data-template"),
     ("static.canvas", r'missing id="slide"'),
@@ -210,14 +214,16 @@ def _is_floor(check, floor):
     return any(check == f or check.startswith(f + ".") for f in floor)
 
 
-BLIND = "blind."      # the family blind_crit.py verdict reads; every other caller skips it
+# Families only one caller can judge: blind_crit.py verdict reads blind.*, plan_check.py reads
+# plan.*. Every other caller skips them, so they are not reported stale where they cannot match.
+FAMILIES = ("blind", "plan")
 
 
 def apply(deck_dir, ds, findings, scope=None, whole_deck=True, family=None):
     """Match the deck's waivers against `findings` (normalised dicts) and mark the waived ones
     (`waived: True`, `waiver: reason`). Returns the report; `extra_failures` is what the
-    waivers file itself adds (over the cap, unreadable). `family="blind"` reads only the
-    blind.* waivers (blind_crit.py verdict); without it they are skipped, not reported stale."""
+    waivers file itself adds (over the cap, unreadable). `family="blind"` or `"plan"` reads
+    only that family's waivers (FAMILIES); without it they are skipped, not reported stale."""
     st = settings(ds)
     entries, error = read(deck_dir)
     rep = {"file": os.path.join(deck_dir, FILE_NAME) if deck_dir and (entries or error) else None,
@@ -235,7 +241,7 @@ def apply(deck_dir, ds, findings, scope=None, whole_deck=True, family=None):
             rep["ignored"].append({"waiver": w, "why": f"{label}: not an object"})
             continue
         check, slide = str(w.get("check") or "").strip(), str(w.get("slide") or "").strip()
-        if check.startswith(BLIND) != (family == "blind"):
+        if next((f for f in FAMILIES if check.startswith(f + ".")), None) != family:
             continue
         target, reason = str(w.get("target") or "").strip(), str(w.get("reason") or "").strip()
         missing = [k for k, v in (("check", check), ("slide", slide), ("target", target), ("reason", reason)) if not v]

@@ -109,7 +109,9 @@ On the slide:
   fix it with the plain word, not a rarer synonym.
 - No exclamation marks (except "Thank you!" on the closing slide).
 - A copy finding the owner accepts (a client's own tagline) goes on record in the deck's
-  `waivers.json`, never as a silent rewrite: see `{PLUGIN}/scripts/waivers.py`.
+  `waivers.json`, never as a silent rewrite: see `{PLUGIN}/scripts/waivers.py`. A contrast
+  frame quoted word for word from the sources or the brief's `Required text:` is not counted
+  (`human-voice.md` § A device you did not write).
 
 ---
 

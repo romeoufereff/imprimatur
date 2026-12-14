@@ -13,10 +13,12 @@ ask me anything.
   1. The last self-hosted tenant moved in July: every account now runs on one deployment path.
   2. Net revenue retention is 124 % (trailing twelve months, all segments); the growth came
      from seats added in existing teams.
-  3. The platform in its three parts: ingest (1.2 B events a day at peak), the semantic model,
-     delivery (APIs, scheduled exports, embedded views).
-  4. How a tenant migrates: shadow, reconcile (seven days of row-by-row comparison), cut over
-     (a ten-minute DNS window), retire (after thirty quiet days).
+  3. The platform in its three parts: ingest (1.2 B events a day at peak), the semantic model
+     (the layer teams define once and every downstream surface reads), delivery (APIs,
+     scheduled exports, embedded views).
+  4. How a tenant migrates: shadow (traffic is mirrored to the shared plane, nothing is cut
+     over yet), reconcile (seven days of row-by-row comparison), cut over (a ten-minute DNS
+     window), retire (after thirty quiet days).
   5. Before and after: first production workload 11 days → 4; two release trains → one, weekly;
      fixes ported by hand → land once; 340 pages of per-tenant runbooks → one generated runbook.
   6. Close on what is next: multi-region in Q4.

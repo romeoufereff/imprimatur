@@ -27,6 +27,11 @@ whole-deck run (and --contrast) gates on it, a designer's --files chunk run only
 reports it. Elements marked `data-decor-text="ok"` are skipped (decorative
 glyphs), as in check_contrast.
 
+The sampler leaves the page as it found it, DOM byte for byte and pixel for pixel, because the
+checks after it run on the same page load: style attributes are snapshotted and written back,
+probe markers removed, and one whole-layer repaint follows the probes (see RESIDUE next to
+CLEANUP_JS for why a clean DOM is not enough). test_check_gradient.py asserts both.
+
 Exposes analyze_page(page) → list of dicts:
     {"tag","text","ratio_worst","ratio_best","need","fail","fontSize","fontWeight"}
 for render_checks.py (same page load). Requires Pillow for the pixel pass; if
@@ -121,26 +126,62 @@ HIDE_JS = """
   // Hide the text of the element AND its descendants (child spans, icons, badges keep
   // their own colour otherwise and pollute the background sample).
   const els = [root, ...root.querySelectorAll('*')];
-  if (root instanceof SVGElement) {          // SVG text paints with fill, not color
+  if (on) {
     for (const el of els) {
-      if (on) { el.__f = el.style.fill; el.__s = el.style.stroke; el.style.fill = 'transparent'; el.style.stroke = 'none'; }
-      else { el.style.fill = el.__f || ''; el.style.stroke = el.__s || ''; }
+      // Snapshot the style ATTRIBUTE (null when absent), not the CSSOM properties: it is
+      // written back as it was, so an element that had no inline style ends up with none
+      // (`el.style.x = ''` would leave `style=""` behind).
+      el.__gpStyle = el.getAttribute('style');
+      if (root instanceof SVGElement) {          // SVG text paints with fill, not color
+        el.style.fill = 'transparent'; el.style.stroke = 'none';
+      } else {
+        if (el !== root && (el.tagName === 'SVG' || el.tagName === 'svg' || el.tagName === 'IMG')) el.style.visibility = 'hidden';
+        el.style.color = 'transparent'; el.style.webkitTextFillColor = 'transparent'; el.style.textShadow = 'none';
+      }
     }
     return;
   }
   for (const el of els) {
-    if (on) {
-      el.__c = el.style.color; el.__wc = el.style.webkitTextFillColor; el.__ts = el.style.textShadow;
-      el.__v = el.style.visibility;
-      if (el !== root && (el.tagName === 'SVG' || el.tagName === 'svg' || el.tagName === 'IMG')) el.style.visibility = 'hidden';
-      el.style.color = 'transparent'; el.style.webkitTextFillColor = 'transparent'; el.style.textShadow = 'none';
-    } else {
-      el.style.color = el.__c || ''; el.style.webkitTextFillColor = el.__wc || ''; el.style.textShadow = el.__ts || '';
-      el.style.visibility = el.__v || '';
-    }
+    const had = el.__gpStyle;
+    delete el.__gpStyle;
+    // setAttribute first, removeAttribute second: a bare removeAttribute('style') right after
+    // a CSSOM write leaves `style=""` behind in Chromium (the pending inline-style sync
+    // re-creates the attribute); writing the attribute flushes that sync.
+    el.setAttribute('style', had === null ? '' : had);
+    if (had === null) el.removeAttribute('style');
   }
 }
 """
+
+# Runs once after the probes, whether or not they succeeded: strips the probe markers, then
+# forces ONE whole-layer repaint. The repaint is not cosmetic, see RESIDUE below.
+CLEANUP_JS = """
+(repaint) => new Promise((resolve) => {
+  for (const el of document.querySelectorAll('[data-gradient-probe]')) el.removeAttribute('data-gradient-probe');
+  if (!repaint) return resolve();
+  const root = document.documentElement;
+  const had = root.getAttribute('style');
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    root.setAttribute('style', had === null ? '' : had);
+    if (had === null) root.removeAttribute('style');
+    requestAnimationFrame(() => resolve());
+    setTimeout(resolve, 100);
+  };
+  root.style.willChange = 'transform';
+  requestAnimationFrame(() => requestAnimationFrame(finish));
+  setTimeout(finish, 500);   // a page that never gets a frame still restores its DOM
+})
+"""
+
+# RESIDUE: hiding a label invalidates only the label's rect. Chromium re-rasterises a
+# filtered shape (feDropShadow / CSS filter) under that rect through an offscreen layer whose
+# origin is the invalidation clip, and a gradient fill is dithered in that layer's
+# coordinates, so the re-rastered band comes back with a shifted dither pattern although the
+# DOM is identical. Only a repaint that covers the whole filtered shape restores the
+# first-paint raster, which is what the will-change toggle on <html> does.
 
 # Sample only the middle band of the element: rounded corners, borders and the page
 # behind a pill's curve sit at the edges, and the glyphs sit in the middle.
@@ -170,49 +211,54 @@ def analyze_page(page):
     try:
         from PIL import Image
     except ImportError:
+        page.evaluate(CLEANUP_JS, False)   # nothing was hidden: only the markers to strip
         return [{"tag": it["tag"], "text": it["text"], "need": None, "fail": False,
                  "unsampled": True, "reason": "Pillow not installed"} for it in items]
 
     out = []
     vw, vh = res["vw"], res["vh"]
-    for it in items:
-        # SVG text boxes are glyph-tight: the "middle band" would be all glyph and no
-        # background, so sample the whole box (the text itself is hidden anyway)
-        ix, iy = (0, 0) if it.get("svg") else (it["w"] * INSET_X, it["h"] * INSET_Y)
-        x = max(0, int(it["x"] + ix))
-        y = max(0, int(it["y"] + iy))
-        w = max(1, min(int(it["w"] - 2 * ix), vw - x))
-        h = max(1, min(int(it["h"] - 2 * iy), vh - y))
-        if w < 2 or h < 2:
-            continue
-        page.evaluate(HIDE_JS, [it["idx"], True])
-        try:
-            png = page.screenshot(clip={"x": x, "y": y, "width": w, "height": h})
-        finally:
-            page.evaluate(HIDE_JS, [it["idx"], False])
-        img = Image.open(io.BytesIO(png)).convert("RGB")
-        step = max(1, int((w * h / 4000) ** 0.5))  # ≤ ~4000 samples per element
-        lums = []
-        px = img.load()
-        for yy in range(0, img.height, step):
-            for xx in range(0, img.width, step):
-                lums.append(_lum(px[xx, yy]))
-        if not lums:
-            continue
-        text_l = _lum(tuple(it["color"][:3]))
-        r_dark, r_light = _ratio(text_l, min(lums)), _ratio(text_l, max(lums))
-        worst, best = min(r_dark, r_light), max(r_dark, r_light)
-        large = it["fontSize"] >= 24 or (it["fontSize"] >= 18.66 and it["fontWeight"] >= 700)
-        need = 3.0 if large else 4.5
-        row = {"tag": it["tag"], "text": it["text"], "ratio_worst": round(worst, 2),
-               "ratio_best": round(best, 2), "need": need, "fail": worst < need - 0.005,
-               "fontSize": it["fontSize"], "fontWeight": it["fontWeight"]}
-        if it.get("svg"):
-            row["svg"] = True
-            # a flat background (one SVG shape under the label) makes the sample exact —
-            # render_checks counts those like a computed-style contrast FAIL
-            row["uniform"] = (max(lums) - min(lums)) < 0.02
-        out.append(row)
+    try:
+        for it in items:
+            # SVG text boxes are glyph-tight: the "middle band" would be all glyph and no
+            # background, so sample the whole box (the text itself is hidden anyway)
+            ix, iy = (0, 0) if it.get("svg") else (it["w"] * INSET_X, it["h"] * INSET_Y)
+            x = max(0, int(it["x"] + ix))
+            y = max(0, int(it["y"] + iy))
+            w = max(1, min(int(it["w"] - 2 * ix), vw - x))
+            h = max(1, min(int(it["h"] - 2 * iy), vh - y))
+            if w < 2 or h < 2:
+                continue
+            page.evaluate(HIDE_JS, [it["idx"], True])
+            try:
+                png = page.screenshot(clip={"x": x, "y": y, "width": w, "height": h})
+            finally:
+                page.evaluate(HIDE_JS, [it["idx"], False])
+            img = Image.open(io.BytesIO(png)).convert("RGB")
+            step = max(1, int((w * h / 4000) ** 0.5))  # ≤ ~4000 samples per element
+            lums = []
+            px = img.load()
+            for yy in range(0, img.height, step):
+                for xx in range(0, img.width, step):
+                    lums.append(_lum(px[xx, yy]))
+            if not lums:
+                continue
+            text_l = _lum(tuple(it["color"][:3]))
+            r_dark, r_light = _ratio(text_l, min(lums)), _ratio(text_l, max(lums))
+            worst, best = min(r_dark, r_light), max(r_dark, r_light)
+            large = it["fontSize"] >= 24 or (it["fontSize"] >= 18.66 and it["fontWeight"] >= 700)
+            need = 3.0 if large else 4.5
+            row = {"tag": it["tag"], "text": it["text"], "ratio_worst": round(worst, 2),
+                   "ratio_best": round(best, 2), "need": need, "fail": worst < need - 0.005,
+                   "fontSize": it["fontSize"], "fontWeight": it["fontWeight"]}
+            if it.get("svg"):
+                row["svg"] = True
+                # a flat background (one SVG shape under the label) makes the sample exact —
+                # render_checks counts those like a computed-style contrast FAIL
+                row["uniform"] = (max(lums) - min(lums)) < 0.02
+            out.append(row)
+    finally:
+        # as found: no marker, no inline style of ours, and the first paint's pixels
+        page.evaluate(CLEANUP_JS, True)
     return out
 
 

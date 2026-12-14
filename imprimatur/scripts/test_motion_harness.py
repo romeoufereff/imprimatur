@@ -89,6 +89,165 @@ def fade(sel, at, dur=0.4, **kw):
     return dict({"id": sel.strip("#.").replace(" ", ""), "role": "text", "sel": sel, "effect": "fade", "at": at, "dur": dur}, **kw)
 
 
+# ── a glyph carried in, then driven round the slide by a director's travel (`token`, 2026-12) ──
+# Plain HTML (any active pack classifies it), PLANNED by choreograph.py: slide 1 holds the glyph
+# in a dock; slide 2 a yard of four bays with the same glyph parked in the charging bay, and a scene
+# whose travel moves that glyph berth → stack → berth and home to the bay.
+TOKEN_GLYPH = ('<div data-carry="tractor" style="position:absolute;left:{x}px;top:{y}px;width:96px;height:96px">'
+               '<svg viewBox="0 0 96 96" width="96" height="96" style="display:block"><rect x="8" y="36" width="56" height="30" rx="4" fill="#333"/>'
+               '<rect x="56" y="20" width="28" height="46" rx="4" fill="#666"/><circle cx="24" cy="74" r="12" fill="#222"/><circle cx="70" cy="74" r="12" fill="#222"/></svg></div>')
+TOKEN_SLIDES = {
+    "01-dock.html": '<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:64px">The tractor waits at the dock</h1>'
+                    '<div style="position:absolute;left:160px;top:560px;width:420px;height:300px;border:2px solid #999;border-radius:12px"></div>'
+                    '<p style="position:absolute;left:700px;top:600px;width:1000px;margin:0;font-size:32px">One vehicle moves every container between the berths and the stack.</p>'
+                    + TOKEN_GLYPH.format(x=322, y=662),
+    "02-yard.html": '<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:64px">It runs the loop, then charges</h1>'
+                    '<svg id="yard" viewBox="0 0 1600 700" style="position:absolute;left:160px;top:260px;width:1600px;height:700px">'
+                    '<rect x="100" y="100" width="260" height="140" rx="10" fill="#eee" stroke="#999" stroke-width="3"/>'
+                    '<rect x="670" y="100" width="260" height="140" rx="10" fill="#eee" stroke="#999" stroke-width="3"/>'
+                    '<rect x="1240" y="100" width="260" height="140" rx="10" fill="#eee" stroke="#999" stroke-width="3"/>'
+                    '<rect x="670" y="460" width="260" height="140" rx="10" fill="#eee" stroke="#999" stroke-width="3"/>'
+                    '<text x="230" y="285" font-size="30" text-anchor="middle">Berth A</text><text x="800" y="285" font-size="30" text-anchor="middle">Stack</text>'
+                    '<text x="1370" y="285" font-size="30" text-anchor="middle">Berth B</text><text x="800" y="645" font-size="30" text-anchor="middle">Charging bay</text></svg>'
+                    + TOKEN_GLYPH.format(x=912, y=742),
+}
+TOKEN_SCENE = {"v": 1, "slides": {"02-yard.html": {"name": "the-tractor-runs-the-loop", "keep": ["eyebrow", "title"], "beats": [
+    {"id": "bays", "effect": "fade-up", "sel": "#yard rect", "at": 0.0, "dur": 0.4, "stagger": 0.08},
+    {"id": "names", "effect": "fade", "sel": "#yard text", "at": 0.3, "dur": 0.3},
+    {"id": "tractor", "effect": "fade", "sel": "[data-carry='tractor']", "at": 0.5, "dur": 0.3},     # its arrival (the carry lands it instead)
+    # (its default bowed legs swing the 96 px glyph across the bay names: this fixture is about the carry's
+    #  hand-over, not routing — the lanes fixture is the wall check's)
+    {"id": "loop", "effect": "travel", "token": "[data-carry='tractor']", "leg": 0.5, "dwell": 0.2, "at": 1.0, "passable": ["#yard text"],
+     "waypoints": ["#yard rect:nth-of-type(1)", "#yard rect:nth-of-type(2)", "#yard rect:nth-of-type(3)"]}]}}}
+
+
+# ── a vehicle that drives round what the slide draws (straight / along, 2026-12) ──
+# Stacks are walls, the charging row is passable, the tractor rests in the berth (svg units = slide px
+# − (160, 240)). Route markers are invisible 2-unit circles (no ink, no target).
+_YARD = ('<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56px">{title}</h1>'
+         '<svg id="yard" viewBox="0 0 1600 720" style="position:absolute;left:160px;top:240px;width:1600px;height:720px">'
+         '<rect id="stackA" x="200" y="220" width="400" height="220" fill="#ddd"/><rect id="stackB" x="700" y="220" width="400" height="220" fill="#ddd"/>'
+         '<rect id="berth" x="1300" y="40" width="260" height="120" fill="#eee" stroke="#999" stroke-width="3"/>'
+         '<g id="chargers"><rect x="300" y="560" width="200" height="110" fill="#cfe"/><rect x="600" y="560" width="200" height="110" fill="#cfe"/>'
+         '<rect id="charger3" x="900" y="560" width="200" height="110" fill="#cfe"/></g>'
+         '<text x="1430" y="195" font-size="26" text-anchor="middle">Berth</text><text x="700" y="705" font-size="26" text-anchor="middle">Charging row</text>'
+         '<circle id="c1" cx="1200" cy="100" r="2" fill="none"/><circle id="c2" cx="1200" cy="615" r="2" fill="none"/>'
+         '<circle id="c3" cx="1000" cy="500" r="2" fill="none"/><circle id="c4" cx="1200" cy="500" r="2" fill="none"/>'
+         '<path id="routeOut" d="M1430 100 L1200 100 L1200 615 L1000 615" fill="none" stroke="none"/>'
+         '<path id="routeBack" d="M1000 615 L1000 500 L1200 500 L1200 100 L1430 100" fill="none" stroke="none"/></svg>'
+         + '<div data-tractor style="position:absolute;left:1542px;top:292px;width:96px;height:96px">'
+           '<svg viewBox="0 0 96 96" width="96" height="96" style="display:block"><rect x="8" y="36" width="56" height="30" rx="4" fill="#333"/>'
+           '<rect x="56" y="20" width="28" height="46" rx="4" fill="#666"/><circle cx="24" cy="74" r="12" fill="#222"/><circle cx="70" cy="74" r="12" fill="#222"/></svg></div>')
+LANES_SLIDES = {"01-straight.html": _YARD.format(title="Straight lanes, round the stacks"),
+                "02-along.html": _YARD.format(title="Along the drawn routes"),
+                "03-wall.html": _YARD.format(title="A route through a stack")}
+_LANE_BASE = [{"id": "blocks", "effect": "fade", "sel": "#yard rect", "at": 0.0, "dur": 0.3},
+              {"id": "names", "effect": "fade", "sel": "#yard text", "at": 0.2, "dur": 0.3},
+              {"id": "tractor", "effect": "fade", "sel": "[data-tractor]", "at": 0.3, "dur": 0.3}]
+LANES_SCENE = {"v": 1, "slides": {
+    "01-straight.html": {"keep": ["title"], "beats": _LANE_BASE + [
+        {"id": "run", "effect": "travel", "token": "[data-tractor]", "straight": True, "speed": 900, "dwell": 0.4, "at": 0.8, "passable": ["#chargers"],
+         "waypoints": ["#c1", "#c2", "#charger3", "#c3", "#c4", "#c1"], "via": [0, 1, 3, 4, 5]}]},
+    "02-along.html": {"keep": ["title"], "beats": _LANE_BASE + [
+        {"id": "run", "effect": "travel", "token": "[data-tractor]", "along": ["#routeOut", "#routeBack"], "speed": 900, "dwell": 0.4, "at": 0.8, "passable": ["#chargers"]}]},
+    "03-wall.html": {"keep": ["title"], "beats": _LANE_BASE + [
+        {"id": "run", "effect": "travel", "token": "[data-tractor]", "straight": True, "speed": 900, "dwell": 0.4, "at": 0.8, "passable": ["#chargers"],
+         "waypoints": ["#charger3"]}]}}}
+
+
+# ── running robots: a scene's loop after the entrance (`shuttle`, 2026-12) ──
+_FLOOR = ('<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56px">The robots keep running</h1>'
+          '<svg id="floor" viewBox="0 0 1600 600" style="position:absolute;left:160px;top:300px;width:1600px;height:600px">'
+          + "".join(f'<rect x="100" y="{y}" width="1200" height="60" fill="#eee"/>' for y in (80, 260, 440))
+          + "".join(f'<g class="robot"><rect x="110" y="{y + 5}" width="50" height="50" rx="8" fill="#36c"/></g>' for y in (80, 260, 440))
+          + '</svg>')
+LOOP_SLIDES = {"01-floor.html": _FLOOR}
+LOOP_SCENE = {"v": 1, "slides": {"01-floor.html": {"keep": ["title"], "beats": [
+    {"id": "lanes", "effect": "fade", "sel": "#floor > rect", "at": 0.0, "dur": 0.3},
+    {"id": "robots", "effect": "fade", "sel": "#floor .robot", "at": 0.3, "dur": 0.3}],
+    "idle": [{"effect": "shuttle", "sel": "#floor .robot", "dx": 1000, "dur": 1600, "pause": 0.3, "stagger": 0.4},
+             {"effect": "breathe", "sel": "#floor .robot"}]}}}
+
+
+# ── a robot drives into the 40 m circle and turns from running (outline) to stopped (solid) (2026-12) ──
+_ZONE = ('<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56px">It stops inside the circle</h1>'
+         '<svg id="site" viewBox="0 0 1600 600" style="position:absolute;left:160px;top:300px;width:1600px;height:600px">'
+         '<circle id="zone" cx="1100" cy="300" r="200" fill="none" stroke="#c33" stroke-width="3" stroke-dasharray="12 8"/>'
+         '<rect id="lane" x="100" y="270" width="760" height="60" fill="#eee"/>'
+         '<g id="robot"><rect x="1070" y="270" width="60" height="60" rx="10" fill="#36c"/></g>'
+         '<text x="1100" y="560" font-size="26" text-anchor="middle">40 m</text>'
+         '<circle id="laneEnd" cx="150" cy="300" r="2" fill="none"/></svg>')
+SOLID_SLIDES = {"01-zone.html": _ZONE}
+SOLID_SCENE = {"v": 1, "slides": {"01-zone.html": {"keep": ["title"], "beats": [
+    {"id": "site", "effect": "fade", "sel": ["#zone", "#lane", "#site text"], "at": 0.0, "dur": 0.3},
+    {"id": "robot", "effect": "fade", "sel": "#robot", "at": 0.3, "dur": 0.3},
+    {"id": "park", "effect": "travel", "token": "#robot", "start": "#laneEnd", "straight": True, "speed": 800, "at": 0.8, "arrive": "solidify",
+     "passable": ["#lane", "#zone"]}]}}}
+
+
+# ── a stepped close: one leg of the tractor per key press (per-step travel, 2026-12) ──
+# Five plain slides first (a deck spends about 1.5 key presses a slide: a four-step close needs six).
+_COLS = ('<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56px">Four moves to go live</h1>'
+         '<div id="cols" style="position:absolute;left:200px;top:420px;width:1620px;height:420px">'
+         + "".join(f'<div style="position:absolute;left:{x}px;top:0;width:360px;height:420px;border-top:6px solid #333;background:#eee;'
+                   f'box-sizing:border-box;padding:32px;font-size:30px">Move {k}</div>' for k, x in enumerate((0, 420, 840, 1260), 1))
+         + '</div><div data-tractor style="position:absolute;left:1592px;top:324px;width:96px;height:96px">'
+           '<svg viewBox="0 0 96 96" width="96" height="96" style="display:block"><rect x="8" y="36" width="56" height="30" rx="4" fill="#fff" stroke="#333" stroke-width="3"/>'
+           '<rect x="56" y="20" width="28" height="46" rx="4" fill="#fff" stroke="#333" stroke-width="3"/><circle cx="24" cy="74" r="12" fill="#333"/><circle cx="70" cy="74" r="12" fill="#333"/></svg></div>')
+STEP_SLIDES = dict({f"0{k}-plain.html": f'<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56px">Plain slide {k}</h1>'
+                                         f'<p style="position:absolute;left:200px;top:300px;width:1200px;margin:0;font-size:32px">A paragraph of ink on slide {k}.</p>'
+                    for k in range(1, 6)}, **{"06-close.html": _COLS})
+STEP_SCENE = {"v": 1, "slides": {"06-close.html": {"keep": ["title"], "beats": [
+    {"id": "cols", "effect": "fade-up", "sel": "#cols > div", "at": 0.0, "dur": 0.4, "stagger": 0.15},
+    {"id": "tractor", "effect": "fade", "sel": "[data-tractor]", "at": 0.2, "dur": 0.3},
+    {"id": "loop", "effect": "travel", "token": "[data-tractor]", "start": "#cols > div:nth-child(1)@top", "straight": True, "speed": 800, "dwell": 0.2, "at": 0.9,
+     "waypoints": ["#cols > div:nth-child(2)@top", "#cols > div:nth-child(3)@top"]}],
+    "steps": [["b1", "cols#1", "tractor"], ["cols#2", "loop#1"], ["cols#3", "loop#2"], ["cols#4", "loop#3"]]}}}
+
+
+def build_scene_deck(deck, slides, scene, ds_root=None, stem=None):
+    """Slides (plain HTML, or each laid on a copy of the pack template `stem`) + a director scene + deck-state;
+    assemble_deck.py then choreograph.py. → (slide names, completed choreograph process)"""
+    import re as _re
+    os.makedirs(os.path.join(deck, "motion"), exist_ok=True)
+    names = sorted(slides)
+    env = dict(os.environ, **({"DECK_DESIGN_SYSTEM": ds_root} if ds_root else {}))
+    for k_, n_ in enumerate(names, 1):
+        if stem:
+            subprocess.run([sys.executable, os.path.join(HERE, "new_slide.py"), "--deck-dir", deck, "--template", stem, "--n", str(k_),
+                            "--slug", n_[3:-5], "--force"], env=env, capture_output=True, text=True, timeout=120)
+            path_ = os.path.join(deck, n_)
+            body = _re.sub(r'<h1[^>]*>.*?</h1>', '', slides[n_]).replace('style="position:absolute;', 'style="z-index:50;position:absolute;')
+            html_ = _re.sub(r'(<div[^>]*\bid="slide"[^>]*>)', lambda m_: m_.group(1) + body, open(path_, encoding="utf-8").read(), count=1)
+            open(path_, "w", encoding="utf-8").write(html_)
+        else:
+            open(os.path.join(deck, n_), "w", encoding="utf-8").write(PAGE.format(body=slides[n_]))
+    json.dump(scene, open(os.path.join(deck, "motion", "director.json"), "w"), indent=1)
+    root = ds_root or env.get("DECK_DESIGN_SYSTEM")
+    json.dump({"deck": os.path.basename(deck), "design_system": root, "motion": {"enabled": True},
+               "slides": [{"n": i + 1, "file": f, "title": f, "status": "written", "template": "x", "visual": "bespoke"} for i, f in enumerate(names)]},
+              open(os.path.join(deck, "deck-state.json"), "w"), indent=1)
+    subprocess.run([sys.executable, os.path.join(HERE, "assemble_deck.py"), "--deck-dir", deck], env=env, capture_output=True, text=True, timeout=300)
+    cho = subprocess.run([sys.executable, os.path.join(HERE, "choreograph.py"), "--deck-dir", deck], env=env, capture_output=True, text=True, timeout=300)
+    return names, cho
+
+
+# ── the carry the other way: the slide whose token travel sets off from `start` hands the glyph on (2026-12) ──
+# Back into it the slide is shown settled, the glyph at rest: the carry must play (it was declined — a fresh
+# build holds the travel at its start, 1216 px from rest on the example deck, and "left mid-travel" fired).
+OUT_SLIDES = {"01-yard.html": TOKEN_SLIDES["02-yard.html"], "02-dock.html": TOKEN_SLIDES["01-dock.html"]}
+OUT_SCENE = {"v": 1, "slides": {"01-yard.html": {"name": "the-tractor-comes-home", "keep": ["eyebrow", "title"], "beats": [
+    {"id": "bays", "effect": "fade-up", "sel": "#yard rect", "at": 0.0, "dur": 0.4, "stagger": 0.08},
+    {"id": "names", "effect": "fade", "sel": "#yard text", "at": 0.3, "dur": 0.3},
+    {"id": "home", "effect": "travel", "token": "[data-carry='tractor']", "start": "#yard rect:nth-of-type(3)@top", "straight": True, "speed": 900,
+     "at": 0.8, "passable": ["#yard rect", "#yard text"]}]}}}
+
+
+def build_token_deck(deck, ds_root=None, stem=None):
+    """The token deck (a glyph carried in, then driven round the yard by the scene): build_scene_deck."""
+    return build_scene_deck(deck, TOKEN_SLIDES, TOKEN_SCENE, ds_root, stem)
+
+
 def build(deck, rise=160):
     os.makedirs(os.path.join(deck, "motion"), exist_ok=True)
     shutil.copy(choreograph.RUNTIME_SRC, os.path.join(deck, "motion", "motion.js"))
@@ -797,6 +956,26 @@ def main():
                   and (back.get("2→1", {}).get("press_to_title_s") or 9) <= 1.0, {k: (c.get("type"), c.get("double_exposure_s"), c.get("near_blank_s"), c.get("press_to_title_s")) for k, c in back.items()})
             check("cuts (back): a push going back brings the earlier slide in whole (the stage is opaque: nothing to hold back), finished from the first frame",
                   back.get("4→3", {}).get("type") == "push" and back["4→3"].get("play_at_ms") == 0 and back["4→3"].get("end_mae", 9) < 0.6, back.get("4→3"))
+            # arrival residue (2026-12): every cut, played for real, lands on the slide's static pixels
+            arrived = {k: c.get("arrived_mae") for k, c in cuts.items()}
+            check("cuts: every cut played for real (forward and back) lands on the arriving slide's static pixels — arrived MAE measured, no ARRIVAL RESIDUE",
+                  len(arrived) == 8 and all(isinstance(v, (int, float)) and v <= 0.02 for v in arrived.values())
+                  and not any("ARRIVAL RESIDUE" in v for v in ck.values()), arrived)
+            sticky = os.path.join(tmp, "cuts-sticky")
+            shutil.copytree(cdeck, sticky)
+            ip = os.path.join(sticky, "index.html")
+            src = open(ip, encoding="utf-8").read()
+            open(ip, "w", encoding="utf-8").write(src.replace("</style>", " .stage{will-change:transform,opacity !important}</style>", 1))
+            pr = run([sticky, "--cuts", "2-4", "--no-back", "--json", "--out", os.path.join(tmp, "cutsheets")])
+            try:
+                sc = {c["cut"]: c for c in json.loads(pr.stdout)}
+            except ValueError:
+                sc = {}
+            check("cuts: a stage kept composited after a push (will-change held for good, as index.html had it until 2026-12) is an ARRIVAL RESIDUE — "
+                  "seen when the cut is played, not when it is held",
+                  any("ARRIVAL RESIDUE" in [f["kind"] for f in c.get("findings") or []] and (c.get("arrived_mae") or 0) > 0.02 and (c.get("end_mae") or 0) <= 0.02
+                      for c in sc.values() if c.get("type") == "push"),
+                  {k: (c.get("type"), c.get("arrived_mae"), c.get("end_mae"), [f["kind"] for f in c.get("findings") or []]) for k, c in sc.items()} or (pr.stdout + pr.stderr)[-400:])
             pn = run([cdeck, "--cuts", "1-2", "--no-back", "--json", "--out", os.path.join(tmp, "cutsheets")])
             try:
                 only = [c["cut"] for c in json.loads(pn.stdout)]
@@ -828,6 +1007,253 @@ def main():
         check("carry (the judge): a box 4 px away on the arriving stage is CARRIED ELEMENT JUMPS, and its pixels CARRIED ELEMENT POPS",
               jump_k == ["CARRIED ELEMENT JUMPS", "CARRIED ELEMENT POPS"] and jump_r[0]["box_jump_px"] == 4.0 and jump_r[0]["swap_mae"] > mh.SWAP_MAE, (jump_r, jump_k))
         check("carry (the judge): an element that is not on show on the arriving stage is CARRIED ELEMENT LOST", creport(100, lost=True)[1] == ["CARRIED ELEMENT LOST"], creport(100, lost=True))
+        # ── a vehicle round what the slide draws: straight lanes, a drawn route, and a route through a wall (2026-12) ──
+        ldeck = os.path.join(tmp, "lanes")
+        _, lcho = build_scene_deck(ldeck, LANES_SLIDES, LANES_SCENE)
+        pl = run([ldeck, "--json", "--out", os.path.join(tmp, "lanesheets")])
+        try:
+            lr = {r["file"]: r for r in json.loads(pl.stdout)}
+        except ValueError:
+            lr = {}
+        kinds_of = lambda f: [x["kind"] for x in (lr.get(f) or {}).get("findings") or []]
+        walls = [x["el"] for x in (lr.get("03-wall.html") or {}).get("findings") or [] if x["kind"] == "TOKEN THROUGH A WALL"]
+        check("lanes: a tractor driven on straight legs round the stacks, and one riding the drawn routes, cross no wall (the charging row is passable); "
+              "a route cut diagonally through a stack is TOKEN THROUGH A WALL, naming it; no text scaled; invisible routes are no ink",
+              lcho.returncode == 0 and kinds_of("01-straight.html") == [] and kinds_of("02-along.html") == [] and any("blocks#2" in w for w in walls)
+              and all((r.get("text_scaled") or 0) == 0 for r in lr.values()), ({f: kinds_of(f) for f in lr}, (lcho.stdout + lcho.stderr)[-300:]))
+        from playwright.sync_api import sync_playwright as _spw
+        with _spw() as pw:
+            br = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+            pg = br.new_page(viewport={"width": 1920, "height": 1080})
+            pg.goto("file://" + os.path.join(ldeck, "01-straight.html") + "?t=0", wait_until="networkidle")
+            pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
+            track = pg.evaluate("""() => { const m = window.__imprimaturMotion, el = document.querySelector('[data-tractor]'), out = [];
+                for (let t = 1.1; t <= 2.2; t += 0.05) { m.seek(t); const r = el.getBoundingClientRect(); out.push([Math.round(t * 100) / 100, r.left + r.width / 2, r.top + r.height / 2]); }
+                m.seek(m.tl.duration()); const r = el.getBoundingClientRect(); return {track: out, end: [r.left, r.top]}; }""")
+            br.close()
+        steps_ = [((b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2) ** 0.5 for a, b in zip(track["track"], track["track"][1:])]
+        cruise = [x for x in steps_ if x > 0.95 * 45]
+        check("lanes: a straight run cruises at its `speed` (900 px/s: 45 px per 50 ms, never faster) and ends where it rests",
+              len(cruise) >= 6 and max(steps_) <= 45 * 1.04 and abs(sum(cruise) / len(cruise) - 45) < 1.5 and [round(v) for v in track["end"]] == [1542, 292],
+              (steps_, track["end"]))
+        # ── running robots: a scene's loop after the entrance (`shuttle`, 2026-12) ──
+        odeck = os.path.join(tmp, "loops")
+        _, ocho = build_scene_deck(odeck, LOOP_SLIDES, LOOP_SCENE)
+        po = run([odeck, "--json", "--out", os.path.join(tmp, "loopsheets")])
+        try:
+            orr = json.loads(po.stdout)[0]
+        except (ValueError, IndexError):
+            orr = {}
+        check("loops: a scene may loop `shuttle` only — a `breathe` it asks for is refused by name; the slide's entrance has no finding and no text scaled (the harness holds the loop at its start)",
+              "idle `breathe` refused" in ocho.stdout and orr and not orr.get("findings") and orr.get("text_scaled") == 0, ((ocho.stdout)[-300:], orr.get("findings")))
+        oslide = os.path.join(odeck, "01-floor.html")
+        with _spw() as pw:
+            br = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+            pg = br.new_page(viewport={"width": 1920, "height": 1080})
+            xs = lambda: pg.evaluate("[...document.querySelectorAll('#floor .robot')].map(g => Math.round(g.getBoundingClientRect().left))")
+            pg.goto("file://" + oslide, wait_until="networkidle")
+            pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
+            at_end = pg.evaluate("() => { const m = window.__imprimaturMotion; return m.tl.duration(); }")
+            pg.wait_for_function("window.__imprimaturMotion.tl.progress() >= 1", timeout=10000)
+            first = xs()
+            seen = []
+            for _ in range(10):
+                pg.wait_for_timeout(250)
+                seen.append(xs())
+            pg.evaluate("window.__imprimaturMotion.toEnd()")
+            pg.wait_for_timeout(100)
+            left = xs()
+            pg.goto("file://" + oslide + "?static=1", wait_until="networkidle")
+            s0 = xs(); pg.wait_for_timeout(1800); s1 = xs()
+            pg.emulate_media(reduced_motion="reduce")
+            pg.goto("file://" + oslide, wait_until="networkidle")
+            r0 = xs(); pg.wait_for_timeout(1800); r1 = xs()
+            br.close()
+        moved = max(max(abs(a - b) for a, b in zip(row, first)) for row in seen)
+        check("loops: at the end of the entrance the robots are where the static slide has them; then they run their lanes for as long as the slide is open "
+              "(> 500 px away), and leaving the slide puts them back; ?static=1 and reduced motion never move them",
+              first == s0 and moved > 500 and left == s0 and s0 == s1 and r0 == r1 == s0, (at_end, first, moved, left, s0, s1, r0, r1))
+        # ── a robot drives into the circle as an outline and turns solid as it stops (`arrive: "solidify"`, 2026-12) ──
+        zdeck = os.path.join(tmp, "solid")
+        _, zcho = build_scene_deck(zdeck, SOLID_SLIDES, SOLID_SCENE)
+        pz = run([zdeck, "--json", "--out", os.path.join(tmp, "solidsheets")])
+        try:
+            zr = json.loads(pz.stdout)[0]
+        except (ValueError, IndexError):
+            zr = {}
+        with _spw() as pw:
+            br = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+            pg = br.new_page(viewport={"width": 1920, "height": 1080})
+            pg.goto("file://" + os.path.join(zdeck, "01-zone.html") + "?t=0", wait_until="networkidle")
+            pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
+            paint = pg.evaluate("""() => { const m = window.__imprimaturMotion, g = document.getElementById('robot'), r = g.querySelector('rect'), D = m.tl.duration();
+                const at = t => { m.seek(t); const cs = getComputedStyle(r); return {x: Math.round(g.getBoundingClientRect().left), fo: +cs.fillOpacity, stroke: cs.stroke}; };
+                return {drive: at(D * 0.6), end: at(D), n: document.querySelectorAll('#robot').length, extra: document.querySelectorAll('[data-motion-token], [data-motion-standin]').length}; }""")
+            pg.goto("file://" + os.path.join(zdeck, "01-zone.html") + "?static=1", wait_until="networkidle")
+            still = pg.evaluate("() => { const r = document.querySelector('#robot rect'), cs = getComputedStyle(r); return {x: Math.round(document.getElementById('robot').getBoundingClientRect().left), fo: +cs.fillOpacity, stroke: cs.stroke}; }")
+            br.close()
+        check("solidify: the robot drives in as an outline (no fill, its fill colour as stroke) and lands solid, exactly its static paint and place — one element, no twin; "
+              "the slide has no finding, no text scaled",
+              zcho.returncode == 0 and paint["drive"]["fo"] == 0 and paint["drive"]["stroke"] != "none" and paint["drive"]["x"] != still["x"]
+              and paint["end"] == still and still["fo"] == 1 and paint["n"] == 1 and paint["extra"] == 0
+              and zr and not zr.get("findings") and zr.get("text_scaled") == 0, (paint, still, zr.get("findings")))
+        # ── a stepped close: one leg of the tractor per key press (per-step travel, 2026-12) ──
+        sdeck = os.path.join(tmp, "stepped")
+        _, scho = build_scene_deck(sdeck, STEP_SLIDES, STEP_SCENE)
+        check("per-step travel: the scene's steps are taken on a directed slide (4 steps, kind scene, within the deck's press budget)",
+              scho.returncode == 0 and "06-close.html: inserted" in scho.stdout and "4 steps (scene)" in scho.stdout, scho.stdout[-400:])
+        ps_ = run([sdeck, "06-close.html", "--steps", "--json", "--out", os.path.join(tmp, "stepsheets")])
+        try:
+            sr6 = json.loads(ps_.stdout)[0]
+        except (ValueError, IndexError):
+            sr6 = {}
+        with _spw() as pw:
+            br = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+            pg = br.new_page(viewport={"width": 1920, "height": 1080})
+            frozen = []
+            for k in range(1, 5):
+                pg.goto("file://" + os.path.join(sdeck, "06-close.html") + f"?step={k}", wait_until="networkidle")
+                pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
+                pg.wait_for_timeout(200)
+                frozen.append(pg.evaluate("() => [Math.round(document.querySelector('[data-tractor]').getBoundingClientRect().left), [...document.querySelectorAll('#cols > div')].map(c => +getComputedStyle(c).opacity)]"))
+            pg.goto("file://" + os.path.join(sdeck, "index.html") + "?steps=1", wait_until="load")
+            pg.wait_for_function("window.__imprimaturViewer && window.__imprimaturViewer.state().ready", timeout=20000)
+            pg.wait_for_timeout(1200)
+            for _ in range(5):
+                pg.keyboard.press("ArrowRight")
+                pg.wait_for_timeout(1300)
+            pg.wait_for_timeout(1800)
+            pressed = []
+            for key in ["ArrowRight"] * 3 + ["ArrowLeft"] * 3:
+                pg.keyboard.press(key)
+                pg.wait_for_timeout(2400)
+                fr = next((f for f in pg.frames if f.url.split("?")[0].endswith("/06-close.html")), None)
+                st = pg.evaluate("window.__imprimaturViewer.state()")
+                pressed.append((st["current"] + 1, st["stage"], fr.evaluate("() => Math.round(document.querySelector('[data-tractor]').getBoundingClientRect().left)") if fr else None))
+            br.close()
+        xs_ = [332, 752, 1172, 1592]
+        check("per-step travel: at settled step k the tractor stands on column k's top edge with columns 1…k shown (`?step=k`); the stepped timeline has no finding",
+              [f[0] for f in frozen] == xs_ and [sum(1 for o in f[1] if o > 0.99) for f in frozen] == [1, 2, 3, 4]
+              and sr6 and not sr6.get("findings") and (sr6.get("text_scaled") or 0) == 0, (frozen, sr6.get("findings")))
+        check("per-step travel: real key presses play one leg each (forward), and back returns to the previous settled step at once",
+              pressed == [(6, 1, 752), (6, 2, 1172), (6, 3, 1592), (6, 2, 1172), (6, 1, 752), (6, 0, 332)], pressed)
+        # ── a glyph carried in, then driven round the yard by the scene's travel (`token`, 2026-12) ──
+        tdeck = os.path.join(tmp, "token")
+        tnames, tcho = build_token_deck(tdeck)
+        check("token: choreograph.py plans the carry and merges the scene (exit 0, the carry travels)", tcho.returncode == 0 and "carry `tractor` travels" in tcho.stdout, (tcho.stdout + tcho.stderr)[-500:])
+
+        def _beats(o):
+            if isinstance(o, dict):
+                if o.get("id") == "loop" and o.get("effect") == "travel":
+                    yield o
+                for v in o.values():
+                    yield from _beats(v)
+            elif isinstance(o, list):
+                for v in o:
+                    yield from _beats(v)
+        try:
+            loop = next(_beats(json.load(open(os.path.join(tdeck, "motion", "motion.json")))), {})
+        except (OSError, ValueError):
+            loop = {}
+        check("token: `passable` is a set — \"#yard text\" stands for all four bay names, not the first one (the planner kept only the first match)",
+              len(loop.get("passable") or []) == 4, loop.get("passable"))
+        pt = run([tdeck, "--json", "--out", os.path.join(tmp, "tokensheets")])
+        try:
+            tr = {r["file"]: r for r in json.loads(pt.stdout)}
+        except ValueError:
+            tr = {}
+        y2 = tr.get("02-yard.html", {})
+        check("token: the slide whose glyph runs the loop has no finding (the travel's own movement and what it passes over are the travel's), no text scaled",
+              y2 and not y2.get("findings") and y2.get("text_scaled") == 0 and not (tr.get("01-dock.html", {}).get("findings")),
+              {f: [(x["kind"], x["el"][:40]) for x in r.get("findings") or []] for f, r in tr.items()} or (pt.stdout + pt.stderr)[-400:])
+        pc = run([tdeck, "--cuts", "--json", "--out", os.path.join(tmp, "tokensheets")])
+        try:
+            tc = {c["cut"]: c for c in json.loads(pc.stdout)}
+        except ValueError:
+            tc = {}
+        good_cut = lambda c: (c.get("type") == "carry" and c.get("double_exposure_s") == 0 and c.get("near_blank_s") == 0 and not c.get("findings")
+                              and (c.get("arrived_mae") or 0) <= 0.02 and (c.get("text_scaled") or 0) == 0
+                              and all((x.get("box_jump_px") or 0) < 1 and (x.get("swap_mae") or 0) < 0.5 and (x.get("standin_mae") or 0) < 0.5 for x in c.get("carried") or [{}]))
+        check("token: the carry that brings the glyph in, forward and back — no double exposure, the stand-in hands over at rest (no jump, no pop), no residue, nothing scaled",
+              set(tc) == {"1→2", "2→1"} and all(good_cut(c) for c in tc.values()),
+              {k: (c.get("double_exposure_s"), c.get("arrived_mae"), [x["kind"] for x in c.get("findings") or []], c.get("carried")) for k, c in tc.items()} or (pc.stdout + pc.stderr)[-400:])
+        odeck = os.path.join(tmp, "token-out")
+        _, ocho = build_scene_deck(odeck, OUT_SLIDES, OUT_SCENE)
+        po = run([odeck, "--cuts", "--json", "--out", os.path.join(tmp, "tokensheets-out")])
+        try:
+            oc = {c["cut"]: c for c in json.loads(po.stdout)}
+        except ValueError:
+            oc = {}
+        check("token with `start`, carried out: forward AND back the cut is the carry (the slide arriving is shown settled, its glyph at rest — "
+              "never 'left mid-travel'); no double exposure, no blank, box jump < 1 px, arrival MAE ≤ 0.02",
+              ocho.returncode == 0 and set(oc) == {"1→2", "2→1"} and all(good_cut(c) for c in oc.values()),
+              {k: (c.get("type"), c.get("double_exposure_s"), c.get("near_blank_s"), c.get("arrived_mae"), [x["kind"] for x in c.get("findings") or []], c.get("carried"))
+               for k, c in oc.items()} or (ocho.stdout + po.stdout + po.stderr)[-600:])
+        from playwright.sync_api import sync_playwright
+        from PIL import Image, ImageChops
+        import io as _io
+        with sync_playwright() as pw:
+            br = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+            pg = br.new_page(viewport={"width": 1920, "height": 1080})
+            pg.goto("file://" + os.path.join(tdeck, "02-yard.html") + "?t=0", wait_until="networkidle")
+            pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
+            spot = pg.evaluate("""t => { const m = window.__imprimaturMotion, el = document.querySelector('[data-carry="tractor"]');
+                const at = s => { m.seek(s); const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; };
+                return {rest: at(m.tl.duration()), mid: at(t), stop1: at(2.0), end: at(m.tl.duration()), n: document.querySelectorAll('[data-carry="tractor"]').length,
+                        clones: document.querySelectorAll('[data-motion-standin], [data-motion-token]').length}; }""", 2.4)
+            shots = []
+            for path in ("0", "end"):
+                pg.evaluate("p => { const m = window.__imprimaturMotion; m.seek(p === 'end' ? m.tl.duration() : 0); m.seek(2.4); }", path)
+                pg.wait_for_timeout(80)
+                shots.append(Image.open(_io.BytesIO(pg.screenshot())).convert("L"))
+            # in the viewer, arriving by the carry: the travel still plays once the carry has landed the glyph
+            # (it was landed with the glyph's own beat and skipped — the timeline stopped before the loop)
+            pv = br.new_page(viewport={"width": 1920, "height": 1080})
+            pv.goto("file://" + os.path.join(tdeck, "index.html"), wait_until="load")
+            pv.wait_for_function("window.__imprimaturViewer && window.__imprimaturViewer.state().ready", timeout=20000)
+            pv.wait_for_timeout(1500)
+            pv.keyboard.press("ArrowRight")
+            seen, done = [], None
+            for _ in range(60):
+                pv.wait_for_timeout(150)
+                fr = next((f for f in pv.frames if f.url.split("?")[0].endswith("/02-yard.html")), None)
+                if not fr:
+                    continue
+                q = fr.evaluate("""() => { const m = window.__imprimaturMotion, r = document.querySelector('[data-carry="tractor"]').getBoundingClientRect();
+                    return {x: Math.round(r.left), y: Math.round(r.top), t: m && m.tl ? m.tl.time() : null, d: m && m.tl ? m.tl.duration() : null}; }""")
+                seen.append((q["x"], q["y"]))
+                if q["t"] is not None and q["d"] and q["t"] >= q["d"] - 1e-3:
+                    done = q
+                    break
+            # left mid-loop: the slide declines the carry (a stand-in would start at the rest, across the slide)
+            pv.goto("file://" + os.path.join(tdeck, "index.html"), wait_until="load")
+            pv.wait_for_function("window.__imprimaturViewer && window.__imprimaturViewer.state().ready", timeout=20000)
+            pv.wait_for_timeout(1500)
+            pv.keyboard.press("ArrowRight")
+            away = None
+            for _ in range(40):
+                pv.wait_for_timeout(100)
+                fr = next((f for f in pv.frames if f.url.split("?")[0].endswith("/02-yard.html")), None)
+                r_ = fr.evaluate("() => { const r = document.querySelector('[data-carry=\"tractor\"]').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; }") if fr else None
+                if r_ and abs(r_[0] - 912) + abs(r_[1] - 742) > 150:
+                    away = r_
+                    break
+            pv.keyboard.press("ArrowLeft")
+            stand = 0
+            for _ in range(12):
+                pv.wait_for_timeout(80)
+                stand += sum(f.evaluate("() => document.querySelectorAll('[data-motion-standin]').length") for f in pv.frames if f is not pv.main_frame)
+            pv.wait_for_function("!window.__imprimaturViewer.state().busy", timeout=10000)
+            back_on = pv.evaluate("window.__imprimaturViewer.current()")
+            br.close()
+        check("token: left mid-loop, the slide declines the carry — no stand-in (it would start at the rest, a jump across the slide), the deck's own cut takes the viewer back",
+              away is not None and stand == 0 and back_on == 0, (away, stand, back_on))
+        far = max([abs(x - 912) + abs(y - 742) for x, y in seen] or [0])
+        check("token: arriving by the carry in the viewer, the travel still plays — the glyph leaves its rest on the loop and is at rest when the timeline ends",
+              far > 100 and done is not None and (done["x"], done["y"]) == (912, 742), (far, done, seen[-3:]))
+        diff = ImageChops.difference(shots[0], shots[1]).getbbox()
+        check("token: the glyph itself travels (one element, no clone) — away from its rest mid-loop, at rest again at the end; t = 2.4 s reached from the start and from the end is the same frame",
+              spot["n"] == 1 and spot["clones"] == 0 and spot["mid"] != spot["rest"] and spot["end"] == spot["rest"] and diff is None, (spot, diff))
         kdeck = os.path.join(tmp, "carry")
         ks = build_carry(kdeck)
         pk = run([kdeck, "--cuts", "--json", "--out", os.path.join(tmp, "carrysheets")])

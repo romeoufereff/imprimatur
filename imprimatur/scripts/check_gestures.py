@@ -66,10 +66,12 @@ PAINTS = [   # (class, regex over a runtime case body)
     ("rotate", r"\brotation\s*:"), ("filter", r"\bfilter\s*:"), ("clip", r"\bclipPath\s*:"), ("text", r"textContent\s*=(?!=)"),
     ("dom", r"createElement(?:NS)?\("), ("stroke", r"strokeDash"), ("background", r"backgroundPosition\s*:"),
     ("text-stroke", r"WebkitTextStroke"), ("geometry", r"baseVal\.value"),      # an SVG shape's own width / height / x / y
+    ("fill", r"\bfillOpacity\s*:|\bbackgroundColor\s*:"),                       # a shape's fill or a box's background repainted every frame
 ]
-HIGH, MEDIUM = {"filter", "text", "dom"}, {"clip", "stroke", "scale", "top", "background", "text-stroke", "geometry"}
+HIGH, MEDIUM = {"filter", "text", "dom"}, {"clip", "stroke", "scale", "top", "background", "text-stroke", "geometry", "fill"}
 # a case that hands its work to a helper is read through it (the chart gestures are one line each in addBeat)
-HELPERS = {"followThrough(": "followThrough", "nudge(": "nudge", "growBar(": "growBar", "strokeReveal(": "strokeReveal"}
+HELPERS = {"followThrough(": "followThrough", "nudge(": "nudge", "growBar(": "growBar", "strokeReveal(": "strokeReveal",
+           "tokenTravel(": "tokenTravel", "sweepRing(": "sweepRing", "solidify(": "solidify"}
 SHAPE_ROLES = {"bar", "arc", "connector", "svg-card", "image", "chartBlock", "scene", "visit", "chart-mark", "chart-note", "chart-frame"}
 
 
@@ -121,7 +123,7 @@ def derive(name, body, helpers):
     noop = bool(re.match(r"\s*(?://[^\n]*\n\s*)*if \(!cfg\.textScale\) break;", body)) or \
         bool(re.match(r"\s*(?://[^\n]*\n\s*)*if \(cfg\.textScale\)[^\n]*;\s*break;", body))
     guard = re.findall(r'spec\.language !== "(\w+)"', body)
-    params = sorted({p for p in re.findall(r"beat\.(\w+)", body) if not p.startswith("_")} - COMMON)
+    params = sorted({p for p in re.findall(r"beat\.(\w+)", text) if not p.startswith("_")} - COMMON)     # (a helper the case calls reads them too)
     scale_ungated = bool(re.search(r"\bscale[XY]?\s*(?::|=(?!=))", body)) and not gated
     reads_dir = bool(re.search(r"\balong\(beat|\btravel\(|\btopSign\(beat|beat\.dir\b", body))
     return {"paints": paints, "cost": cost_of(paints), "blurPx": max(blur) if blur else None,

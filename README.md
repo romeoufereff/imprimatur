@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.11.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.12.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -107,6 +107,10 @@ ACCEPTED.
 ```
 
 Then ask for a deck. The browsers are not optional: the checks measure a real rendered page, Chromium for layout and PDF, WebKit for the review renders because it catches SVG and gradient bugs Chromium tolerates. [INSTALL.md](INSTALL.md) has the long version, a virtualenv recommendation and the troubleshooting list.
+
+## An example deck
+
+[`examples/night-shift-fleet/night-shift-fleet.html`](examples/night-shift-fleet/night-shift-fleet.html) is one deck built through the whole pipeline on the ACME pack, with motion: a twelve-slide proposal to an invented port's capital committee to move its night shift to robotic yard tractors. Download it and open it in a browser: one self-contained file that works offline, arrow keys to move through it. Everything in it is fictional.
 
 ## Packs
 
@@ -219,11 +223,11 @@ Every agent gets the same seven-slide request and pack from the conformance kit 
 
 When the roles run one after another in one session, the blind critic has read the brief, so the kit marks that run "not isolated". The two runs that stopped at the round cap did what the pipeline asks: after two revision rounds the blind critic still read something on one slide the brief did not say, and only the user may waive that, so the agent stopped and asked. The oh-my-pi runs went through a gateway with daily token caps and no prompt caching; a run on another provider would show its time and cost fairly.
 
-To try an agent of your own, follow `imprimatur/conformance/CHECKLIST.md`: five checks before the run, the exact request, and `run_conformance.py --deck <deck> --record …` afterwards, which prints the line for this table. Propose it in a merge request with the kit's output in the description; the repository keeps no record of runs beyond this table.
+**Run it on something else and tell us.** Another agent, another model, another provider: this table only grows when people try them, and a run that fell over is worth reporting too. `imprimatur/conformance/CHECKLIST.md` has the five checks before the run and the exact request. Then its § 4: `run_conformance.py --deck <deck> --record …` verifies the deck folder and prints the line for this table. Propose that line in a pull request with the kit's output in the description; the repository keeps no record of runs beyond this table.
 
 ## Which model for which job
 
-Guidance from use, not a benchmark yet. The measurement that will back it or change it is ready: `imprimatur/conformance/MODEL-COMPARISON.md` runs the same request and pack through five model mixes (all Haiku, all Sonnet, all Opus, and the default and cheapest mixes below), several runs each, and scores the decks with the pipeline's own checks. Its results table stays empty until those runs are made, and this table will change with them. The December motion work was researched on Sonnet and Opus and built on Fable and Opus; the rest comes from building decks with the pipeline. Gemini and OpenAI columns are untested starting points, mapped by tier from each vendor's model page as of 2026-12-05.
+Guidance from use, not a benchmark yet. The measurement that will back it or change it is ready: `imprimatur/conformance/MODEL-COMPARISON.md` runs the same request and pack through five model mixes (all Haiku, all Sonnet, all Opus, and the default and cheapest mixes below), several runs each, and scores the decks with the pipeline's own checks. Those runs have not been made yet, and this table will change with them. The December motion work was researched on Sonnet and Opus and built on Fable and Opus; the rest comes from building decks with the pipeline. Gemini and OpenAI columns are untested starting points, mapped by tier from each vendor's model page as of 2026-12-05.
 
 | Job | What it needs | Claude | Gemini (untested) | OpenAI (untested) |
 |---|---|---|---|---|
@@ -243,6 +247,8 @@ Guidance from use, not a benchmark yet. The measurement that will back it or cha
 A sensible default is Sonnet for the session, Opus for the narrative, bespoke diagrams and directed scenes, and Haiku for the audit and the exports. The cheapest mix that still clears the gates is Sonnet for the session, the narrative and the critics, Haiku everywhere else, with no bespoke diagrams and auto motion only. Clearing the gates is not the same as a good deck: the checks catch what a rule can name, so a cheap model's slides fail on dullness, not on contrast. The gates do tell you when a model is out of its depth. A designer that cannot get its chunk green is not allowed to stop, and a slide that comes back from a second revision round still failing is the signal to move that chunk up a tier.
 
 Every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Two other vendors' models have run it, in the agents above: GPT-6.2 Sol in Codex, and Gemini 3.8 Flash as oh-my-pi's subagents. The checks are Python scripts that do not care which model called them, and since 1.10.0 the engine enforces the gates in every agent. The comparison holds the request, the pack and the sources fixed, runs each mix end to end, and scores it with the pipeline's own instruments: the gates passed, `qa.py` and harness findings, the blind critic's readings against the brief, the critics' scores, revision rounds, designer refusals and interventions, with time, tokens and cost beside them. What it cannot tell is taste: a mix that clears every gate can still make a dull deck.
+
+**Measure a mix and propose what you find.** We would like numbers from other models and providers than ours. Prepare and launch the runs as `imprimatur/conformance/MODEL-COMPARISON.md` describes (the mixes, their models and prices are in `model-comparison.json`: add yours), then run `python3 imprimatur/conformance/compare.py collect --root <run folder>`, which writes the tables into the run folder. Open a pull request that changes the table above, with those tables in its description.
 
 ## What the checks catch
 

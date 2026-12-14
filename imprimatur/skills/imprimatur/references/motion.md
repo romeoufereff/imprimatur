@@ -65,6 +65,27 @@ give the cover more and the divider less). The **emphasis** is the last beat: th
 | `spotlight` | director scene primitive: a bracket or underline frame travels the sentence word by word to the emphasised word and stays; it sits there in the static DOM, so the printed slide shows it too | thesis and pull-quote slides |
 | `lift` / `settle` | emphasis — only where the personality lets text scale (a nudge out of rest and back). In `corporate` / `premium` the emphasis is NO gesture: the focal element arrives last, after a hold of stillness (titles keep their place; their point is the hold). Any movement of a landed element reads as a shake | emphasis |
 
+**Quiet emphasis in a corporate deck — what you get.** `settle`, `lift` and `pop` play only in
+`playful` and `energetic`. In `corporate` and `premium` a beat that asks for one plays nothing:
+the runtime skips it, so a director scene that ends on `settle` ends on its hold of stillness and
+nothing else. There the emphasis IS order plus stillness: the focal element (or the beat that
+holds it) arrives last, after the personality's hold (`holdMs`: 300 ms corporate, 450 ms
+premium). The one emphasis gesture a corporate or premium deck plays is `focus-pull` (the
+context blurs and dims for a beat while the focal element stays sharp), and a pack may switch it
+off (`motion.focusPull: off`, or `motion.blur: none`), as the house pack does: then that deck has
+no emphasis gesture at all. A director who wants a quiet emphasis there asks for nothing: the
+order and the hold are the quiet emphasis.
+
+**A point inside a beat (2026-12).** `data-motion="emphasis"` (or `emphasis_sel`) on an element
+that is not a beat of its own — a word in the title `h1`, a line inside a card — is resolved to
+the beat that brings it. In `corporate` / `premium`: that beat moves last, after the hold, where
+the plan allows it (any beat but the title tier and table rows; a member of a group of three or
+more leaves the group and lands last); otherwise, when the target is text, it is split out — its
+parent arrives without it, and the target arrives on its own (a fade; a 10 px rise when it is a
+block), last, after the hold; otherwise the summary says `emphasis=… (lands with parent)`. The
+spec's `emphasis.via` names the beat that carries a target inside it. Before this the target was
+recorded and nothing was built for it (a silent hold).
+
 The table is prose; the same vocabulary as data is `scripts/motion/gestures.json` — per gesture its
 roles, the personalities that play it, parameters with defaults, end-state guarantee, what it
 paints and its cost class, a per-deck budget and the gestures it never shares a slide with.
@@ -109,7 +130,13 @@ the resting slide and shortens a mover's travel (a `whip`'s 36 / 48 / 70 px, a r
 until the path its own lines sweep stays clear of every line already on stage when it sets off: a
 number never rises through its own caption, and a staggered list keeps its travel because the
 item below is not there yet; **follow-through** — a cinematic card's heading, body and
-icon settle a beat after the container (`motion.followThrough`, default on); **entrance–exit
+icon settle a beat after the container (`motion.followThrough`, default on); **rows inside a
+panel** (2026-12) — after the group pass the classifier looks inside each of two big sibling
+panels (a card group of one or two members; in a row of three or more cards a list is the card's
+body and arrives with it) for a stack of three or more same-signature rows (block siblings with text, each under the one before, left edges
+aligned, at least half the panel wide: an item / reason grid, a list of hubs): they are a nested
+list beat that sets off once its own panel is 60 % of the way in and cascades row by row (two
+panels with five rows each planned one beat before); **entrance–exit
 continuity** — a cut that moves sideways decides where the slide's elements come from (a push or
 a whip-pan → everything enters from the right, along it); **grid cascades** — a card grid staggers in reading order with a third of
 a step added per row, a group over eight by distance from its reading origin; **dark slides**
@@ -334,9 +361,15 @@ title tier → FRAME (one fade, 0.4 s) → MARKS in story order (≤ 1 s) → ea
   colour flash, a scale or a dim of what has landed. Context series are muted in the static
   design, so nothing has to recede at run time.
 
-The chart runs on its own clock, like a director scene: the slide's budget grows to hold it, and
-the slide's own point (an emphasis beat, or the focal element arriving last) still comes after
-the chart is complete. Chart beats are ordinary beats (`chart-frame`, `chart-mark`,
+The chart runs on its own clock, and the slide's own point (an emphasis beat, or the focal
+element arriving last) still comes after the chart is complete. **The budget rule for chart slides
+(2026-12):** the chart's clock is fitted into the slide's own budget (the pack's
+`entranceBudgetMs`, × `cinematicBudgetFactor` at the cinematic level, after any template override
+and the hold before the point) — shortened as a whole, frame, marks and labels together, down to
+75 % of itself (`choreograph.CHART_FIT_MIN`: a 0.3 s frame, 0.34 s bars, a 0.75 s marks window).
+Only what the shortest clock still cannot fit grows the budget, and the plan says so:
+`chart_over_ms` in `motion.json` and a `chart: N ms over the slide's budget …` line under the
+slide in `--summary`. Before, the budget simply grew to hold the chart. Chart beats are ordinary beats (`chart-frame`, `chart-mark`,
 `chart-label`, `chart-note`, each with the chart's index). A director scene on the slide replaces
 them, and may use the three gestures in its own beats.
 
@@ -387,7 +420,12 @@ it. It is read for its parts instead, and then planned exactly like a marked cha
 - **What the marks do.** A bar (a rounded `<path>`, or a `<rect>`) grows from the edge it stands
   on (`grow-bar`): rebuilt at its grown length the way ECharts builds it, corners kept; a stacked
   column grows from the axis up. A donut segment is a filled sector: it sweeps round through a
-  wedge clip (`sweep`). A line is traced, its area comes up with it, its dots land as the pen
+  wedge clip (`sweep`). The segments of a donut go round as **one pen** (`ring: true` on one
+  sweep beat, its members in angle order): one tween on the deck's ease, at an even angular
+  speed, and each segment shows from its own start angle as the pen reaches it. Segments that
+  each swept on their own clock overlapped, and two showed as detached wedges at 0.75 s on the
+  house donut. A focal segment leaves its place in the ring and sweeps last, from its own start
+  angle, after a breath. A line is traced, its area comes up with it, its dots land as the pen
   reaches them. Labels fade (over a bar, the last 8 px of its travel). Nothing is scaled.
 - **The focal mark.** `data-chart-focus="<name>"` on the chart's container (a category, a data
   item or a series name; several with `|`) — the deck-designer writes it when the slide's point is
@@ -427,6 +465,83 @@ the resting slide is the static slide — every token and trace is removed on ex
 `travel` options: `via` (pass-through waypoints), `curve: "ring"` + `center` (follow the circle),
 `trail` or `onVisit` + `visitEffect: "spring"` (the island IS the trace — Roman's slide-3 story),
 `end: "stay"`. The scene emphasis starts `emphasisGap` (0.35 s) after the last beat lands.
+
+**`token` — an element of the slide is the traveller (2026-12).** `"token": "<selector>"` on a
+`travel` moves that element itself instead of a born circle: a glyph a carry has just brought in, a
+vehicle, a marker. From where it rests on the static slide it goes through the `waypoints` (bowed
+legs, `via`, `leg`, `dwell`, `onVisit` as above) and back to where it rests, by translate only — so
+**the path ends at its resting place**: the static slide shows it where the story leaves it (the
+tractor parked in the charging bay), never at the start of its journey. Nothing is cloned, so there
+is never a second image of it (a carry hands this same element over at rest, then it sets off), it
+keeps its size at both ends, no text is scaled, and its end state is its rest by construction.
+`sel` defaults to the token; `r`, `fill` and `end` do not apply; `trail` defaults to false. Why
+not a clone: a clone needs the original hidden while it travels and swapped back at the end — a
+second stand-in handoff, the mechanism whose transform-moved stand-in measured 3.9–4.9 MAE in its
+box at 1280 × 720 in the carry spike — and a clone redrawn at a size "to fit the lanes" changes
+size at both handoffs. An SVG element whose own transform scales or rotates does not travel
+(`api.info.tokens` says why). The travel does not bring the element in: give it its own arrival
+(its auto beat stays, or a scene beat), and on a carried element set the travel off after the
+carry has landed it — `choreograph.py` reports one that sets off within 0.55 s of the build
+starting. The harness does not report the element, or what it passes over, as MOVES AFTER LANDING
+while the travel runs. Left while the element is away from its rest (the presenter goes back
+mid-loop), the slide declines the carry: the carry measured its move between the two rests, and a
+stand-in starting there jumped 930 px in one frame. The deck's own cut plays instead and the
+element leaves with its slide.
+
+**How a token goes (2026-12).** By default its legs bow between stops, each on the move ease — fine
+for a marker, hesitant for a vehicle. A vehicle takes `straight: true`: straight legs, inner corners
+rounded (`corner`, default 24 px), one run from stop to stop with `via` stops as corners, and a
+vehicle's speed — a ramp up and a ramp down of at most 0.3 s around a constant cruise (`speed`,
+slide px per second, default 700); it never slows at a corner. Or `along: ["#routeOut",
+"#routeBack"]`: it rides each path (an SVG `path`, `line` or `polyline`, drawn or invisible —
+`fill="none" stroke="none"` is no ink) in turn, from the end nearer to it, at the same speed profile,
+with a straight connector between; a path's end is a stop (`dwell`). A stop is its element's centre
+or an edge of it: `"#berth@top"` (also `@bottom`, `@left`, `@right`, `@center`) — the traveller
+stands on that edge. `start: "#bay@top"` makes it wait there until it sets off; the route then ends
+where it rests (not with a carried element: the carry hands it over at rest — reported). The
+element is a vehicle: it may not drive over another element of the slide. The harness samples its
+box every frame and reports **TOKEN THROUGH A WALL** for any target it overlaps, except its stops,
+what holds them or it, and what the beat marks `passable: ["#chargers"]`. A `passable` selector
+stands for every element it matches (`"#yard text"` is every label), unlike a stop or a route,
+which is one element each.
+
+**Outline → solid (2026-12).** `"arrive": "solidify"` on a token travel: the element shows its
+outline while it drives (its fill transparent, its fill colour drawn as a `strokeWidth` stroke) and
+fills in to its resting paint as it lands (`arriveDur`, default 0.4 s) — running → stopped. The
+same is a scene gesture of its own, `{"effect": "solidify", "sel": "#robot", "at": 2.2, "dur": 0.4}`,
+for an element that does not travel. Chosen over a hidden twin that drives in and dissolves into the
+solid element: a twin needs an extra invisible element in the static markup, a primitive to show it
+only while it moves, and a hand-over at the end (the swap the carry measured at 3.9–4.9 MAE when its
+stand-in moved by transform); the fill on the element itself has one image at every frame, its end
+is its static paint by construction, and it reads the same — the outline fills. Measured on a robot
+fixture: one element, end state MAE 0.0, 0 harness findings, 0 text scaled.
+
+**A travel told over key presses (2026-12).** A directed slide used to take no presenter steps. A
+scene may now say how it steps: `"steps": [["b1", "cols#1"], ["cols#2", "loop#1"], ["cols#3",
+"loop#2"], ["cols#4", "loop#3"]]` (beat ids and `id#k` members), or `"perStep": true` on a token
+travel (step 1 is every other beat, then one leg per press, the scene's emphasis with the last). A
+token travel's members are its legs: every stop that is not `via` ends one, and the run home is the
+last — so legs = stops + 1, and the element's rest is never a listed stop (with `start`, list the
+stops in between). Stops on an edge (`"#col2@top"`) and `straight: true` make it stop where a
+presenter would point. The element waits at `start` until its first leg's press; forward plays a
+leg, back returns to the previous settled step at once; `?step=k` shows step k, the same frame play
+comes to rest on. The deck's step budget still applies (about 1.5 presses a slide: a four-step
+slide needs a deck of six). Measured on a stepped close: the tractor on column k's top edge at step
+k (x 332 / 752 / 1172 / 1592), columns 1…k shown, the stepped timeline without a finding, three
+presses forward and three back landing on each settled step.
+
+**A scene's loop after the entrance (2026-12).** A scene may list `"idle": [{"effect": "shuttle",
+"sel": "#floor .robot", "dx": 1000, "dur": 1600, "pause": 0.3, "stagger": 0.4}]` (or `"to":
+"#dock@left"` instead of `dx` / `dy`): each element runs to its target and back, translate only, on
+`sine.inOut`, for as long as the slide is open. What is allowed: that and nothing else, starting the
+moment the entrance is complete (the idle timeline), killed and restored when the slide is left. What
+is refused, and why: a loop during the entrance (the end of the entrance is the static slide, and a
+seek there must show what play shows — the loop is on its own timeline, never on the entrance's); a
+loop that scales, rotates or fades (`breathe`, `drift`, `camera` stay the pack's, and a scene that
+asks for them is told so by `choreograph.py`); any loop in the static render, the PDF and PPTX
+exports or reduced motion (the runtime does not start there). The single-file HTML export plays the
+deck, so its loops run there as in the viewer; its static pass shows none. The harness holds every
+loop at its start, so a loop is never a finding — and never checked: route it where it can run.
 
 **How a director reads a slide's story** (the question "how do we understand the storyline
 behind a slide?" has three answers, in order of reliability): (1) the narrative brief's `Motion:`
@@ -468,7 +583,11 @@ empty papers of the two slides by more than 24/255; near-blank = ink under 0.10 
 area — fewer than a handful of words), **double exposure** (two different texts, one per slide,
 on top of each other, each at ≥ 25 % of its contrast, for ≥ 0.1 s) and **press-to-title** (key
 press → the incoming title legible, the viewer's wait before `play` included). A near-blank
-frame or a double exposure is a finding. It then walks the same cuts going back (`--no-back`
+frame or a double exposure is a finding. Every cut is also played for real (a key press, the cut
+and the build in real time, until the screen is still) and the arrived screen compared with the slide rendered alone:
+**ARRIVAL RESIDUE** above 0.02 MAE (2026-12; a stage the viewer left composited after a push or a
+push-depth kept its mid-cut raster, 0.3–1.2 MAE; a held cut is re-rastered by its seek and never
+showed it). It then walks the same cuts going back (`--no-back`
 skips that) and, on a carry cut, reports each carried element; `--viewport WxH` measures at
 another size than 1920 × 1080. A cut that does not finish within 240 s (a viewer
 that stopped answering) ends the run with an error instead of hanging. `--trace` prints every element's distance series; a contact
@@ -566,7 +685,7 @@ arrow belongs to the stage it leads to. Three rules keep every settled step a sl
 
 The first step plays on arrival and always carries the title tier and the first idea, so the
 slide never waits with nothing to read. A slide without a title beat, a grid of equals, five
-cards in a row and a directed scene (told in one piece) take no steps.
+cards in a row and a directed scene (told in one piece) take no steps — unless the scene says how it steps (`steps`, or `perStep` on a token travel: "A travel told over key presses").
 
 **The limits**, enforced while planning over the whole deck, the way the hero budget is
 (`STEP_MIN/STEP_MAX`, `STEP_SHARE`, `PRESS_BUDGET` in `choreograph.py`; `steps` in
@@ -798,7 +917,7 @@ busiest block); a role that is wrong for the slide (a decorative number counting
 | Where | Form | Meaning |
 |---|---|---|
 | slide markup | `data-motion="none"` on any element | never animate it or its descendants |
-| slide markup | `data-motion="emphasis"` | this is the last beat |
+| slide markup | `data-motion="emphasis"` | this is the last beat (on an element inside a beat: that beat moves last, or the element is split out and lands last — "A point inside a beat") |
 | `deck-state.json` `slides[]` entry | `"motion": {"enabled": false}` | this slide stays static (block stripped) |
 | `deck-state.json` `slides[]` entry | `"motion": {"emphasis_sel": "#slide > …"}` | explicit emphasis target |
 | `deck-state.json` top level | `"motion": {"steps": true}` | the viewer opens with presenter steps on (the presenter can still turn them off with `T`) |
@@ -837,6 +956,7 @@ time and back returns one settled step at a time) · `R` replay the slide ·
 | a static SVG chart sits on stage while the slide builds | nothing in it carries `data-chart-part`, so it is a picture (and usually under the pack's `never`) | mark its bars / lines / segments `data-chart-part="mark"`, value labels `label`, a callout `annotation`; re-run `choreograph.py --files` |
 | `choreograph.py`: `carry … refused (<reason>)` | a marked pair breaks a rule (other words, another font size, another box, a second element in the cut …) | not an error: the cut stays the deck's own. Change the slides so the pair qualifies, or remove the marks |
 | `choreograph.py --check`: `STALE carried pair` | one slide of a pair was edited after the plan | `choreograph.py --files <either slide>`: it plans both again |
+| harness `--cuts`: `ARRIVAL RESIDUE` | after the cut the screen is not the slide's static picture: a stage still rastered as it was mid-cut (the viewer keeps `will-change` only while a cut plays) or a style the cut left behind | re-assemble the deck (`assemble_deck.py`) so it carries the current `motion/viewer.js`; if it stays, it is an engine defect |
 | harness `--cuts`: `TRAVELLER OVER TEXT` | the carried element passes over text of the arriving slide that is already readable | move one of the two, or remove the marks |
 | harness: `MARKS BEFORE THEIR FRAME` | a hand-written or directed plan sets a chart's marks off before its axes and gridlines have landed | let `choreograph.py` plan the chart, or move the scene's frame beat first |
 

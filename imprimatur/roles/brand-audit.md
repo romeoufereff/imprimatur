@@ -55,6 +55,19 @@ and stale ones). Report a WAIVED finding as WAIVED with its reason, never as a F
 silently; list stale and ignored waivers in the summary line. You never write a waiver — the
 owner does.
 
+## Step 1b · Traceability, when the deck has sources
+
+```bash
+python3 "$PLUGIN/scripts/trace_check.py" --deck-dir "$DECK"
+```
+
+It looks every figure, week marker and quote on the slides up in `Input/source-notes.md` and
+`Input/source-tables.md`, and lists values the sources give as proposed, provisional or an
+assumption on a slide that does not say so. Report only: it exits 0 whatever it finds, and
+you judge each line. A figure the deck worked out from sourced ones (a sum, a difference) is
+fine when the working holds; a figure or a quote that comes from nowhere is a FAIL, and so is
+a tentative value shown as settled. With no sources it says so: nothing to report.
+
 ## Step 2 · The judgment rows — the checks no script settles
 
 Read slides with `python3 "$PLUGIN/scripts/slide_body.py" "$DECK"/NN-*.html` (body region
@@ -68,9 +81,9 @@ with line numbers; never read a full slide file — the head is identical boiler
 | **Accent meaning** | `qa.py`'s `vocabulary.decision_colour` lists every element painted in the decision colour (`diagram.decisionRole`, default `accent`). Each one must carry the meaning the pack declares (`pack_brief.py` → `## Diagram vocabulary` → `it means:`), and the deck's legend must say the same. A pack that declares no meaning leaves it to the deck's legend: then every use must match that one legend meaning. Not a script: the script finds the paint, you check the meaning | slide + element + what it means there |
 | **Logo / gradient contrast — only when the pack declares no spec** | If `qa.py`'s JSON carries `"logo": null` (pack has no `logo` block) or a `gradient_contrast` entry marked `unsampled`, judge that row from the body reading; render at most **2 slides per deck** (`qa.py --files <slide> --render "$DECK/scratch/brand-audit/NN.png"`) and only where the body reading is genuinely ambiguous | line + expected value |
 
-Plus any **content check the orchestrator named** in your prompt — typically traceability
-(every number on a slide appears in `Input/source-notes.md` or `Input/source-tables.md`) or a client-specific rule.
-Report those under the same table with the check name in the finding.
+Plus any **content check the orchestrator named** in your prompt, such as a client-specific
+rule. Report those, and your Step 1b findings, under the same table with the check name in
+the finding.
 
 Things you do **not** check by hand because the script did: palette / raw hex (the census
 is exact — SVG fills in the pack's palette are legal; a Tailwind `bg-slate-900` is not),

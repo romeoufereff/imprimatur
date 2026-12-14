@@ -137,6 +137,12 @@ def pack_chart_files():
     return ds, out
 
 
+# per segment of a ring beat, in the beat's (the pen's) order: none (its wedge has no area), part, whole (no clip)
+RING_JS = r"""(sels) => sels.map(s => { const el = window.__imprimaturMotion.resolve(s)[0]; if (!el) return 'missing';
+  const c = el.getAttribute('clip-path'); if (!c) return 'whole';
+  const id = (c.match(/#([^)"']+)/) || [])[1], w = id && document.getElementById(id), d = w && w.firstChild ? w.firstChild.getAttribute('d') || '' : '';
+  const pts = new Set((d.match(/L[^LZ]+/g) || []).map(x => x.trim())); return pts.size > 1 ? 'part' : 'none'; })"""
+
 MID_JS = r"""(sel) => {
   const m = window.__imprimaturMotion, el = m.resolve(sel)[0];
   const bb = el.getBBox ? el.getBBox() : null;
@@ -236,12 +242,25 @@ def motion_checks(tmp, check):
         at("01-neg.html", 9)
         check("grow-bar: at the end the bar's path is the original, byte for byte", pg.evaluate(MID_JS, bar)["d"] == rest["d"])
         seg = sw[0]["sel"][0] if isinstance(sw[0]["sel"], list) else sw[0]["sel"]
-        at("05-donut.html", round(first(sw[0]) + 0.2, 3))
+        at("05-donut.html", round(first(sw[0]) + (0.03 if sw[0].get("ring") else 0.2), 3))     # (a ring's first segment is whole within ~0.08 s on the out-ease)
         m2 = pg.evaluate(MID_JS, seg)
         check("sweep: mid-build a filled segment is cut by a wedge clip", bool(m2["clip"]) and "imprimatur-sweep" in m2["clip"])
         at("05-donut.html", 9)
         check("sweep: at the end the clip is gone and so is its node",
               pg.evaluate(MID_JS, seg)["clip"] is None and not pg.evaluate("!!document.querySelector('[id^=imprimatur-sweep]')"))
+        # one pen round the ring (2026-12): segments that each swept on their own clock overlapped and two
+        # showed as detached wedges at 0.75 s on the house donut. In the pen's order, a segment shows only
+        # once every segment before it is whole.
+        rb = [b_ for b_ in sw if b_.get("ring")]
+        states = []
+        if rb:
+            for q in range(1, 10):
+                at("05-donut.html", round(first(rb[0]) + float(rb[0]["dur"]) * q / 10.0, 3))
+                states.append(pg.evaluate(RING_JS, rb[0]["sel"]))
+        prefix = lambda st: all(st[i] == "whole" for i, s_ in enumerate(st) for j in range(i + 1, len(st)) if st[j] != "none")
+        check("donut: one pen goes round the ring (one sweep beat, ring), and a segment shows only once every segment before it is whole",
+              len(rb) == 1 and len(rb[0]["sel"]) >= 2 and states and all(prefix(st) for st in states)
+              and any("part" in st for st in states) and len({tuple(st) for st in states}) >= 3, str(states))
         # a seek shows what play shows: forward to t, and back to t from the end
         shots = {}
         for f in ("01-neg.html", "05-donut.html", "04-line.html"):

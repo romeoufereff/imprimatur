@@ -34,6 +34,11 @@ Surface rhythm: when the pack declares `surfaceRhythm` (each template's measured
 mode and `maxRun`, the longest run of one mode — design-system-forge/surface_map.py), a run
 of slides on one mode longer than the pack allows is a violation too. No block, no check.
 
+One of these rules can be waived by the owner, because a storyline fixed in advance may leave
+no room for a breather: breather cadence, as `plan.cadence` in the deck's `waivers.json`
+(slide "deck", target the violation's count and first slide, a reason of at least 20
+characters). One waiver covers one run.
+
 The deck idea (phase-1-intake.md § The deck idea): `deck-brief.md` must carry a `Deck idea:`
 line, the `Anchor:` it depends on (the specific fact about this audience, client or
 situation) and a `Swap test:` that the idea BREAKS with another company's name on it. A
@@ -53,6 +58,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ds_config import load  # noqa: E402
+import waivers  # noqa: E402
 
 THRESHOLDS = {
     "low":    {"max_repeat": 3, "adjacent_ok": True,  "cadence": 5, "min_visual": 1, "min_bespoke": 0},
@@ -159,6 +165,23 @@ def breather_set(ds, override):
     return {t for t in templates if any(k in t.lower() for k in BREATHER_KEYWORDS)}
 
 
+def cadence_violations(rows, thresholds, breathers):
+    """No run of more than `cadence` consecutive non-breather ("dense") slides without one
+    breather in between. One violation per run that is too long, so an owner's waiver
+    (`plan.cadence`) answers for one run and never for another."""
+    runs, run = [], []
+    for r in sorted(rows, key=lambda r: r["n"]) + [None]:
+        if r and r["template"] not in breathers:
+            run.append(r["n"])
+            continue
+        if len(run) > thresholds["cadence"]:
+            runs.append(run)
+        run = []
+    return [f'{len(run)} consecutive non-breather slides starting at slide '
+            f'{run[0]:02d} — breather cadence for this VARIANCE setting is '
+            f'>= 1 per {thresholds["cadence"]} dense slides' for run in runs]
+
+
 def check(rows, thresholds, breathers):
     violations = []
     ordered = sorted(rows, key=lambda r: r["n"])
@@ -197,29 +220,8 @@ def check(rows, thresholds, breathers):
                 f'only {len(bespoke_rows)} bespoke-SVG slide(s) — needs >= '
                 f'{thresholds["min_bespoke"]} at this VARIANCE setting (high)')
 
-    # 4. Breather cadence: no run of more than `cadence` consecutive non-breather
-    #    ("dense") slides without one breather in between.
-    run = 0
-    max_run = 0
-    worst_start = None
-    cur_start = None
-    for r in ordered:
-        is_breather = r["template"] in breathers
-        if is_breather:
-            run = 0
-            cur_start = None
-        else:
-            if run == 0:
-                cur_start = r["n"]
-            run += 1
-            if run > max_run:
-                max_run = run
-                worst_start = cur_start
-    if max_run > thresholds["cadence"]:
-        violations.append(
-            f'{max_run} consecutive non-breather slides starting at slide '
-            f'{worst_start:02d} — breather cadence for this VARIANCE setting is '
-            f'>= 1 per {thresholds["cadence"]} dense slides')
+    # 4. Breather cadence
+    violations += cadence_violations(ordered, thresholds, breathers)
 
     return violations
 
@@ -302,8 +304,19 @@ def main():
     breathers = breather_set(ds, args.breather.split(",") if args.breather else None)
     thresholds = THRESHOLDS[variance]
 
-    violations = (check(rows, thresholds, breathers) + surface_violations(rows, ds)
-                  + check_idea(deck_dir))
+    # A storyline fixed in advance can leave no room for a breather: the owner may waive that
+    # one rule on record (waivers.json, check "plan.cadence"). No other plan rule has a waiver.
+    cadence = cadence_violations(rows, thresholds, breathers)
+    findings = [{"check": "plan.cadence", "slide": "deck", "severity": "FAIL", "text": v, "gating": True}
+                for v in cadence]
+    report = waivers.apply(deck_dir, ds, findings, family="plan")
+    waived = {f["text"] for f in findings if f.get("waived")}
+    violations = ([v for v in check(rows, thresholds, breathers) if v not in waived]
+                  + surface_violations(rows, ds) + check_idea(deck_dir))
+    if report.get("error"):
+        violations.append(f"waivers.json: {report['error']}")
+    if report.get("over_cap"):
+        violations.append(f"too many waivers ({report['count']} > {report['max']}) — fix instead")
 
     if vwarn:
         print(f"  WARN  {vwarn}")
@@ -312,9 +325,17 @@ def main():
     if violations:
         for v in violations:
             print(f"  FAIL  {v}")
+        for line in waivers.format_report(dict(report, over_cap=False, error=None)):
+            print(line)
+        if any(v in cadence for v in violations):
+            print("  If the storyline is fixed and cannot take a breather, the owner can waive this rule:\n"
+                  '  waivers.json: {"check": "plan.cadence", "slide": "deck", "target": "<the FAIL line, from its '
+                  'count to its slide>", "reason": "…", "by": "owner"}')
         print(f"\n{len(violations)} plan violation(s). Fix the plan (swap a template variant, "
               f"re-insert a breather) and re-run before spawning designers.")
         sys.exit(1)
+    for line in waivers.format_report(report):
+        print(line)
     print("PASS")
 
 

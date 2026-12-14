@@ -122,7 +122,32 @@ and a scene on a slide with no story to tell is decoration.
   — for a flow whose connector is already on the slide. `draw` holds any arrow marker until the
   stroke has landed, so draw the edge, then reveal the node. The slide-3 pattern
   "the newcomer's token leaves an island at every stop" is `trail: false` + `onVisit` per stop +
-  `visitEffect: "spring"` + `curve: "ring"` + `via` on the arrow tip.
+  `visitEffect: "spring"` + `curve: "ring"` + `via` on the arrow tip. `token:
+  "<selector>"` makes an element of the slide the traveller instead of a born circle — a glyph a
+  carry has just landed, a vehicle: it goes from where it rests through the waypoints and BACK to
+  where it rests (translate only, never cloned or scaled; `sel` defaults to it; no `r` / `fill` /
+  `end`; `trail` off unless asked). So design the static slide with the element where the story
+  ends (parked in the charging bay), give it its own arrival beat (or leave its auto beat), and on
+  a carried element start the travel at least 0.55 s after the scene's first beat, once the carry
+  has landed it. A VEHICLE drives `straight: true` (straight legs, rounded corners, one run from stop
+  to stop, `via` stops are corners, constant cruise `speed` in slide px/s) or `along: [route paths]`
+  (draw an invisible route `<path fill="none" stroke="none">` when the lanes matter). It may not cross
+  what the slide draws: list what it may cross in `passable`, route round the rest with `via`
+  corners; the harness reports TOKEN THROUGH A WALL. Stops may name an edge, `"#berth@top"`;
+  `start: "<selector>[@edge]"` makes it wait there and end where it rests.
+- **One move per key press** (a stepped close): the scene's `"steps": [["b1", "cols#1"], ["cols#2",
+  "loop#1"], …]` — beat ids, `id#k` members; a token travel's members are its legs (each stop that is
+  not `via` ends one, the run home is the last; the rest is never a listed stop) — or `"perStep":
+  true` on the travel. 2 to 4 steps, the title in the first; stop on an edge (`"#col2@top"`) with
+  `straight: true`; `start` where it waits until the first press.
+- **Running → stopped:** `"arrive": "solidify"` on the token travel — an outline while it drives, solid
+  as it parks (the static slide shows it solid where it parks). For something that does not travel,
+  the scene gesture `{"effect": "solidify", "sel": "...", "at": ..., "dur": 0.4}`.
+- **Something that keeps running after the entrance** (robots on their lanes): the scene's
+  `"idle": [{"effect": "shuttle", "sel": "...", "dx": 1000 | "to": "<selector>[@edge]", "dur": 1600,
+  "pause": 0.3, "stagger": 0.4}]` — to the target and back, translate only, from the end of the
+  entrance until the slide is left; never in the static render, the PDF / PPTX or reduced motion.
+  Nothing else loops: a loop that scales, rotates or fades is refused.
 - `spotlight` — the word spotlight for a thesis or pull-quote slide whose template carries one
   (`[data-spotlight]` on the sentence, a `[data-spotlight-frame]` inside the emphasised word): `sel`
   = the frame; it travels the sentence word by word (`stops`, default 5 on a long sentence) to that
@@ -133,6 +158,14 @@ and a scene on a slide with no story to tell is decoration.
 - `emphasis` — the last beat. Prefer `settle` or `lift`. `focus-pull` (everything else defocuses
   for a beat) is a once-per-deck gesture at most and obeys the pack's `motion.blur` and
   `motion.focusPull` (off → it becomes a settle); never put it on every scene.
+- **Quiet emphasis, by personality.** `settle`, `lift` and `pop` play only in `playful` and
+  `energetic` decks. In a `corporate` or `premium` deck they play NOTHING: your scene's point is
+  then its order and the `emphasisGap` of stillness before the focal element, and that is the
+  quiet emphasis — do not add a gesture to get one. The only emphasis gesture those decks play is
+  `focus-pull`, and only where the pack leaves it on (`motion.focusPull: off` or `motion.blur:
+  none` turns it into the same nothing). So in a corporate deck: make the focal element arrive
+  last; ask for `focus-pull` only for the one slide that carries the argument, knowing the pack
+  may switch it off. The personality is the summary's `language:` line.
 
 ## Procedure
 

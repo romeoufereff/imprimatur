@@ -200,9 +200,27 @@
       if (b.along) b._along = resolve(b.along)[0] || null;
       if (Array.isArray(b.waypoints)) b._wps = b.waypoints.map(function (w) { return resolve(w)[0] || null; });
       if (Array.isArray(b.onVisit)) b._visits = b.onVisit.map(function (v) { return v ? resolve(v) : null; });
+      if (b.token) {         // a travel that moves an element of the slide: where it and its stops rest, measured before any from-state exists
+        b._tok = resolve(b.token)[0] || null;
+        var sl0 = document.getElementById("slide"), sr0 = sl0 ? sl0.getBoundingClientRect() : null, k0 = slideScale();
+        var box0 = function (el) { if (!el || !sr0) return null; var r = el.getBoundingClientRect(); return { x: (r.left - sr0.left) / k0, y: (r.top - sr0.top) / k0, w: r.width / k0, h: r.height / k0 }; };
+        b._tokBox = box0(b._tok);
+        b._tokRest = b._tokBox ? { x: b._tokBox.x + b._tokBox.w / 2, y: b._tokBox.y + b._tokBox.h / 2 } : null;
+        b._wpBoxes = (b._wps || []).map(box0);
+        b._startBox = b.start ? box0(resolve(b.start)[0]) : null;
+        b._alongPts = b.along ? (Array.isArray(b.along) && !isPath(b.along) ? b.along : [b.along]).map(function (sx) { var pe = resolve(sx)[0]; return pe ? samplePath(pe, sr0, k0) : null; }).filter(Boolean) : null;
+      }
     };
     (spec.beats || []).forEach(fix);
     (spec.idle || []).forEach(fix);
+    // a scene's loop (`shuttle`): where each element and its target rest, before any from-state exists
+    (spec.idle || []).forEach(function (b) {
+      if (b.effect !== "shuttle") return;
+      var sl1 = document.getElementById("slide"), sr1 = sl1 ? sl1.getBoundingClientRect() : null, k1 = slideScale();
+      var box1 = function (el) { if (!el || !sr1) return null; var r = el.getBoundingClientRect(); return { x: (r.left - sr1.left) / k1, y: (r.top - sr1.top) / k1, w: r.width / k1, h: r.height / k1 }; };
+      b._restBoxes = (b._els || []).map(box1);
+      b._toBox = b.to ? box1(resolve(b.to)[0]) : null;
+    });
     owned = [];
     (spec.beats || []).forEach(function (b) { (b._els || []).forEach(function (e) { owned.push(e); }); });
   }
@@ -548,6 +566,7 @@
       var m = /^([^#]+)(?:#(\d+)(?:-(\d+))?)?$/.exec(String(a)), b = m && byId[m[1]];
       if (!b) return;
       var n = (b._els || []).length, want = (Array.isArray(b.sel) && !isPath(b.sel)) ? b.sel.length : 1;
+      if (b.effect === "travel" && b.token) { n = want = tokenLegs(b); }      // (a token travel's members are its legs: `loop#2` is its second)
       if (!b._st) { b._st = []; for (var i = 0; i < n; i++) b._st.push(0); }
       var lo = m[2] ? +m[2] : 1, hi = m[3] ? +m[3] : (m[2] ? +m[2] : n);
       if (n !== want) { lo = 1; hi = n; }     // a member did not resolve: the indexes no longer line up, the beat stays whole
@@ -561,6 +580,12 @@
       var m = /^([^#]+)(?:#(\d+))?$/.exec(String(r[1])), b = m && byId[m[1]];
       return b ? { b: b, k: m[2] ? +m[2] - 1 : 0, els: resolve(r[0]) } : null;
     }).filter(Boolean);
+  }
+  // one per stop that is not `via`, one per `along` path, and the run home (the planner counts the same: token_legs)
+  function tokenLegs(b) {
+    var via = Array.isArray(b.via) ? b.via.map(Number) : [], wps = Array.isArray(b.waypoints) ? b.waypoints : [];
+    var paths = b.along ? (Array.isArray(b.along) && !isPath(b.along) ? b.along.length : 1) : 0;
+    return (paths || wps.filter(function (w, k) { return via.indexOf(k) < 0; }).length) + 1;
   }
   var riderEls = [];
   function addRiders(gsap, tl, cfg) {
@@ -600,7 +625,7 @@
     return tg[0] && tg[0].nodeType === 1 ? tg[0] : null;
   }
   function retimeStages(tl) {
-    var units = [], seq = 0, focal = spec.emphasis ? JSON.stringify(spec.emphasis.sel) : null;
+    var units = [], seq = 0, focal = spec.emphasis ? JSON.stringify(spec.emphasis.sel) : null, via = spec.emphasis && spec.emphasis.via ? JSON.stringify(spec.emphasis.via) : null;
     spec.beats.forEach(function (b) {
       var els = b._els || [], mine = {}, loose = [], last = -1;
       (b._top || []).forEach(function (child) {
@@ -609,8 +634,8 @@
         if (k < 0) k = last;                               // a proxy (a counter's digits, an arrow's marker): with the member being built
         if (k < 0) { loose.push(child); return; }
         if (typeof child._member !== "number") last = k;
-        (mine[k] = mine[k] || { id: b.id + (els.length > 1 ? "#" + (k + 1) : ""), g: b._st ? (b._st[k] || 0) : 0, tw: [], seq: seq++,
-                               hold: b.role === "emphasis" || (focal !== null && JSON.stringify(b.sel) === focal) }).tw.push(child);
+        (mine[k] = mine[k] || { id: b.id + (els.length > 1 || (b.effect === "travel" && b.token) ? "#" + (k + 1) : ""), g: b._st ? (b._st[k] || 0) : 0, tw: [], seq: seq++,
+                               hold: b.role === "emphasis" || (focal !== null && JSON.stringify(b.sel) === focal) || (via !== null && JSON.stringify(b.sel) === via) }).tw.push(child);
       });
       var keys = Object.keys(mine);
       if (loose.length) { if (keys.length) loose.forEach(function (c) { mine[keys[0]].tw.unshift(c); });
@@ -880,17 +905,16 @@
   // wedge reaches a little past both ends and outside the outer radius so the border is never
   // cut; at v = 1 the clip is taken off, and the clip node goes when the slide is restored.
   var clipSeq = 0;
-  function sweepDrawn(tl, el, t, dur, ease, g, own) {
-    var svg = el.ownerSVGElement;
-    if (!svg || !g || g.t !== "sector") { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, t); return; }
-    var NSV = "http://www.w3.org/2000/svg", clip = document.createElementNS(NSV, "clipPath"), wedge = document.createElementNS(NSV, "path");
+  // One sector's wedge clip: (v) → the sector shown from its start angle to v of its sweep (0 = nothing).
+  function sectorClip(el, g) {
+    var svg = el.ownerSVGElement, NSV = "http://www.w3.org/2000/svg", clip = document.createElementNS(NSV, "clipPath"), wedge = document.createElementNS(NSV, "path");
     var id = "imprimatur-sweep-" + (++clipSeq);
     clip.setAttribute("id", id); clip.setAttribute("clipPathUnits", "userSpaceOnUse"); clip.appendChild(wedge);
     var sign = g.cw === false ? -1 : 1, pad = 0.06 * sign, a0 = g.a0 - pad, span = (g.a1 - g.a0) + 2 * pad, R = g.r + 24;
     var f = function (v) { return Math.round(v * 1000) / 1000; };
     var wasClip = el.getAttribute("clip-path");
     var attach = function () { if (!clip.parentNode) { var defs = svg.querySelector("defs") || svg; defs.appendChild(clip); created.push(clip); } };
-    proxyTween(tl, t, dur, ease, function (v) {
+    return function (v) {
       if (v >= 1) { if (wasClip === null) el.removeAttribute("clip-path"); else el.setAttribute("clip-path", wasClip);
         if (clip.parentNode) clip.parentNode.removeChild(clip); return; }      // (a seek back attaches it again)
       attach();
@@ -898,14 +922,200 @@
       for (var k = 0; k <= steps; k++) { var a = a0 + (end - a0) * k / steps; d += "L" + f(g.cx + R * Math.cos(a)) + " " + f(g.cy + R * Math.sin(a)); }
       wedge.setAttribute("d", d + "Z");
       el.setAttribute("clip-path", "url(#" + id + ")");
+    };
+  }
+  function sweepDrawn(tl, el, t, dur, ease, g, own) {
+    if (!el.ownerSVGElement || !g || g.t !== "sector") { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, t); return; }
+    proxyTween(tl, t, dur, ease, sectorClip(el, g));
+  }
+  // A ring of segments (2026-12): ONE pen goes round, on one tween and the deck's own ease, and each
+  // segment shows from its own start angle as the pen passes it. Segments that each swept on their
+  // own, 0.1 s apart and 0.7 s long, set off before the pen of the one before had reached them: two
+  // detached wedges floated in the ring at 0.75 s (house donut). Angles are read in the pen's
+  // direction (cw: increasing; ccw: decreasing).
+  function sweepRing(tl, els, t, dur, ease, geos) {
+    var parts = [];
+    els.forEach(function (el, i) { var g = geos[i]; if (el.ownerSVGElement && g && g.t === "sector") parts.push({ g: g, set: sectorClip(el, g) }); });
+    if (!parts.length) return;
+    var sg = parts[0].g.cw === false ? -1 : 1, from = parts[0].g.a0, to = parts[parts.length - 1].g.a1, whole = (to - from) * sg;
+    proxyTween(tl, t, dur, ease, function (v) {
+      var pen = whole * Math.max(0, Math.min(1, v));
+      parts.forEach(function (p) {
+        var a = (p.g.a0 - from) * sg, b = (p.g.a1 - from) * sg;
+        p.set(v >= 1 ? 1 : (b > a ? Math.max(0, Math.min(1, (pen - a) / (b - a))) : (pen >= a ? 1 : 0)));
+      });
     });
+  }
+  // A travel whose traveller is an element of the slide (`token`: a glyph a carry has just landed,
+  // a vehicle, a marker) — 2026-12. The element itself goes: from where it rests (or from `start`)
+  // through its stops and back to where it rests. Translate only, nothing cloned: never seen twice,
+  // no size change at either end, no text scaled, its end is its rest by construction (the
+  // snapshot restore puts its attributes back). Three ways to go:
+  //   bowed (default)  legs bow alternately between stops, each on the deck's move ease
+  //   straight: true   straight legs, inner corners rounded (`corner`, slide px), one run from stop
+  //                    to stop (`via` stops are corners), a vehicle's speed: a short ramp up, constant
+  //                    speed (`speed`, slide px/s), a short ramp down — no slowing at a corner
+  //   along: [paths]   rides each path (SVG path / line / polyline, sampled at rest) in turn from its
+  //                    nearer end, straight connectors between; a path's end is a stop
+  // A stop is an element's centre or an edge of it (`anchors`, written `selector@top` in a scene).
+  // An SVG element whose own transform scales or rotates cannot be translated faithfully: it does
+  // not travel (api.info.tokens says so).
+  function samplePath(pe, sr, k) {
+    var L = 0, m = null; try { L = pe.getTotalLength(); m = pe.getScreenCTM(); } catch (e) { return null; }
+    if (!L || !m || !sr) return null;
+    var n = Math.max(2, Math.min(240, Math.ceil(L / 4))), out = [];
+    for (var i = 0; i <= n; i++) { var q = pe.getPointAtLength(L * i / n);
+      out.push({ x: (m.a * q.x + m.c * q.y + m.e - sr.left) / k, y: (m.b * q.x + m.d * q.y + m.f - sr.top) / k }); }
+    return out;
+  }
+  function roundCorners(pts, rad) {      // a polyline whose inner corners are quadratic arcs of radius ≤ rad (never more than half a side)
+    if (pts.length < 3 || !(rad > 0)) return pts.slice();
+    var out = [pts[0]];
+    for (var i = 1; i < pts.length - 1; i++) {
+      var A = pts[i - 1], B = pts[i], C = pts[i + 1], l1 = Math.hypot(B.x - A.x, B.y - A.y), l2 = Math.hypot(C.x - B.x, C.y - B.y);
+      var d = Math.min(rad, l1 / 2, l2 / 2); if (d < 0.5) { out.push(B); continue; }
+      var P1 = { x: B.x - (B.x - A.x) / l1 * d, y: B.y - (B.y - A.y) / l1 * d }, P2 = { x: B.x + (C.x - B.x) / l2 * d, y: B.y + (C.y - B.y) / l2 * d };
+      for (var q = 0; q <= 8; q++) { var u = q / 8; out.push({ x: (1 - u) * (1 - u) * P1.x + 2 * u * (1 - u) * B.x + u * u * P2.x, y: (1 - u) * (1 - u) * P1.y + 2 * u * (1 - u) * B.y + u * u * P2.y }); }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+  function tokenTravel(gsap, tl, beat, at, cfg) {
+    var tok = beat._tok || resolve(beat.token)[0], rest = beat._tokRest;
+    if (!tok || !rest) return;
+    if (lockedTransform(tok)) { (api.info = api.info || {}).tokens = ((api.info || {}).tokens || []).concat([{ id: beat.id, skipped: "its own transform scales or rotates it" }]); return; }
+    // a stop is the centre of its element, or an edge (`@top`: the traveller stands on the top edge, its bottom on it)
+    var tb = beat._tokBox, edgePt = function (r, edge) { if (!r || !tb) return null; var cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      if (edge === "top") return { x: cx, y: r.y - tb.h / 2 }; if (edge === "bottom") return { x: cx, y: r.y + r.h + tb.h / 2 };
+      if (edge === "left") return { x: r.x - tb.w / 2, y: cy }; if (edge === "right") return { x: r.x + r.w + tb.w / 2, y: cy }; return { x: cx, y: cy }; };
+    var via = Array.isArray(beat.via) ? beat.via.map(Number) : [], wps = [], edges = beat.anchors || [];
+    (beat._wps || []).forEach(function (el, k) { var c = edgePt((beat._wpBoxes || [])[k], edges[k]); if (el && c) wps.push({ el: el, k: k, c: c, via: via.indexOf(k) >= 0 }); });
+    var startPt = beat.start ? edgePt(beat._startBox, beat.startEdge) : null;
+    var paths = beat._alongPts || [];
+    if (!wps.length && !paths.length && !startPt) return;      // (from `start` alone it drives straight home)
+    // slide px → the element's own units (an SVG node moves in its parent's user units)
+    var f = 1;
+    if (tok.ownerSVGElement && tok.parentNode && tok.parentNode.getScreenCTM) {
+      var m = tok.parentNode.getScreenCTM(); if (m && m.a) f = slideScale() / Math.hypot(m.a, m.b);
+    }
+    remember(tok);
+    var b0 = base(gsap, tok), leg = Math.max(0.25, +beat.leg || 0.55), dwell = Math.max(0, +beat.dwell || 0.3);
+    var P = function (c) { return { x: b0.x + (c.x - rest.x) * f, y: b0.y + (c.y - rest.y) * f }; };
+    var begin = startPt || rest, t = at, visits = beat._visits || [];
+    // Every tween belongs to a leg (its member: with presenter steps a leg is a key press, `loop#2`).
+    // A stop that is not `via` ends a leg; the run home is the last. The element waits at `start` until
+    // its first leg sets off: that leg's first state is rendered at build (nothing else holds it there,
+    // so a step that moves the leg cannot take the wait with it).
+    var legK = 0, first = true;
+    var put = function (tw, tv) { tw._member = legK; tl.add(tw, tv); return tw; };
+    var visit = function (k, tv) { if (visits[k] && visits[k].length) visits[k].forEach(function (el) { remember(el); var o = parseFloat(getComputedStyle(el).opacity); if (isNaN(o)) o = 1;
+      put(gsap.fromTo(el, { opacity: 0 }, { opacity: o, duration: 0.35, ease: cfg.ease, immediateRender: true }), tv + 0.05); }); };
+    // one run of the vehicle: along a polyline, ramp up / constant / ramp down; written by the tween's own setter
+    // (never rendered at build: each run would otherwise put the element at its own start while the timeline is built)
+    var drive = function (pts, t0) {
+      var run = roundCorners(pts, beat.corner === undefined ? 24 : +beat.corner), lens = [0];
+      for (var i = 1; i < run.length; i++) lens.push(lens[i - 1] + Math.hypot(run[i].x - run[i - 1].x, run[i].y - run[i - 1].y));
+      var L = lens[lens.length - 1]; if (L < 0.5) return 0;
+      // `speed` is the cruise: a ramp up and a ramp down (≤ 0.3 s each) are added to the time the distance takes at it
+      var spd = Math.max(50, +beat.speed || 700), r = Math.min(0.3, 0.5 * L / spd), d = L / spd + r, vmax = L / (d - r);
+      var pos = function (s) { var lo = 0, hi = lens.length - 1; while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (lens[mid] <= s) lo = mid; else hi = mid; }
+        var seg = lens[hi] - lens[lo] || 1, u = (s - lens[lo]) / seg; return { x: run[lo].x + (run[hi].x - run[lo].x) * u, y: run[lo].y + (run[hi].y - run[lo].y) * u }; };
+      var px = {}, cur = 0;
+      Object.defineProperty(px, "v", { get: function () { return cur; }, set: function (v) { cur = v; var tt = Math.max(0, Math.min(d, v * d)), sv;
+        if (tt < r) sv = 0.5 * vmax / r * tt * tt; else if (tt < d - r) sv = 0.5 * vmax * r + vmax * (tt - r); else sv = L - 0.5 * vmax / r * (d - tt) * (d - tt);
+        gsap.set(tok, P(pos(Math.max(0, Math.min(L, sv))))); } });
+      put(gsap.fromTo(px, { v: 0 }, { v: 1, duration: d, ease: "none", immediateRender: first && !!startPt }), t0);
+      first = false;
+      return d;
+    };
+    var bow = function (a, b2, n) {        // a bowed leg (the default)
+      var vx = b2.x - a.x, vy = b2.y - a.y, L = Math.hypot(vx, vy) || 1, w = Math.min(60, L * 0.18) * (n % 2 ? -1 : 1);
+      return { x: (a.x + b2.x) / 2 - vy / L * w, y: (a.y + b2.y) / 2 + vx / L * w };
+    };
+    var hop = function (pts, d, t0) {
+      var q = pts.map(P), ir = first && !!startPt; first = false;
+      if (window.MotionPathPlugin) put(gsap.fromTo(tok, { x: q[0].x, y: q[0].y }, { motionPath: { path: q, curviness: 1.25 }, duration: d, ease: cfg.move, immediateRender: ir }), t0);
+      else put(gsap.fromTo(tok, { x: q[0].x, y: q[0].y }, { keyframes: q.slice(1).map(function (z) { return { x: z.x, y: z.y, duration: d / (q.length - 1), ease: "none" }; }), immediateRender: ir }), t0);
+    };
+    var cur = begin;
+    if (paths.length) {
+      paths.forEach(function (S, k) {
+        var near0 = Math.hypot(S[0].x - cur.x, S[0].y - cur.y), near1 = Math.hypot(S[S.length - 1].x - cur.x, S[S.length - 1].y - cur.y);
+        var road = near1 < near0 ? S.slice().reverse() : S;
+        t += drive([cur].concat(road), t); cur = road[road.length - 1];
+        visit(k, t); t += dwell; legK += 1;
+      });
+    } else if (beat.straight) {
+      var pts = [cur];
+      wps.forEach(function (w) {
+        pts.push(w.c); cur = w.c;
+        if (w.via) return;                                  // a corner: the same run goes on through it
+        t += drive(pts, t); pts = [w.c];
+        visit(w.k, t); t += dwell; legK += 1;
+      });
+      if (pts.length > 1) {                                 // corners after the last stop lead home in the same run
+        if (Math.hypot(cur.x - rest.x, cur.y - rest.y) > 2) pts.push(rest);
+        t += drive(pts, t); cur = rest;
+      }
+    } else {
+      var legNo = 0, hp = [cur], segs = 0;
+      wps.forEach(function (w, idx) {
+        hp.push(bow(cur, w.c, legNo), w.c); segs += 1; cur = w.c;
+        if (w.via && idx < wps.length - 1) return;
+        var d = leg * (1 + 0.6 * (segs - 1));
+        hop(hp, d, t); t += d; legNo += 1; segs = 0; hp = [w.c];
+        if (w.via) return;
+        visit(w.k, t);
+        if (beat.trail === true && w.el.ownerSVGElement) {       // (a vehicle leaves no dots unless asked)
+          var bb = w.el.getBBox(), mark = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          mark.setAttribute("cx", bb.x + bb.width / 2); mark.setAttribute("cy", bb.y + bb.height / 2); mark.setAttribute("r", +beat.r || 6);
+          mark.setAttribute("fill", beat.fill || "currentColor"); mark.setAttribute("data-motion-token", "");
+          w.el.ownerSVGElement.appendChild(mark); created.push(mark);
+          put(gsap.fromTo(mark, { opacity: 0 }, { opacity: +beat.trailOpacity || 0.55, duration: 0.3, ease: cfg.ease, immediateRender: true }), t);
+        }
+        t += dwell; legK += 1;
+      });
+      if (Math.hypot(cur.x - rest.x, cur.y - rest.y) > 2) { hop([cur, bow(cur, rest, legNo), rest], leg, t); t += leg; cur = rest; }
+    }
+    // home: the last run ends where the element rests on the static slide
+    if (Math.hypot(cur.x - rest.x, cur.y - rest.y) > 2) t += drive([cur, rest], t);
+    put(gsap.set(tok, { x: b0.x, y: b0.y, immediateRender: false }), t);
+    // `arrive: "solidify"`: outline while it drives, solid as it lands where it rests (running → stopped)
+    if (beat.arrive === "solidify") solidify(gsap, tl, tok, t, Math.max(0.2, +beat.arriveDur || 0.4), cfg.ease, +beat.strokeWidth || 3, put);
+  }
+  // Outline → solid on one element, its own paint (2026-12): until t0 its fill is transparent and its
+  // fill colour is drawn as a stroke (sw, in the shape's own units; an HTML box takes an inset
+  // outline); over dur the fill comes up and the borrowed stroke is handed back as it lands. No twin,
+  // no clone, nothing moves or scales: the end state is the static slide by construction.
+  function solidify(gsap, tl, el, t0, dur, ease, sw, add) {
+    add = add || function (tw, tv) { tl.add(tw, tv); };      // (a token travel adds them to its last leg)
+    var shapes = el.ownerSVGElement || el.tagName.toLowerCase() === "svg" ? [el].concat([].slice.call(el.querySelectorAll("rect,circle,ellipse,path,polygon,polyline")))
+      .filter(function (q) { return /^(rect|circle|ellipse|path|polygon|polyline)$/i.test(q.tagName) && getComputedStyle(q).fill !== "none"; }) : [];
+    if (shapes.length) {
+      shapes.forEach(function (q) {
+        var cs = getComputedStyle(q), fo = parseFloat(cs.fillOpacity); if (isNaN(fo)) fo = 1;
+        var stroked = cs.stroke && cs.stroke !== "none", ink = stroked ? cs.stroke : cs.fill;
+        remember(q);
+        add(gsap.fromTo(q, { fillOpacity: 0, stroke: ink, strokeWidth: stroked ? cs.strokeWidth : sw },
+                           { fillOpacity: fo, duration: dur, ease: ease, immediateRender: true }), t0);
+        add(gsap.set(q, { stroke: stroked ? cs.stroke : "none", strokeWidth: cs.strokeWidth, immediateRender: false }), t0 + dur);
+      });
+      return;
+    }
+    var cb = getComputedStyle(el), bg = cb.backgroundColor;
+    if (!bg || bg === "rgba(0, 0, 0, 0)" || bg === "transparent") return;
+    var clear = bg.replace(/^rgba?\(([^,]+),([^,]+),([^,)]+)(?:,[^)]*)?\)$/, "rgba($1,$2,$3,0)");
+    remember(el);
+    add(gsap.fromTo(el, { backgroundColor: clear, outlineStyle: "solid", outlineWidth: sw + "px", outlineOffset: (-sw) + "px", outlineColor: bg },
+                        { backgroundColor: bg, duration: dur, ease: ease, immediateRender: true }), t0);
+    add(gsap.set(el, { outlineStyle: cb.outlineStyle, outlineWidth: cb.outlineWidth, outlineOffset: cb.outlineOffset, outlineColor: cb.outlineColor, immediateRender: false }), t0 + dur);
   }
   function addBeat(gsap, tl, beat, cfg) {
     var els = beat._els || resolve(beat.sel);
     if (!els.length) return 0;
     // (never on an emphasis: a locked icon inside the focal element would vanish and fade back at the point)
     if (beat.effect !== "draw" && beat.effect !== "travel" && beat.effect !== "count-up" && beat.effect !== "pulse" &&
-        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep)$/.test(beat.effect)) {
+        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify)$/.test(beat.effect)) {
       var locked = els.filter(lockedTransform);
       if (locked.length) {
         var atL = Math.max(0, +beat.at || 0), durL = Math.max(0.1, +beat.dur || 0.4), stL = els.length > 1 ? Math.max(0, +beat.stagger || 0) : 0;
@@ -1128,6 +1338,7 @@
       case "trace":      // a line draws along its path; an annotation's stroke is drawn the same way
         strokeReveal(tl, els, when, dur, beat.ease || cfg.move, own); break;
       case "sweep":      // a donut segment sweeps round from where it starts, and settles
+        if (beat.ring && Array.isArray(beat.geo)) { sweepRing(tl, els, at, dur, beat.ease || cfg.ease, beat.geo); break; }
         if (beat.geo) { els.forEach(function (el, i) { var g = Array.isArray(beat.geo) ? beat.geo[i] : beat.geo;
           if (g && g.t === "sector") sweepDrawn(tl, el, when(i), dur, beat.ease || cfg.ease, g, own);
           else strokeReveal(tl, [el], function () { return when(i); }, dur, beat.ease || cfg.ease, own); }); break; }
@@ -1157,6 +1368,9 @@
         });
         break;
       }
+      case "solidify":   // outline → solid (2026-12): see solidify()
+        els.forEach(function (el, i) { solidify(gsap, tl, el, when(i), dur, ease, +beat.strokeWidth || 3); });
+        break;
       case "pulse":   // a visited node acknowledges: a scale pulse on a shape, a nudge on anything carrying text (no scale on text)
         if (!cfg.textScale) break;   // corporate / premium: a landed element never moves or blinks — the story reads through order
         els.forEach(function (el, i) {
@@ -1170,6 +1384,7 @@
         // `center` ([x, y] in SVG units; default: centroid of the stopping waypoints); `orbit`
         // ("inner" | "outer" | "through": the token touches each stop on its edge facing / away from
         // the hub instead of covering its centre and label).
+        if (beat.token) { tokenTravel(gsap, tl, beat, at, cfg); break; }
         var src = els[0]; if (!src || !src.ownerSVGElement) break;
         var svg = src.ownerSVGElement;
         // `along`: ride an EXISTING path/line element from its start to its end (a drawn spoke, a
@@ -1552,6 +1767,23 @@
                       duration: period, ease: "sine.inOut", yoyo: true, repeat: 3, immediateRender: false }, i * 0.6);
         });
         break;
+      case "shuttle": {   // a scene's loop: each element to its target and back, for as long as the slide is open (translate only)
+        var legS = Math.max(0.4, (+b.dur || 2400) / 1000), pauseS = Math.max(0, +b.pause || 0);
+        (b._els || resolve(b.sel)).forEach(function (el, i) {
+          var rb = (b._restBoxes || [])[i]; if (!rb || lockedTransform(el)) return;
+          var cx = rb.x + rb.w / 2, cy = rb.y + rb.h / 2, tx = cx + (+b.dx || 0), ty = cy + (+b.dy || 0), tb = b._toBox;
+          if (tb) { tx = tb.x + tb.w / 2; ty = tb.y + tb.h / 2;      // the target's centre, or the edge it stands on
+            if (b.toEdge === "top") ty = tb.y - rb.h / 2; else if (b.toEdge === "bottom") ty = tb.y + tb.h + rb.h / 2;
+            else if (b.toEdge === "left") tx = tb.x - rb.w / 2; else if (b.toEdge === "right") tx = tb.x + tb.w + rb.w / 2; }
+          var f = 1;
+          if (el.ownerSVGElement && el.parentNode && el.parentNode.getScreenCTM) { var m = el.parentNode.getScreenCTM(); if (m && m.a) f = slideScale() / Math.hypot(m.a, m.b); }
+          remember(el);
+          var b0 = base(gsap, el);
+          tl.fromTo(el, { x: b0.x, y: b0.y }, { x: b0.x + (tx - cx) * f, y: b0.y + (ty - cy) * f, duration: legS, ease: "sine.inOut",
+                                                 yoyo: true, repeat: -1, repeatDelay: pauseS, immediateRender: false }, Math.max(0, +b.delay || 0) + i * Math.max(0, +b.stagger || 0));
+        });
+        break;
+      }
       case "breathe":
         (b._els || resolve(b.sel)).forEach(function (el) {
           remember(el);
@@ -1599,6 +1831,20 @@
     if (other && nx.to === other) return nx.move || [];
     if (other && c.from === other) return c.move || [];
     return [];
+  }
+  // A carried element a `token` travel has taken away from its rest (the presenter leaves mid-loop):
+  // the carry measured its move between the two RESTS, and its stand-in would start there — a jump
+  // across the slide in one frame (measured 930 px). Such a slide declines the carry: the deck's own
+  // cut plays and the element leaves with its slide, from where it is. Asked only of the slide being
+  // LEFT: the slide arriving is shown settled with the element at rest, though a fresh build holds a
+  // travel with `start` at its start pose (a back arrival into it declined the carry: 1216 px, 2026-12).
+  function awayFromRest(mv) {
+    var el = liveEl(mv), sl = document.getElementById("slide"); if (!el || !sl) return false;
+    return spec.beats.some(function (b) {
+      if (!(b.effect === "travel" && b.token && b._tok === el && b._tokRest)) return false;
+      var sr = sl.getBoundingClientRect(), k = slideScale(), r = el.getBoundingClientRect();
+      return Math.hypot((r.left + r.width / 2 - sr.left) / k - b._tokRest.x, (r.top + r.height / 2 - sr.top) / k - b._tokRest.y) > 2;
+    });
   }
   function liveEl(mv) {            // (a restore that rewrites a parent's markup replaces the node: resolve again)
     if (!mv._el || !mv._el.isConnected) mv._el = resolve(mv.sel)[0] || null;
@@ -1722,6 +1968,7 @@
       var el = liveEl(mv), flip = MOVE_S; if (!el) return;
       spec.beats.forEach(function (b) {
         if (b._landed || !b._els) return;
+        if (b.effect === "travel" && b.token) return;     // (it moves the element once the carry has handed it over at rest: not an arrival)
         b._els.forEach(function (e, i) {
           if (!(e === el || e.contains(el) || el.contains(e)) || (b._st && b._st[i] > 0)) return;      // (an owner is never in a later step: the planner's rule)
           // this member's own tweens (a group beat's other members may belong to a later step, minutes away)
@@ -1914,7 +2161,8 @@
       var c = spec.carry || {}, same = !!(m && m.from && c.from === m.from);
       // a carried element that is a beat of its own does not build: it is on stage already
       var own = [];
-      moves.forEach(function (mv) { spec.beats.forEach(function (b) { if (b._els && b._els.length === 1 && b._els[0] === liveEl(mv)) own.push(b.id); }); });
+      // (a travel that moves the element — `token` — is not its arrival: it still plays, once the carry has landed it)
+      moves.forEach(function (mv) { spec.beats.forEach(function (b) { if (b._els && b._els.length === 1 && b._els[0] === liveEl(mv) && !(b.effect === "travel" && b.token)) own.push(b.id); }); });
       var landed = landBeats(((m && m.cover) ? (spec.lead || []) : []).concat(same ? (c.same || []) : []).concat(own));
       if (m && m.cover) landed = landed.concat(landReadable(landed));
       var swapped = (same && !(m && m.cover)) ? landBeats(c.place || []) : [];
@@ -2017,7 +2265,7 @@
         // (with stepping on the build a cut starts is the first step: it comes to rest at the first pause, as `play` would)
         if (api.tl && !settledIn) { stopIdle(); api.tl.pause(); api.tl.time(Math.max(0, Math.min((api.t0 || 0) + (+m.t || 0), api.stages ? stageSettle(0) : api.tl.duration())), true); }
         post({ type: "seeked" }); }); break;
-      case "carry?": build().then(function () { post({ type: "carry", n: api.tl ? carryWith(m["with"]).filter(function (mv) { return mv._clone; }).length : 0 }); }); break;
+      case "carry?": build().then(function () { post({ type: "carry", n: api.tl ? carryWith(m["with"]).filter(function (mv) { return mv._clone && (m.arriving || !awayFromRest(mv)); }).length : 0 }); }); break;
       case "leave": build().then(function () { leave(m); }); break;
       case "seek-leave": if (leaveState) { leaveState.tl.pause(); leaveState.tl.time(Math.max(0, Math.min(+m.t || 0, leaveState.tl.duration())), true); } break;
       case "next-step": nextStep(); break;

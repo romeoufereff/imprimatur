@@ -173,6 +173,9 @@ almost nothing. Reasons and examples: `{PLUGIN}/skills/imprimatur/references/hum
 - **Admit the mix.** One slide at least carries the trade-off, the cost, where the
   recommended option is weaker or what went wrong before. Keep the fact that cuts against
   the case.
+- **Quote exactly.** A sentence taken from the sources, or on the brief's `Required text:`
+  line, goes into the outline word for word. The copy lint then does not count its "X, not Y"
+  against the deck's budget; reworded, it counts (`human-voice.md` § A device you did not write).
 - **Talk to the room.** "You" and "we" belong in a title or an ask when a person would say
   them, unless the brief's `voice` or the pack asks for the third person.
 - **Let the register move.** Titles differ in length and form; one may be four blunt words.

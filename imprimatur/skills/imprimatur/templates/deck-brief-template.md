@@ -29,6 +29,7 @@ the machine fields (paths, slide count) and links back to this file.
   1. <non-negotiable 1>
   2. <non-negotiable 2>
   3. <…>
+- **Required text:** <none | sentences the slides must carry word for word, one per indented line>   — the copy lint does not count a contrast frame ("X, not Y") quoted from here or from the sources
 - **Motion:** <no | yes · crossfade|push|zoom-through · steps|auto>   — decided at intake; `no` = static deck, §7b skipped
 - **Domain:** <data-platforms | none | another file in references/domains/>   — the narrative agent's subject expertise; inferred from Context, never asked; default `data-platforms`
 - **Speaker notes:** <no | yes>   — default `no`; `yes` only when the user asks for presenter notes: narrative writes a `Notes:` line per content slide, the designer puts it in a hidden `<aside class="notes">`, PPTX carries it

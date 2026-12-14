@@ -35,6 +35,9 @@ Per deck (qa.py --deck-dir without --files, or this script with --deck-dir):
                        two-fragment-heading heading "X. Y."
                        negation-run         "No X, no Y"
                      budgets in `copy.budgets` (defaults 2 / 1 / 1 / 1).
+                     A contrast frame the deck did not write is not counted: its sentence stands
+                     word for word in Input/source-notes.md or Input/source-tables.md, or on the
+                     `Required text:` line of deck-brief.md.
                      Three more are WARN only, however often they recur — they mark a deck
                      that explains itself, and no count of them is a verdict:
                        signpost             "Let's dive in", "Here's the thing", "Here's why"   (1)
@@ -409,10 +412,54 @@ def _lint_block(name, b, cfg, template_mode, out):
                                 f'stock name "{m.group(0)}" in: "{_clip(t)}"'))
 
 
+# ── text the writer was given ────────────────────────────────────────────────
+
+SOURCE_FILES = (os.path.join("Input", "source-notes.md"), os.path.join("Input", "source-tables.md"))
+# `- **Required text:** …` in deck-brief.md, with the indented lines under it
+REQUIRED_TEXT_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Required text[ \t]*:(?:\*\*)?(.*(?:\n[ \t]+\S.*)*)",
+                              re.I | re.M)
+
+
+def _plain(text):
+    """Text as it compares word for word: markdown marks, quote style, case and line wraps
+    do not make a sentence a different sentence."""
+    text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    text = re.sub(r"(?m)^[ \t]*>[ \t]?", "", text)
+    return " ".join(re.sub(r"[*_`]", "", text).split()).casefold()
+
+
+def given_texts(deck_dir):
+    """What the deck's writer was handed to quote: the source notes, the source tables and the
+    brief's required text."""
+    def read(rel):
+        try:
+            with open(os.path.join(deck_dir, rel), encoding="utf-8") as f:
+                return f.read()
+        except (OSError, UnicodeDecodeError):
+            return ""
+    texts = [read(rel) for rel in SOURCE_FILES]
+    texts += REQUIRED_TEXT_RE.findall(read("deck-brief.md"))
+    return [p for p in (_plain(t) for t in texts) if p]
+
+
+def _is_given(passage, given):
+    p = _plain(passage).strip(" .!?:;\"'")
+    return bool(p) and any(re.search(r"(?<!\w)" + re.escape(p) + r"(?!\w)", g) for g in given)
+
+
+def _passage(text, start, end):
+    """The whole sentence or sentences of `text` that hold text[start:end]."""
+    first, last = _sentence_at(text, start), _sentence_at(text, max(start, end - 1))
+    a = text.find(first)
+    b = text.find(last, max(a, 0))
+    return first if first == last or a < 0 or b < 0 else text[a:b + len(last)]
+
+
 # ── deck-level rules ─────────────────────────────────────────────────────────
 
-def device_hits(name, blocks):
-    """{budget_key: [(slide, snippet), ...]} for one slide."""
+def device_hits(name, blocks, given=(), quoted=None):
+    """{budget_key: [(slide, snippet), ...]} for one slide. A contrast frame whose sentence is
+    in `given` goes to `quoted` instead."""
     hits = {k: [] for k in DEFAULT_BUDGETS}
     for b in blocks:
         t = b["text"]
@@ -426,7 +473,11 @@ def device_hits(name, blocks):
                 # one sentence holding two forms ("not just X, but Y, not Z") is one use
                 if not any(a <= m.start() < b for a, b in spans):
                     spans.append((m.start(), m.end()))
-                    hits["contrastFrame"].append((name, _sentence_at(t, m.start())))
+                    if given and _is_given(_passage(t, m.start(), m.end()), given):
+                        if quoted is not None:
+                            quoted.append((name, _sentence_at(t, m.start())))
+                    else:
+                        hits["contrastFrame"].append((name, _sentence_at(t, m.start())))
         for m in WHERE_MEETS_RE.finditer(t):
             hits["whereMeets"].append((name, _sentence_at(t, m.start())))
         for m in NEGATION_RE.finditer(t):
@@ -444,14 +495,16 @@ def device_hits(name, blocks):
     return hits
 
 
-def lint_deck(per_slide_blocks, cfg):
+def lint_deck(per_slide_blocks, cfg, given=()):
     """Deck-level findings from {slide: blocks}, slides in deck order. Speaker notes are not
-    slide copy: they count toward no device budget, repeat or dash density."""
+    slide copy: they count toward no device budget, repeat or dash density. `given` is the
+    text the writer was handed (given_texts)."""
     per_slide_blocks = {n: [b for b in bl if not b.get("notes")] for n, bl in per_slide_blocks.items()}
     out = []
     all_hits = {k: [] for k in DEFAULT_BUDGETS}
+    quoted = []
     for name, blocks in per_slide_blocks.items():
-        for k, v in device_hits(name, blocks).items():
+        for k, v in device_hits(name, blocks, given, quoted).items():
             all_hits[k] += v
     for key, hits in all_hits.items():
         budget = cfg.budgets[key]
@@ -460,10 +513,12 @@ def lint_deck(per_slide_blocks, cfg):
             continue
         sev = "FAIL" if (n >= 2 * budget + 1 and key not in WARN_ONLY_DEVICES) else "WARN"
         where = "; ".join(f'{s[:2]}: "{_clip(x, 50)}"' for s, x in hits[:4])
+        skipped = (f" (not counted: {len(quoted)} quoted from the sources or required by the brief)"
+                   if key == "contrastFrame" and quoted else "")
         out.append(_finding(DEVICE_IDS[key], "deck", sev,
                             f"{DEVICE_LABELS[key]} ×{n}, budget {budget}"
                             f"{' (a tic, not a device)' if sev == 'FAIL' else ''} — {where}"
-                            + (" …" if n > 4 else ""), count=n, budget=budget,
+                            + (" …" if n > 4 else "") + skipped, count=n, budget=budget,
                             hits=[{"slide": s, "text": x} for s, x in hits]))
 
     # the same sentence on two or more slides
@@ -525,7 +580,9 @@ def lint_files(paths, ds=None, deck=False, template_mode=None):
         tm = _in_pack(p, ds) if template_mode is None else template_mode
         findings += lint_slide(name, blocks, cfg, template_mode=tm)
     if deck:
-        findings += lint_deck(per_slide, cfg)
+        # the deck folder is where its slides are
+        given = given_texts(os.path.dirname(os.path.abspath(paths[0]))) if paths else []
+        findings += lint_deck(per_slide, cfg, given)
     return findings
 
 

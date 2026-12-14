@@ -159,6 +159,51 @@ class _Pack:
         return self.d.get(k, default)
 
 
+def test_copy_given_text():
+    """A contrast frame the writer was handed (a source sentence, the brief's required text) is
+    not the writer's tic."""
+    quote = "We buy outcomes, not licences."
+    required = "Not a pilot. A production system."
+    own = ["Ship weekly, not quarterly.", "Own the data, not the tool."]
+    bodies = [f"<p>{quote}</p>", f"<p>{required}</p>", f"<p>{own[0]}</p>", f"<p>{own[1]}</p>"]
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for i, body in enumerate(bodies, 1):
+            paths.append(os.path.join(d, f"{i:02d}-s.html"))
+            open(paths[-1], "w", encoding="utf-8").write(slide(body))
+
+        def frames():
+            found = check_copy.lint_files(paths, None, deck=True)
+            return next((f for f in found if f["check"] == "copy.device.contrast-frame"), None)
+
+        f = frames()
+        check("copy deck: with no sources all four contrast frames count", f and f["count"] == 4, f)
+        os.makedirs(os.path.join(d, "Input"))
+        open(os.path.join(d, "Input", "source-notes.md"), "w", encoding="utf-8").write(
+            "- CFO, interview p.3: > \u201cWe buy *outcomes*, not\n  licences.\u201d\n")
+        f = frames()
+        check("copy deck: a sentence quoted word for word from the source notes is not counted "
+              "(across a line wrap, curly quotes and markdown marks)",
+              f and f["count"] == 3 and not any(quote[:-1] in h["text"] for h in f["hits"]), f)
+        check("… and the finding says how many were left out", f and "not counted: 1" in f["text"], f)
+        open(os.path.join(d, "deck-brief.md"), "w", encoding="utf-8").write(
+            f"## Intake\n- **Required text:**\n  1. {required}\n- **Motion:** no\n")
+        check("copy deck: the brief's required text is not counted either: 2 left, within budget",
+              frames() is None, frames())
+        os.remove(os.path.join(d, "Input", "source-notes.md"))
+        open(os.path.join(d, "Input", "source-tables.md"), "w", encoding="utf-8").write(
+            f"| claim | source |\n|---|---|\n| {quote} | p.3 |\n")
+        check("copy deck: a cell of the source tables counts as quoted", frames() is None, frames())
+        open(os.path.join(d, "Input", "source-tables.md"), "w", encoding="utf-8").write(
+            "We buy outcomes and never licences.\n")
+        f = frames()
+        check("copy deck: a paraphrase of the source still counts", f and f["count"] == 3, f)
+        open(os.path.join(d, "deck-brief.md"), "w", encoding="utf-8").write(
+            f"## Intake\n- **Required text:** none\n- **Voice:** {required}\n")
+        f = frames()
+        check("copy deck: only the required-text line of the brief excuses a sentence", f and f["count"] == 4, f)
+
+
 def test_copy_human_voice():
     """The humanizer-derived rules (references/human-voice.md): all WARN, none a verdict."""
     f = lint_html(slide("<p>This platform is a testament to pivotal work.</p>"))
@@ -406,9 +451,26 @@ def test_layout_browser(tmp):
           not out[True], out[True])
 
 
+# Where a template keeps its first line of copy: a paragraph or a title first, then the lower
+# headings and list items, then a bare box. Which of these a pack uses is the pack's choice.
+TEXT_TAGS = (r"p|h2|h1", r"h[3-6]|li", r"div|span|td")
+
+
+def rewrite_first_text(body, text):
+    """`body` with the text of its first text element replaced by `text`, and whether one was
+    found."""
+    for tags in TEXT_TAGS:
+        out, n = re.subn(r"(<(" + tags + r")\b[^>]*>)(\s*[^<\s][^<]{2,})(</\2>)",
+                         lambda m: m.group(1) + text + m.group(4), body, count=1)
+        if n:
+            return out, True
+    return body, False
+
+
 def make_deck(tmp, ds, text):
     """One real slide, copied by new_slide.py from the pack's content template, its first
-    paragraph (or heading) rewritten to `text`."""
+    line of copy rewritten to `text`. No deck when nothing could be rewritten: the checks
+    that follow would be reading the template's own words."""
     d = os.path.join(tmp, "deck")
     os.makedirs(d, exist_ok=True)
     tpl = ds.pick_template("content")
@@ -421,9 +483,11 @@ def make_deck(tmp, ds, text):
     html = open(path, encoding="utf-8").read()
     body_start = html.index("<body")
     head, body = html[:body_start], html[body_start:]
-    body2, n = re.subn(r"(<(p|h2|h1)\b[^>]*>)([^<]{3,})(</\2>)", lambda m: m.group(1) + text + m.group(4), body, count=1)
+    body2, found = rewrite_first_text(body, text)
+    if not found:
+        return None, None, f"no text element to rewrite in the pack's content template ({tpl})"
     open(path, "w", encoding="utf-8").write(head + body2)
-    return d, files[0], "" if n else "no text element rewritten"
+    return d, files[0], ""
 
 
 def qa(deck_dir, *extra):
@@ -433,6 +497,19 @@ def qa(deck_dir, *extra):
         return json.loads(p.stdout), p
     except ValueError:
         return {}, p
+
+
+def test_rewrite_first_text():
+    """The scratch deck's banned phrase must land whatever element a pack writes copy in
+    (ACME's contents template has only h3 and div; the phrase was never planted)."""
+    for name, body in (("a paragraph before a heading", "<h3>Third</h3><p>Body copy</p>"),
+                       ("only a lower heading", "<div><div></div><h3>Where it stands</h3></div>"),
+                       ("only a bare box", "<div>\n  <div>Contents</div>\n</div>")):
+        out, found = rewrite_first_text(body, "PLANTED")
+        check(f"qa fixture: the phrase is planted in a template with {name}",
+              found and out.count("PLANTED") == 1, out)
+    out, found = rewrite_first_text("<div>\n  <div class='rule'></div>\n</div>", "PLANTED")
+    check("qa fixture: a template with no text says so", not found and "PLANTED" not in out, out)
 
 
 def test_qa_waivers(tmp):
@@ -470,10 +547,12 @@ def main():
     no_browser = "--no-browser" in sys.argv
     test_copy_slide()
     test_copy_deck()
+    test_copy_given_text()
     test_copy_human_voice()
     test_copy_templates()
     test_waivers()
     test_layout_judge()
+    test_rewrite_first_text()
     if not no_browser:
         tmp = tempfile.mkdtemp(prefix="text_checks_")
         try:

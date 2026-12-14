@@ -139,20 +139,32 @@ def sel_to_path(sel):
 
 def compact_spec(spec):
     """The inline form: compact paths, no debug text. motion.json keeps the readable form."""
-    out = {k: v for k, v in spec.items() if k not in ("engine", "effects", "step_kind", "carry_refused", "charts_read") and not k.startswith("_")}
+    out = {k: v for k, v in spec.items() if k not in ("engine", "effects", "step_kind", "carry_refused", "charts_read", "chart_over_ms") and not k.startswith("_")}
     beats = []
     for b in spec["beats"]:
         nb = {k: v for k, v in b.items() if k != "text"}
         nb["sel"] = [sel_to_path(s) for s in b["sel"]] if isinstance(b["sel"], list) else sel_to_path(b["sel"])
         if isinstance(b.get("waypoints"), list):
             nb["waypoints"] = [sel_to_path(s) for s in b["waypoints"]]
+        for key in ("token", "start"):
+            if isinstance(b.get(key), str):
+                nb[key] = sel_to_path(b[key])
+        if b.get("effect") == "travel" and b.get("token"):
+            for key in ("along", "passable"):
+                if isinstance(b.get(key), str):
+                    nb[key] = sel_to_path(b[key])
+                elif isinstance(b.get(key), list):
+                    nb[key] = [sel_to_path(x) for x in b[key]]
         if isinstance(b.get("onVisit"), list):
             nb["onVisit"] = [[sel_to_path(s) for s in x] if isinstance(x, list) else sel_to_path(x) for x in b["onVisit"]]
         beats.append(nb)
     out["beats"] = beats
     if spec.get("emphasis"):
         out["emphasis"] = dict(spec["emphasis"], sel=sel_to_path(spec["emphasis"]["sel"]))
-    out["idle"] = [dict(b, sel=[sel_to_path(s) for s in b["sel"]] if isinstance(b["sel"], list) else sel_to_path(b["sel"]))
+        if spec["emphasis"].get("via"):
+            out["emphasis"]["via"] = sel_to_path(spec["emphasis"]["via"])
+    out["idle"] = [dict(b, sel=[sel_to_path(s) for s in b["sel"]] if isinstance(b["sel"], list) else sel_to_path(b["sel"]),
+                        **({"to": sel_to_path(b["to"])} if isinstance(b.get("to"), str) else {}))
                    for b in spec.get("idle") or []]
     if spec.get("riders"):
         out["riders"] = [[sel_to_path(s), a] for s, a in spec["riders"]]
@@ -815,8 +827,8 @@ def slide_step_findings(spec):
         return ["steps are in the per-beat form of an older engine — re-run choreograph.py --deck-dir D"]
     if not (STEP_MIN <= len(steps) <= STEP_MAX):
         out.append(f"{len(steps)} steps — a stepped slide has {STEP_MIN} to {STEP_MAX} (a step is an idea, not an element)")
-    if spec.get("scene"):
-        out.append("a directed scene is told in one piece — it takes no steps")
+    if spec.get("scene") and not spec.get("scene_steps"):
+        out.append("a directed scene is told in one piece — it takes no steps (unless the scene says how: `steps`, or `perStep` on a token travel)")
     beats = {b.get("id"): b for b in spec.get("beats") or []}
     seen = {}
     for k, st in enumerate(steps):
@@ -829,6 +841,7 @@ def slide_step_findings(spec):
                 out.append(f"step {k + 1} names `{a}` — no such beat")
                 continue
             n = len(b["sel"]) if isinstance(b.get("sel"), list) and not (b["sel"] and all(isinstance(x, int) for x in b["sel"])) else 1
+            n = token_legs(b) or n                    # (a token travel's members are its legs)
             if lo is not None and (lo < 1 or hi > n):
                 out.append(f"step {k + 1} names `{a}` — beat {bid} has {n} member(s)")
                 continue
@@ -1031,6 +1044,31 @@ CLASSIFY_JS = r"""
     Array.from(el.children).forEach(walk);
   };
   walk(root);
+  // 2b · rows inside a card (2026-12). Two big sibling panels become one card group and everything
+  //      inside a member rides with it: an item / reason grid of five rows in each panel arrived as
+  //      one block (a two-panel slide had one beat). A stack of 3 or more same-signature rows inside a
+  //      panel — block siblings with text, each under the one before, left edges aligned, at least
+  //      half the panel wide — is a list of its own: it follows its panel in, one row after another.
+  const nested = [];
+  // Panels only (a group of one or two members): in a row of three or more cards a bullet list is
+  //  the card's body and arrives with it (nesting there doubled the beats of 20 house templates and
+  //  broke the column pairing of two).
+  groups.filter(g => g.role === 'card' && g.sel.length <= 2).forEach(g => g.sel.forEach(ms => {
+    const m = document.querySelector(ms); if (!m) return;
+    const mb = box(m), stacks = [];
+    m.querySelectorAll('*').forEach(p => {
+      if (isNever(p) || p.ownerSVGElement || p.closest('table')) return;
+      const kids = Array.from(p.children).filter(k => !isNever(k) && visible(k) && !/^inline/.test(getComputedStyle(k).display) && (k.textContent || '').trim());
+      const by = {}; kids.forEach(k => { (by[sig(k)] = by[sig(k)] || []).push(k); });
+      Object.values(by).forEach(rows => {
+        if (rows.length < 3) return;
+        rows.sort(readingOrder); const bxs = rows.map(box);
+        if (bxs.every((b, i) => b.w >= 0.5 * mb.w && b.h >= 16 && (i === 0 || (b.y >= bxs[i - 1].y + bxs[i - 1].h - 2 && Math.abs(b.x - bxs[0].x) <= 8)))) stacks.push(rows);
+      });
+    });
+    stacks.filter(s => !stacks.some(o => o !== s && o.some(r => s.some(x => r !== x && r.contains(x)))))     // the outermost stack
+      .forEach(rows => { const r = groupOf(rows, 'list-item'); if (r) { r.within = ms; nested.push(r); } });
+  }));
   // kpi / bar / arc / connector found INSIDE a group member still get their own beat (data
   // reads after its container lands); everything else inside a member rides with the member.
   const dataRoles = new Set(['kpi', 'bar', 'arc', 'connector']);
@@ -1051,7 +1089,7 @@ CLASSIFY_JS = r"""
     if (!visible(el)) return;
     const r = take(el, 'text'); if (r) textBlocks.push(r);
   });
-  const all = keep.concat(svgGroups).concat(groups);
+  const all = keep.concat(svgGroups).concat(groups).concat(nested);
   // Merge stray text blocks sharing a parent into one beat so a dense slide stays ≤ ~12 beats.
   const byParent = {};
   textBlocks.forEach(r => { const el = document.querySelector(r.sel); const p = el && el.parentElement ? path(el.parentElement) || 'root' : 'root';
@@ -1148,6 +1186,14 @@ CLASSIFY_JS = r"""
 
   // 4 · emphasis candidates: the explicit attribute wins, then the brief text, then the loudest number
   const explicit = Array.from(root.querySelectorAll('[data-motion="emphasis"]')).filter(el => !isNever(el)).map(path).filter(Boolean);
+  // what the focal element is, for a target that is not a beat of its own (a word in the title, a
+  // line inside a card): text of its own or not, inline or a block, where it sits
+  let emphasisInfo = null;
+  { const es = explicit[0] || params.emphasisSel || null; let ee = null;
+    try { ee = es ? document.querySelector(es) : null; } catch (e) {}
+    if (ee) { const tx = (ee.textContent || '').replace(/\s+/g, ' ').trim();
+      emphasisInfo = {sel: es, text: !ee.ownerSVGElement || ee.tagName.toLowerCase() === 'text' ? tx.slice(0, 80) : '',
+                      inline: /^inline/.test(getComputedStyle(ee).display) && !ee.ownerSVGElement, box: box(ee)}; } }
   const kpis = regions.filter(r => r.role === 'kpi' || r.gradientText).sort((a, b) => (b.fontPx || 0) - (a.fontPx || 0));
   // dark slide? (motion scales down 15 % on a dark ground: it reads brighter on a projector)
   const lum = el => { const c = getComputedStyle(el).backgroundColor || ''; const mm = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c);
@@ -1155,7 +1201,7 @@ CLASSIFY_JS = r"""
   const L0 = lum(root), L1 = lum(document.body), L = L0 !== null ? L0 : (L1 !== null ? L1 : 1);
   const riderList = riders.filter(u => !riders.some(o => o !== u && o.contains(u))).map(u => ({sel: path(u), box: box(u)})).filter(r => r.sel).slice(0, 24);
   return {canvas: [W, H], template: root.getAttribute('data-template') || null, regions: all, driftTargets, dark: L < 0.35, riders: riderList,
-          explicitEmphasis: explicit[0] || null, loudest: kpis[0] ? kpis[0].sel : null,
+          explicitEmphasis: explicit[0] || null, emphasisInfo, loudest: kpis[0] ? kpis[0].sel : null,
           allText: regions.map(r => ({sel: r.sel, text: r.text, role: r.role, fontPx: r.fontPx || 0})).concat(memberText)};
 }
 """
@@ -1367,7 +1413,12 @@ ECHARTS_READ_JS = r"""
     items.forEach(x => { if (x.part === 'label') { const host = byId.get(x.of) || marks.find(m => under(x.of, m.el)); x.ofKey = host && host.part === 'mark' ? host.key : null;
       if (host && host.kind === 'segment' && host.geo) {          // a figure in the hole of a donut is the whole chart's: it lands with the last segment
         const b = x.node.getBBox ? x.node.getBBox() : null;
-        if (b && Math.hypot(b.x + b.width / 2 - host.geo.cx, b.y + b.height / 2 - host.geo.cy) < Math.max(4, host.geo.r0)) x.whole = true; }
+        // (ECharts places a label through a transform: its box is in the label's own units, and the
+        //  sector's centre is in the root <svg>'s — the centre is mapped across before it is compared)
+        let px = b ? b.x + b.width / 2 : 0, py = b ? b.y + b.height / 2 : 0;
+        try { const sv = x.node.ownerSVGElement, m = x.node.getCTM(), sm = sv && sv.getCTM();
+          if (b && m && sm) { const q = new DOMPoint(px, py).matrixTransform(sm.inverse().multiply(m)); px = q.x; py = q.y; } } catch (e) {}
+        if (b && Math.hypot(px - host.geo.cx, py - host.geo.cy) < Math.max(4, host.geo.r0)) x.whole = true; }
       if (!x.ofKey && !x.whole) x.part = 'frame'; } });
     // the focal mark: the container's data-chart-focus, else the brief's Emphasis line
     let focusFrom = null, focused = [];
@@ -1490,7 +1541,23 @@ def _chart_beats(ci, role, effect, members, dur, **extra):
     return out
 
 
-def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
+def _ease_inv(ease, y):
+    """The share of a tween's time at which an out-ease has covered share y of the way (where the
+    pen of a ring sweep is when it reaches a segment's angle). GSAP's powerN.out is 1 − (1 − x)^(N+1)."""
+    y = min(1.0, max(0.0, float(y)))
+    m = re.match(r"power(\d)\.out$", str(ease or ""))
+    if m:
+        return 1.0 - (1.0 - y) ** (1.0 / (int(m.group(1)) + 1))
+    if ease == "expo.out":
+        return 1.0 if y >= 1 else min(1.0, -math.log2(max(1e-9, 1.0 - y)) / 10.0)
+    if ease == "circ.out":
+        return 1.0 - math.sqrt(max(0.0, 1.0 - y * y))
+    if ease == "sine.out":
+        return math.asin(y) * 2.0 / math.pi
+    return y
+
+
+def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True, ease="power3.out"):
     """One marked chart → (beats, end), on the chart's own clock: its frame starts at 0.
     `k` scales every duration (the personality's base unit), `hold` is the stillness before the
     annotation, `focus` names selectors the deck calls the point (the brief's Emphasis) on top of
@@ -1559,6 +1626,49 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
     for lb in labels:
         if lb.get("whole") and units:                      # the whole chart's figure arrives as its last mark lands
             lb["of"] = units[-1]["mark"]["sel"]
+    # A donut a chart library drew (every mark a filled sector): ONE pen goes round the ring (2026-12).
+    # Segments that each swept on their own clock overlapped and showed as detached wedges; now the
+    # ring's segments, in the pen's order, share one sweep at an even angular speed and each shows from
+    # its own start angle as the pen reaches it. A focal segment still lands last, after a breath,
+    # sweeping from its own start angle at the same speed.
+    ring = []
+    if len(units) >= 2 and all(u["kind"] == "segment" and (u["mark"].get("geo") or {}).get("t") == "sector" for u in units):
+        ring = [u for u in units if not u["focus"]]
+        cw = ring[0]["mark"]["geo"].get("cw", True) is not False if ring else True
+        ring.sort(key=lambda u: float(u["mark"]["geo"]["a0"]) * (1 if cw else -1))
+        if len(ring) < 2:
+            ring = []
+    start, timed = {}, {"bar": [], "line": [], "segment": [], "shape": [], "point": [], "area": []}
+    ends = [t]
+    if ring:
+        geo_ = lambda u: u["mark"]["geo"]
+        sg = 1 if cw else -1
+        focal_units = [u for u in units if u["focus"]]
+        pause = hold * CHART_FOCUS_PAUSE if focal_units else 0.0
+        a_from = float(geo_(ring[0])["a0"])
+        extent = (float(geo_(ring[-1])["a1"]) - a_from) * sg
+        f_spans = [abs(float(geo_(u)["a1"]) - float(geo_(u)["a0"])) for u in focal_units]
+        per_rad = max(0.05, CHART_MARKS_S * k - pause) / max(1e-6, extent + sum(f_spans))
+        ring_dur = max(S["segment"] * 0.5, extent * per_rad)
+        for u in ring:                                    # when the pen reaches the segment's start and its end
+            a = (float(geo_(u)["a0"]) - a_from) * sg / max(1e-6, extent)
+            b = (float(geo_(u)["a1"]) - a_from) * sg / max(1e-6, extent)
+            s0, s1 = t + ring_dur * _ease_inv(ease, a), t + ring_dur * _ease_inv(ease, b)
+            start[u["mark"]["sel"]] = (s0, max(0.05, s1 - s0), "segment")
+            ends.append(s1)
+        beats += _chart_beats(ci, "chart-mark", "sweep", [(u["mark"]["sel"], t) for u in ring], ring_dur, ring=True)
+        tf = t + ring_dur + pause
+        for u, sp in zip(focal_units, f_spans):
+            fd = max(0.25 * k, sp * per_rad)
+            start[u["mark"]["sel"]] = (tf, fd, "segment")
+            beats += _chart_beats(ci, "chart-mark", "sweep", [(u["mark"]["sel"], tf)], fd)
+            ends.append(tf + fd)
+            tf += fd
+        last_sel = (focal_units or ring)[-1]["mark"]["sel"]
+        for lb in labels:                                 # the whole chart's figure lands with the segment that lands last
+            if lb.get("whole"):
+                lb["of"] = last_sel
+        units = []                                        # (planned: nothing left for the generic clock below)
     n_bars = sum(1 for u in units if u["kind"] == "bar")
     bar_step = min(0.18 * k, 0.7 * k / max(1, n_bars - 1))
     gaps = [bar_step if (a["kind"] == "bar" and b["kind"] == "bar") else S[a["kind"]] * 0.65 for a, b in zip(units, units[1:])]
@@ -1571,8 +1681,6 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
             gaps = [max(0.02, g * f) for g in gaps]
         if first_focus:
             gaps[first_focus - 1] += pause
-    start, timed = {}, {"bar": [], "line": [], "segment": [], "shape": [], "point": [], "area": []}
-    ends = [t]
     for i, u in enumerate(units):
         at = t + sum(gaps[:i])
         kind = u["kind"]
@@ -1644,20 +1752,35 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True):
     return beats, round(end, 3)
 
 
+CHART_FIT_MIN = 0.75     # a chart's clock is fitted into the slide's budget down to 75 % of itself (frame 0.3 s, bars 0.34 s, marks 0.75 s)
+
+
 def place_charts(beats, charts, lang, t0, budget_ms, emph_sel=None, emphasis=None, rise=True):
-    """Put every marked chart's beats on the slide's timeline → (beats, budget_ms, total s).
+    """Put every marked chart's beats on the slide's timeline → (beats, budget_ms, total s, over_ms).
     The chart's frame sets off with the last beat of the title tier (the frame is the slide's
     structure: it is in place while the title is being read, and the hook stays the title's); the
-    chart then runs on its own clock and the budget grows to hold it — a chart's story takes the
-    time it takes, like a director scene. The slide's point (an emphasis beat, or the focal
-    element arriving last) still comes after everything else has landed."""
+    chart then runs on its own clock. The slide's point (an emphasis beat, or the focal element
+    arriving last) still comes after everything else has landed.
+    The budget rule for chart slides (2026-12): the chart's clock is fitted into the slide's own
+    budget — shortened as a whole, down to CHART_FIT_MIN of itself — and only what the shortest clock
+    still cannot fit grows the budget; that excess is returned (`over_ms`, written to the plan as
+    `chart_over_ms` and shown in the summary), never added in silence."""
     k, hold = lang["baseMs"] / 400.0, lang["holdMs"] / 1000.0
     tier = [b for b in beats if b["role"] in ("eyebrow", "title", "subtitle")]
     last = max(tier, key=lambda b: b["at"]) if tier else None
     start = last["at"] if last else t0
+    points = [b for b in beats if b["role"] == "emphasis" or (emphasis == "last" and emph_sel and b["sel"] == emph_sel)]
+    after = (hold + max(_span(b) for b in points)) if points else 0.0      # the point still to come after the chart
+    room_end = budget_ms / 1000.0 - after
     out, end, n = list(beats), 0.0, 0
     for c in sorted(charts, key=lambda c: (round((c.get("box") or {}).get("y", 0) / 24.0), (c.get("box") or {}).get("x", 0))):
-        cb, c_end = plan_chart(c, k, hold, focus=(emph_sel,), rise=rise)
+        f = 1.0
+        cb, c_end = plan_chart(c, k, hold, focus=(emph_sel,), rise=rise, ease=lang["ease"])
+        for _ in range(3):                                # (the hold before an annotation is not scaled: settle in a few rounds)
+            if start + c_end <= room_end + 1e-6 or f <= CHART_FIT_MIN + 1e-6 or c_end <= 0:
+                break
+            f = max(CHART_FIT_MIN, f * max(0.0, room_end - start) / c_end)
+            cb, c_end = plan_chart(c, k * f, hold, focus=(emph_sel,), rise=rise, ease=lang["ease"])
         for b in cb:
             n += 1
             b["id"] = f"c{n}"
@@ -1666,12 +1789,12 @@ def place_charts(beats, charts, lang, t0, budget_ms, emph_sel=None, emphasis=Non
         end = max(end, start + c_end)
         start += 0.15 * k                                 # a second chart follows the first by a step
     if n:
-        for b in beats:
-            point = b["role"] == "emphasis" or (emphasis == "last" and emph_sel and b["sel"] == emph_sel)
-            if point and b["at"] < end + hold:
+        for b in points:
+            if b["at"] < end + hold:
                 b["at"] = round(end + hold, 3)
     tot = max((b["at"] + _span(b) for b in out), default=0.0)
-    return out, max(budget_ms, int(math.ceil(tot * 1000))), tot
+    need = int(math.ceil(tot * 1000))
+    return out, max(budget_ms, need), tot, max(0, need - budget_ms)
 
 
 def chart_findings(spec):
@@ -1730,6 +1853,7 @@ CARRY_REASONS = {
     "alone": "no partner on a neighbouring slide",
     "off": "motion is off on one of the two slides",
 }
+CARRY_LAND_S = 0.55      # motion.js MOVE_S: the stand-in is at rest this long after the build starts
 CARRY_MAX = 1            # carried elements per cut: one thing travels, the eye follows one thing
 CARRY_STILL_PX = 4       # a pair closer than this is `same` (it never leaves the screen), not a move
 CARRY_SIZE_PX = 1.0      # box / line-box sizes must agree within this
@@ -1847,6 +1971,8 @@ def carry_owners(spec, moves):
     for mv in moves or []:
         target = _carry_path_sel(mv["sel"])
         for b in spec.get("beats") or []:
+            if b.get("effect") == "travel" and b.get("token"):
+                continue                 # it moves the element after the carry has landed it: not its arrival
             if isinstance(b.get("sel"), list):
                 out += [(b, k) for k, s in enumerate(b["sel"]) if _carry_related(s, target)]
             elif _carry_related(b.get("sel"), target):
@@ -2041,6 +2167,20 @@ def carry_findings(spec):
             if (b["id"], None) in later or (k is not None and (b["id"], k + 1) in later):
                 out.append(f"beat {b['id']} owns the carried element and waits for a key press — a carried element moves on the slide change, its beat plays on arrival")
                 break
+    # a travel that moves the carried element sets off once the carry has landed it (the original is hidden
+    # behind its stand-in until then: it would appear mid-path, a jump)
+    others = [float(b.get("at") or 0) for b in spec.get("beats") or [] if not (b.get("effect") == "travel" and b.get("token"))]
+    first = min(others) if others else 0.0
+    for mv in moves:
+        target = _carry_path_sel(mv.get("sel")) if isinstance(mv.get("sel"), list) else None
+        for b in spec.get("beats") or []:
+            if target and b.get("effect") == "travel" and isinstance(b.get("token"), str) and _carry_related(b["token"], target) \
+                    and float(b.get("at") or 0) < first + CARRY_LAND_S - 1e-6:
+                out.append(f"travel {b.get('id')} moves the carried element `{mv.get('id')}` from {float(b.get('at') or 0):.2f} s, before the carry has landed it "
+                           f"({first + CARRY_LAND_S:.2f} s) — start the travel later")
+            if target and b.get("effect") == "travel" and isinstance(b.get("token"), str) and _carry_related(b["token"], target) and b.get("start"):
+                out.append(f"travel {b.get('id')} starts the carried element `{mv.get('id')}` away from where it rests (`start`), but the carry hands it over at rest "
+                           f"— drop `start` (it leaves from its rest) or do not carry it")
     for mv in moves + ((spec.get("carryNext") or {}).get("move") or []):
         if not (isinstance(mv.get("sel"), list) and all(isinstance(x, int) for x in mv["sel"])
                 and all(isinstance(mv.get(k), (int, float)) for k in ("dx", "dy"))):
@@ -2175,24 +2315,74 @@ def load_director(deck_dir):
     return out
 
 
+EDGE_RE = re.compile(r"@(top|bottom|left|right|center)$")
+
+
+def split_edge(sel):
+    """'#yard rect:nth-of-type(2)@top' → ('#yard rect:nth-of-type(2)', 'top'); no anchor → (sel, None)."""
+    m = EDGE_RE.search(sel) if isinstance(sel, str) else None
+    return (sel[:m.start()], m.group(1)) if m else (sel, None)
+
+
 def scene_selectors(scene):
     out = []
     for b in scene.get("beats", []):
-        for key in ("sel", "waypoints"):
+        for key in ("sel", "waypoints", "token", "start", "along", "passable"):
             v = b.get(key)
             if isinstance(v, str):
-                out.append(v)
+                out.append(split_edge(v)[0])
             elif isinstance(v, list):
-                out += [x for x in v if isinstance(x, str)]
+                out += [split_edge(x)[0] for x in v if isinstance(x, str)]
         for v in b.get("onVisit") or []:
             if isinstance(v, str):
                 out.append(v)
             elif isinstance(v, list):
                 out += [x for x in v if isinstance(x, str)]
+    for b in scene.get("idle") or []:
+        for key in ("sel", "to"):
+            v = b.get(key) if isinstance(b, dict) else None
+            if isinstance(v, str):
+                out.append(split_edge(v)[0])
+            elif isinstance(v, list):
+                out += [split_edge(x)[0] for x in v if isinstance(x, str)]
     e = scene.get("emphasis") or {}
     if isinstance(e.get("sel"), str):
         out.append(e["sel"])
     return sorted(set(out))
+
+
+# What a scene may loop after its entrance (2026-12): `shuttle` — an element to a target and back,
+# translate only, forever, from the moment the entrance is complete until the slide is left. Never
+# during the entrance (the end of the entrance is the static slide; seek = play there), never a
+# scale, a rotation or a fade, never in the static render, the PDF / PPTX export or reduced motion
+# (the runtime does not start in those). Anything else a scene asks to loop is refused, by name.
+SCENE_IDLE = ("shuttle",)
+
+
+def scene_idle(scene, conv):
+    """→ (idle entries in spec form, refused [(effect, why)])."""
+    out, refused = [], []
+    for b in scene.get("idle") or []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("effect") not in SCENE_IDLE:
+            refused.append((b.get("effect"), "a scene may loop `shuttle` only (translate an element to a target and back); "
+                                             "a loop that scales, rotates or fades is refused"))
+            continue
+        nb = {k: v for k, v in b.items() if k not in ("sel", "to")}
+        sel = conv(b.get("sel"))
+        nb["sel"] = sel[0] if isinstance(sel, list) and len(sel) == 1 else sel
+        if isinstance(b.get("to"), str):
+            to, edge = split_edge(b["to"])
+            t_ = conv(to)
+            nb["to"] = t_[0] if isinstance(t_, list) and t_ else t_
+            if edge:
+                nb["toEdge"] = edge
+        if not b.get("to") and not (b.get("dx") or b.get("dy")):
+            refused.append(("shuttle", "no target: give `to` (a selector, `@edge` allowed) or `dx` / `dy` in slide px"))
+            continue
+        out.append(nb)
+    return out, refused
 
 
 def apply_scene(spec, scene, resolved, d_base, carried=None):
@@ -2224,7 +2414,9 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
 
     if carried:
         sels = lambda v: v if isinstance(v, list) else [v]
-        named = [x for b in scene.get("beats", []) for x in sels(conv(b.get("sel")))]
+        # (a travel that moves an element — `token` — does not bring it in: its own beat or the carry does)
+        named = [x for b in scene.get("beats", []) if not (b.get("effect") == "travel" and b.get("token") and (b.get("sel") in (None, b.get("token"))))
+                 for x in sels(conv(b.get("sel")))]
         for t in carried:
             if any(_carry_related(x, t) for x in named):
                 continue                    # the director owns it
@@ -2237,10 +2429,40 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
         nb = dict(b)
         nb["id"] = b.get("id") or f"d{i + 1}"
         nb["role"] = b.get("role", "scene")
-        nb["sel"] = conv(b.get("sel"))
+        if b.get("effect") == "travel" and b.get("token"):
+            one = lambda v: (lambda r: r[0] if isinstance(r, list) and r else (r if isinstance(r, str) else v))(conv(v))
+            nb["token"] = one(b["token"])
+            # stops and the start may name an edge (`selector@top`): the element, and the edge kept beside it
+            if isinstance(b.get("waypoints"), list):
+                pairs = [split_edge(w) if isinstance(w, str) else (w, None) for w in b["waypoints"]]
+                b = dict(b, waypoints=[w for w, _ in pairs])
+                nb["waypoints_one"] = [one(w) for w, _ in pairs]
+                if any(e for _, e in pairs):
+                    nb["anchors"] = [e for _, e in pairs]
+            if isinstance(b.get("start"), str):
+                st_, ed_ = split_edge(b["start"])
+                nb["start"] = one(st_)
+                if ed_:
+                    nb["startEdge"] = ed_
+            # `along` is an ordered list of routes (one element each); `passable` is a set: a selector
+            # stands for every element it matches ("#yard text" is every label, not the first one)
+            if isinstance(b.get("along"), str):
+                nb["along"] = one(b["along"])
+            elif isinstance(b.get("along"), list):
+                nb["along"] = [one(x) for x in b["along"] if isinstance(x, str)]
+            if isinstance(b.get("passable"), (str, list)):
+                flat = []
+                for x in (b["passable"] if isinstance(b["passable"], list) else [b["passable"]]):
+                    if isinstance(x, str):
+                        r = conv(x)
+                        flat += r if isinstance(r, list) else [r]
+                nb["passable"] = flat
+        nb["sel"] = conv(b.get("sel")) if b.get("sel") is not None else nb.get("token")
         if isinstance(nb["sel"], list) and len(nb["sel"]) > 1:
             nb["n"] = len(nb["sel"])
-        if "waypoints" in b:
+        if "waypoints_one" in nb:
+            nb["waypoints"] = nb.pop("waypoints_one")      # (one element per stop: its anchor stays beside it)
+        elif "waypoints" in b:
             nb["waypoints"] = conv(b["waypoints"])
         if "onVisit" in b:
             nb["onVisit"] = [conv(x) for x in b["onVisit"]]
@@ -2250,9 +2472,13 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
     # the end of the scene: a travel beat lasts 0.4 + legs + dwells + 0.4
     def span(b):
         if b.get("effect") == "travel":
-            if b.get("along"):
+            if b.get("along") and not b.get("token"):
                 return 0.25 + float(b.get("dur", 0.8)) + 0.5
             n = len(b.get("waypoints") or []) if isinstance(b.get("waypoints"), list) else 1
+            if b.get("token"):          # the element itself: no birth, no fade; a last leg home to where it rests
+                # (a straight or along run lasts length / speed: not known here — the runtime's timeline is the truth)
+                n = max(n, len(b["along"]) if isinstance(b.get("along"), list) else (1 if b.get("along") else 0))
+                return n * (float(b.get("leg", 0.55)) + float(b.get("dwell", 0.3))) + float(b.get("leg", 0.55))
             return 0.4 + n * (float(b.get("leg", 0.55)) + float(b.get("dwell", 0.3))) + 0.4
         if b.get("effect") == "focus-pull":
             return 0.45 + max(0.5, float(b.get("dur", 0.6))) + 0.6
@@ -2269,14 +2495,55 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
         spec["emphasis"] = {"sel": sel if isinstance(sel, str) else sel[0], "from": "director"}
         total = max(total, beats[-1]["at"] + span(beats[-1]))
     spec["beats"] = beats
+    loops, refused = scene_idle(scene, conv)
+    if loops:
+        spec["idle"] = list(spec.get("idle") or []) + loops
+    if refused:
+        spec["_idle_refused"] = refused
     spec["total_ms"] = int(round(total * 1000))
     spec["budget_ms"] = max(spec.get("budget_ms", 0), spec["total_ms"])
     spec["peak_moving"], spec["moving"] = concurrency([b for b in beats if b["role"] != "emphasis"])   # reported, never enforced: a scene is authored
     spec["scene"] = scene.get("name") or "director"
-    spec["steps"] = []                      # a directed scene is told in one piece
+    spec["steps"] = []                      # a directed scene is told in one piece — unless it says how to step (below)
     spec.pop("_steps", None)
+    sst = scene_steps(scene, beats)
+    if sst:
+        spec["_steps"] = {"steps": sst, "score": 100, "kind": "scene"}
+        spec["scene_steps"] = True
     spec["effects"] = dict(spec.get("effects") or {}, scene=f"{len(scene.get('beats', []))} directed beats, {len(dropped)} auto beats replaced")
     return spec
+
+
+def token_legs(b):
+    """How many legs a token travel has, one per presenter step when it is stepped: every stop that is
+    not `via`, every `along` path, and the run home (the rest is never a listed stop). None: not a token travel."""
+    if not (isinstance(b, dict) and b.get("effect") == "travel" and b.get("token")):
+        return None
+    via = set(b.get("via") or [])
+    wps = b.get("waypoints") if isinstance(b.get("waypoints"), list) else []
+    paths = b["along"] if isinstance(b.get("along"), list) else ([b["along"]] if b.get("along") else [])
+    return (len(paths) if paths else sum(1 for k in range(len(wps)) if k not in via)) + 1
+
+
+def scene_steps(scene, beats):
+    """Presenter steps a scene asks for (2026-12): its own `steps` (lists of beat ids and `id#k` atoms — a
+    token travel's legs are its members, `loop#2` is its second leg), or `perStep: true` on a token travel:
+    step 1 is every other beat, then one leg per key press, the scene's emphasis with the last. None when it
+    asks for none, or for more than STEP_MAX (then the scene plays in one piece)."""
+    if isinstance(scene.get("steps"), list) and scene["steps"] and all(isinstance(x, list) for x in scene["steps"]):
+        return [[str(a) for a in st] for st in scene["steps"]]
+    per = [b for b in beats if b.get("perStep") and token_legs(b)]
+    if not per:
+        return None
+    tb = per[0]
+    legs = token_legs(tb)
+    if 1 + legs > STEP_MAX:
+        return None
+    last = [b["id"] for b in beats if b.get("role") == "emphasis"]
+    first = [b["id"] for b in beats if b is not tb and b["id"] not in last]
+    out = [first] + [[f"{tb['id']}#{k}"] for k in range(1, legs + 1)]
+    out[-1] += last
+    return out
 
 
 # ── spec building (pure Python; testable without a browser) ──────────────────
@@ -2328,6 +2595,19 @@ def _span(b):
     order = b.get("order")
     spread = (max(order) if order else max(0, n - 1)) * b.get("stagger", 0)
     return b["dur"] + spread
+
+
+def enclosing_beat(beats, sel):
+    """(beat, member) for a target that is no beat's own: the nearest beat whose element — or one of
+    whose members — contains it (a word in the title, a line inside a card). None when nothing does."""
+    if not isinstance(sel, str):
+        return None
+    best = None
+    for b in beats:
+        for s in _sels(b):
+            if isinstance(s, str) and sel.startswith(s + " > ") and (best is None or len(s) > len(best[1])):
+                best = (b, s)
+    return best
 
 
 def _boxes_of(r):
@@ -2618,6 +2898,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         emph_from = "brief" if emph_sel else None
     if not emph_sel and classified.get("loudest"):
         emph_sel, emph_from = classified["loudest"], "loudest"
+    emph_via = None
 
     # Only the slide's MAIN number counts (2026-12). Five counters in a row kept the numbers a
     # speaker points at moving for three seconds, and the eye reads one moving number at a time:
@@ -2647,7 +2928,9 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         regions = split
 
     beats = []
+    chart_over = 0           # ms the slide's budget grew because a chart's shortest clock did not fit (place_charts)
     chosen, boxes, mboxes, figs = {}, {}, {}, {}
+    nest_of = {}             # beat id → the card member its rows sit in (rows inside a card: a list of their own)
     slide_hero = None
     quick_titles = set()     # ids of hero-slide titles that play a calm gesture: on screen by 0.5 s
     # One motion language per deck (1.6.0): the personality fixes the arrival ease, the hero
@@ -2878,6 +3161,8 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             beat["col"] = r["col"]
         boxes[beat["id"]] = r.get("box")
         mboxes[beat["id"]] = _boxes_of(r)
+        if r.get("within"):
+            nest_of[beat["id"]] = r["within"]
         figs[beat["id"]] = r.get("fig")
         beats.append(beat)
 
@@ -2895,6 +3180,18 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         retime(beats, loose, t0)
         peak, moving = concurrency(beats)
         rounds += 1
+    # rows inside a card follow their card in (follow-through): the first row sets off once the card
+    # that holds them is 60 % of the way in, never while it is still arriving from nothing
+    for nb in [b for b in beats if b["id"] in nest_of]:
+        for hb in beats:
+            hs = _sels(hb)
+            if hb is nb or nest_of[nb["id"]] not in hs:
+                continue
+            k = hs.index(nest_of[nb["id"]])
+            order = hb.get("order")
+            late = hb.get("from") in ("center", "edges", "end") and not order
+            m_at = hb["at"] + ((_span(hb) - hb["dur"]) if late else (order[k] if order and k < len(order) else k) * hb.get("stagger", 0))
+            nb["at"] = round(max(nb["at"], m_at + 0.6 * hb["dur"]), 3)
     # a number is read after it has settled: the caption directly under a counted KPI lands
     # when the count is done, not while the digits are still moving
     for kb in [b for b in beats if b["role"] == "kpi" and b["effect"] == "count-up" and boxes.get(b["id"])]:
@@ -2909,6 +3206,17 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         # Titles keep their place (the hero must be on screen by 0.5 s): their point is the hold.
         own_beat = next((b for b in beats if b["sel"] == emph_sel), None)
         host = next((b for b in beats if isinstance(b["sel"], list) and emph_sel in b["sel"]), None)
+        member = emph_sel
+        # A target inside a beat (a word of the title, a line of a card, 2026-12): the beat that brings
+        # it is the one that moves — before, such a target was recorded and nothing was built for it.
+        inside = None if (own_beat or host) else enclosing_beat(beats, emph_sel)
+        if inside:
+            if isinstance(inside[0]["sel"], list):
+                host, member = inside
+            else:
+                own_beat = inside[0]
+            emph_via = inside[1]               # the beat (or member) that carries the target: what the hold checks look for
+        info = classified.get("emphasisInfo") if (classified.get("emphasisInfo") or {}).get("sel") == emph_sel else None
         if own_beat and own_beat["role"] not in ("title", "eyebrow", "subtitle", "row"):
             beats.remove(own_beat)
             own_beat["at"] = round(max(b["at"] + _span(b) for b in beats) + lang["holdMs"] / 1000.0, 3)
@@ -2916,6 +3224,8 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             budget_ms += int(lang["holdMs"])
             chosen["emphasis"] = "last"
         elif host and host.get("n", 0) > 2 and host["role"] in ("card", "list-item", "text", "kpi", "svg-card"):
+            emph_sel_ = emph_sel
+            emph_sel = member                 # (the member that holds the target, when the target is inside one)
             k = host["sel"].index(emph_sel)
             host["sel"] = [x for x in host["sel"] if x != emph_sel]
             host["n"] = len(host["sel"])
@@ -2931,6 +3241,29 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             beats.append(last)
             budget_ms += int(lang["holdMs"])
             chosen["emphasis"] = "last"
+            emph_sel = emph_sel_
+        elif inside and info and info.get("text"):
+            # the beat that brings it keeps its place (a title is on screen by 0.5 s; a pair of cards is
+            # not split): the target is text, so it is split out and arrives on its own, last, after the
+            # personality's hold of stillness. Its parent arrives without it.
+            nid = 1 + max([int(b["id"][1:]) for b in beats if str(b.get("id", "")).startswith("b") and b["id"][1:].isdigit()] or [0])
+            parent = inside[0]
+            eff = "fade" if (info.get("inline") or "fade-up" not in allowed) else "fade-up"
+            dur = min(0.6, max(0.35, (CINEMATIC_DUR["emphasis"] * k_base) if cinematic else d["base"]))
+            last = {"id": f"b{nid}", "role": "text", "sel": emph_sel, "effect": eff, "dur": round(dur, 3), "text": info["text"][:80],
+                    "at": round(max(b["at"] + _span(b) for b in beats) + lang["holdMs"] / 1000.0, 3)}
+            if eff == "fade-up":
+                last.update({"dir": axis_d, "dist": 10})
+            if cinematic:
+                last["ease"] = lang["ease"]
+            boxes[last["id"]] = info.get("box") or boxes.get(parent["id"])
+            mboxes[last["id"]] = [boxes[last["id"]]] if boxes[last["id"]] else None
+            beats.append(last)
+            budget_ms += int(lang["holdMs"])
+            chosen["emphasis"] = "last"
+            emph_via = None                    # the target has a beat of its own now
+        elif inside:
+            chosen["emphasis"] = "with-parent"    # not text and its beat may not move: it lands with what holds it (said, not silent)
         else:
             chosen["emphasis"] = "hold"
     elif emph_sel and beats:
@@ -3022,7 +3355,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             qb["spread"] = round(max(0.08, window - unit - 0.02), 3)
     tot = total(beats) if beats else tot
     if charts:
-        beats, budget_ms, tot = place_charts(beats, charts, lang, t0, budget_ms, emph_sel, chosen.get("emphasis"), "fade-up" in allowed or not allowed)
+        beats, budget_ms, tot, chart_over = place_charts(beats, charts, lang, t0, budget_ms, emph_sel, chosen.get("emphasis"), "fade-up" in allowed or not allowed)
         # a chart ECharts draws at run time: the runtime checks its fingerprint before it plays the
         # parts, and on a mismatch the chart arrives as one block, the way the pack brings a chart block
         fb_effect = pick_effect(role_effects, "chartBlock", slide_n, None, "fixed")
@@ -3122,11 +3455,13 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         "blur": m.get("blur", "subtle"), "focusPull": m.get("focusPull", "on"),
         "peak_moving": peak, "moving": moving,
         "never": list((m.get("roleSelectors") or {}).get("never") or []),
-        "emphasis": {"sel": emph_sel, "from": emph_from} if emph_sel else None,
+        "emphasis": ({"sel": emph_sel, "from": emph_from, **({"via": emph_via} if emph_via and chosen.get("emphasis") in ("last", "with-parent", "hold") else {})}
+                     if emph_sel else None),
         "lead": lead, "carry": carry, "axis": axis,
         "effects": chosen,
         "beats": beats, "steps": [], "_steps": step_plan,
         **({"charts": drawn} if drawn else {}),
+        **({"chart_over_ms": chart_over} if chart_over else {}),
         **({"charts_read": chart_notes} if chart_notes else {}),
     }
 
@@ -3267,6 +3602,11 @@ def chart_notes(read):
     return out
 
 
+# How a corporate / premium point was made, where it is worth saying: a target inside a beat that may
+# neither move nor be split out lands with the element that holds it — reported, never a silent "hold".
+EMPHASIS_SAID = {"with-parent": " (lands with parent)"}
+
+
 def summary_lines(manifest):
     out = []
     lang = manifest.get("language")
@@ -3293,7 +3633,9 @@ def summary_lines(manifest):
                    f"{'  steps ' + str(len(s.get('steps', []))) + ('/' + s['step_kind'] if s.get('step_kind') else '') if s.get('steps') else ''}"
                    f"  in={s.get('transition_in') or 'deck'}{'/' + s['link'] if s.get('link') else ''}"
                    f"  axis={(ax['axis'] + '/' + ax['dir'] + '(' + str(ax.get('from')) + ')') if ax else '-'}"
-                   f"  moving={s.get('peak_moving', '-')}/{s.get('moving', '-')}  idle={idle or '-'}  emphasis={e.get('from') or '-'}  [{roles}]")
+                   f"  moving={s.get('peak_moving', '-')}/{s.get('moving', '-')}  idle={idle or '-'}  emphasis={e.get('from') or '-'}{EMPHASIS_SAID.get((s.get('effects') or {}).get('emphasis'), '') if e else ''}  [{roles}]")
+        if s.get("chart_over_ms"):
+            out.append(f"{'':34s} chart: {s['chart_over_ms']} ms over the slide's budget at the shortest chart clock ({int(CHART_FIT_MIN * 100)} %) — the budget grew by that")
         for c in s.get("charts_read") or []:
             if c.get("skipped"):
                 out.append(f"{'':34s} chart {c.get('host')}: {'note' if c.get('soft') else 'one block'} — {c['skipped']}")
@@ -3504,7 +3846,9 @@ def run():
                 off_files.add(name)
                 carry_els[name] = [{"id": i_} for i_ in sorted(CARRY_MARK_RE.findall(strip_block(html)))]     # (its marks, so a pair across it is refused by name)
                 continue
+            params["emphasisSel"] = override.get("emphasis_sel") if isinstance(override.get("emphasis_sel"), str) else None
             classified = classify(f)
+            params["emphasisSel"] = None
             if classified.get("error"):
                 results.append(f"{name}: {classified['error']}")
                 prev = None
@@ -3529,6 +3873,8 @@ def run():
                     results.append(f"{name}: director scene — {len(missing)} selector(s) resolve to nothing: {', '.join(missing[:3])}")
                 spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
                                    carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")])
+                for eff_, why_ in spec.pop("_idle_refused", None) or []:
+                    results.append(f"{name}: director scene — idle `{eff_}` refused: {why_}")
             specs.append(spec)
             results.append((f, spec))
         # a carried pair needs both rests: the neighbours of a planned slide that are not planned in this run are measured too
@@ -3567,7 +3913,7 @@ def run():
         if not args.dry_run:
             what = inject(f, spec, pack_m.get("gsapUrl"))
             results[k] = (f"{name}: {what} — {len(spec['beats'])} beats, {spec['total_ms']} ms{st}"
-                          f"{', emphasis via ' + spec['emphasis']['from'] if spec.get('emphasis') else ''}")
+                          f"{', emphasis via ' + spec['emphasis']['from'] + EMPHASIS_SAID.get((spec.get('effects') or {}).get('emphasis'), '') if spec.get('emphasis') else ''}")
         else:
             results[k] = f"{name}: {len(spec['beats'])} beats, {spec['total_ms']} ms{st} (dry run)"
 

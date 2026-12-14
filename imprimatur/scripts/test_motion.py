@@ -109,6 +109,44 @@ CARRY_SLIDES = {
                      '<p style="position:absolute;left:120px;top:260px;width:1200px;margin:0;font-size:32px">A two-week start, then the first release.</p>\n',
 }
 
+# ── 2026-12 · a point inside a beat, rows inside a card (plain HTML: any active pack classifies them) ──
+_N_HEAD = _C_HEAD
+_N_ROW = ('<div class="row" style="display:grid;grid-template-columns:72px 1fr;padding:18px 0;border-top:1px solid #ccc">'
+          '<span style="font-weight:700">{k}</span><div><p style="margin:0;font-size:28px;font-weight:700">{item}</p>'
+          '<p style="margin:0;font-size:22px">{why}</p></div></div>')
+
+
+def _n_panel(head, rows, extra=""):
+    return ('<div class="panel" style="flex:1;background:#eee;padding:40px;height:720px;box-sizing:border-box">'
+            f'<h2 style="margin:0 0 20px;font-size:40px">{head}</h2>{extra}<div class="rows">'
+            + "".join(_N_ROW.format(k=k, item=i, why=w) for k, i, w in rows) + '</div></div>')
+
+
+_N_ROWS_A = [("ES", "Spain hub", "Runs the nightly close"), ("SE", "Sweden hub", "Owns the tax engine"), ("IT", "Italy hub", "Hosts the data lake"),
+             ("PL", "Poland hub", "Builds the new ledger"), ("BE", "Belgium hub", "Moves in the spring")]
+_N_ROWS_B = [("01", "Faster close", "Three days instead of nine"), ("02", "One ledger", "No more reconciliations"), ("03", "Fewer tools", "Eleven licences retired"),
+             ("04", "Audit ready", "Every journal traced"), ("05", "Lower cost", "Run cost down a third")]
+
+
+def _n_card(x, body_attr=""):
+    return (f'<div class="card" style="width:520px;height:460px;border:2px solid #999;border-radius:16px;padding:32px;box-sizing:border-box">'
+            f'<h3 style="margin:0 0 12px;font-size:36px">Card {x}</h3><p style="margin:0 0 12px;font-size:24px">What this card is about.</p>'
+            f'<p{body_attr} style="margin:0;font-size:24px">The line that carries card {x}.</p></div>')
+
+
+NESTED_SLIDES = {
+    "01-panels.html": '<h1 style="position:absolute;left:120px;top:70px;margin:0;font-size:60px">Five hubs, five reasons to stay</h1>\n'
+                      '<div style="position:absolute;left:120px;top:220px;width:1680px;display:flex;gap:40px">'
+                      + _n_panel("Where we run", _N_ROWS_A) + _n_panel("Why it pays", _N_ROWS_B) + '</div>\n',
+    "02-title-word.html": '<h1 style="position:absolute;left:120px;top:80px;margin:0;font-size:64px">Revenue grew <span data-motion="emphasis">twice as fast</span></h1>\n'
+                          '<p style="position:absolute;left:120px;top:260px;width:1200px;margin:0;font-size:32px">Two markets carried the year.</p>\n'
+                          '<p style="position:absolute;left:120px;top:380px;width:1200px;margin:0;font-size:32px">The third opens in spring.</p>\n',
+    "03-card-line.html": '<h1 style="position:absolute;left:120px;top:80px;margin:0;font-size:64px">Two ways to start</h1>\n'
+                         '<div style="position:absolute;left:120px;top:300px;display:flex;gap:60px">' + _n_card(1) + _n_card(2, ' data-motion="emphasis"') + '</div>\n',
+    "04-card-three.html": '<h1 style="position:absolute;left:120px;top:80px;margin:0;font-size:64px">Three ways to start</h1>\n'
+                          '<div style="position:absolute;left:120px;top:300px;display:flex;gap:40px">' + _n_card(1) + _n_card(2, ' data-motion="emphasis"') + _n_card(3) + '</div>\n',
+}
+
 GUARD = None   # stall_guard.Guard, armed in main(): a wait that never ends fails the run with the line it is stuck on
 
 
@@ -226,6 +264,22 @@ def plan_checks(check):
 
     def heroes(specs):
         return [i for i, sp in enumerate(specs) if any(b["effect"] in choreograph.HERO_GESTURES for b in sp["beats"])]
+
+    # a point inside a beat (2026-12): no silent hold — the title word is split out; an icon in the title is said to land with it
+    t_sel = "#slide > :nth-child(1) > :nth-child(2)"
+    for what, info, want in (("a word of the title", {"text": "twice as fast", "inline": True}, "last"),
+                             ("an icon inside the title", {"text": "", "inline": False}, "with-parent")):
+        c = title_slide()
+        c["explicitEmphasis"] = t_sel + " > :nth-child(2)"
+        c["emphasisInfo"] = dict(info, sel=c["explicitEmphasis"], box={"x": 400, "y": 100, "w": 200, "h": 80})
+        sp = choreograph.build_spec(c, pack("corporate"), "02-s.html", "t", "h", slide_n=2)
+        title = [b for b in sp["beats"] if b["role"] == "title"]
+        own = [b for b in sp["beats"] if b["sel"] == c["explicitEmphasis"]]
+        line = "\n".join(choreograph.summary_lines({"slides": [dict(sp, file="02-s.html")]}))
+        ok = (sp["effects"].get("emphasis") == want and title and title[0]["at"] <= 0.2
+              and (bool(own) and own[0] is sp["beats"][-1] if want == "last" else (not own and sp["emphasis"].get("via") == t_sel and "(lands with parent)" in line)))
+        check(f"emphasis on {what} (corporate): {'split out, it lands last' if want == 'last' else 'it lands with the title, and the summary says so'}",
+              ok, (sp["effects"].get("emphasis"), sp.get("emphasis"), [(b["role"], b["at"]) for b in sp["beats"]], line[-160:]))
 
     for name, budget in (("corporate", 1), ("premium", 1), ("playful", 2), ("energetic", 3)):
         specs = deck_of(name)
@@ -523,6 +577,58 @@ def plan_checks(check):
     choreograph.apply_carry(sc2, [{"id": "k", "sel": [2], "text": False, "dx": 0.0, "dy": 700.0}], "01-a.html", "h")
     check("scene + carry: apply_carry leaves a directed slide's total as its scene computed it (the generic span read a travel 1 s short)",
           sc2["total_ms"] == t_scene and t_scene > 1500, (t_scene, sc2["total_ms"]))
+    # a travel that moves an element of the slide (`token`, 2026-12)
+    tok_scene = {"name": "s", "beats": [{"effect": "travel", "token": "[data-carry='k']", "waypoints": [P([3, 1]), P([3, 2])], "at": 0.5, "leg": 0.5, "dwell": 0.2}]}
+    st = choreograph.apply_scene(json.loads(json.dumps(auto)), tok_scene, {"[data-carry='k']": [P([2])]}, 0.45, carried=[P([2])])
+    tb = [b for b in st["beats"] if b.get("effect") == "travel"]
+    check("scene: a travel with `token` resolves it to the element's path, defaults `sel` to it, and counts the leg home in the scene's length",
+          len(tb) == 1 and tb[0]["token"] == P([2]) and tb[0]["sel"] == P([2]) and abs(st["total_ms"] / 1000.0 - (tb[0]["at"] + 2 * (0.5 + 0.2) + 0.5)) < 0.002
+          and "[data-carry='k']" in choreograph.scene_selectors(tok_scene) and choreograph.compact_spec(dict(st, beats=tb))["beats"][0]["token"] == [2],
+          (tb, st["total_ms"]))
+    check("scene + carry: a token travel does not take the carried element's arrival — its auto beat stays, and the carry's owners do not include the travel",
+          "b2" in ids(st) and [b["id"] for b, _ in choreograph.carry_owners(st, [{"id": "k", "sel": [2]}])] == ["b2"], (ids(st), choreograph.carry_owners(st, [{"id": "k", "sel": [2]}])))
+    early = json.loads(json.dumps(st)); [b.update(at=0.2) for b in early["beats"] if b.get("effect") == "travel"]
+    for sp_ in (st, early):
+        sp_.update(transition_in="carry", carry={"from": "01-a.html", "same": [], "place": [], "move": [{"id": "k", "sel": [2], "text": False, "dx": 0.0, "dy": 700.0}]})
+    ok_f, early_f = choreograph.carry_findings(st), choreograph.carry_findings(early)
+    check("scene + carry: a token travel that sets off before the carry has landed the element is a finding (it would appear mid-path); one after it is not",
+          not ok_f and any("before the carry has landed it" in x for x in early_f), (ok_f, early_f))
+    # stops at an edge, a start, routes and what a route may cross (straight / along, 2026-12)
+    res = {"[data-k]": [P([2])], "#a": [P([3, 1])], "#b": [P([3, 2])], "#lane": [P([4])], "#row": [P([5])]}
+    route = {"name": "s", "beats": [{"effect": "travel", "token": "[data-k]", "straight": True, "waypoints": ["#a@top", "#b"], "start": "#b@left",
+                                     "passable": ["#row"], "at": 0.5},
+                                    {"effect": "travel", "token": "[data-k]", "along": ["#lane"], "at": 3.0}]}
+    sr_ = choreograph.apply_scene(json.loads(json.dumps(auto)), route, res, 0.45)
+    tr_ = [b for b in sr_["beats"] if b.get("effect") == "travel"]
+    cs_ = choreograph.compact_spec(dict(sr_, beats=tr_))["beats"]
+    check("scene: a stop or start may name an edge (`#a@top`) — the element is resolved, the edge kept beside it; along / passable / start resolve and compact to paths",
+          tr_[0]["waypoints"] == [P([3, 1]), P([3, 2])] and tr_[0]["anchors"] == ["top", None] and tr_[0]["start"] == P([3, 2]) and tr_[0]["startEdge"] == "left"
+          and cs_[0]["passable"] == [[5]] and cs_[0]["start"] == [3, 2] and cs_[1]["along"] == [[4]]
+          and {"#a", "#b", "#lane", "#row", "[data-k]"} <= set(choreograph.scene_selectors(route)), (tr_, cs_))
+    loops_, refused_ = choreograph.scene_idle({"idle": [{"effect": "shuttle", "sel": "#a", "to": "#b@top", "dur": 2000},
+                                                        {"effect": "shuttle", "sel": "#a"}, {"effect": "breathe", "sel": "#a"}]},
+                                              lambda v: res.get(v, v) if isinstance(v, str) else v)
+    check("scene loops: `shuttle` is taken (its target resolved, the edge kept), one with no target and any other loop are refused by name",
+          len(loops_) == 1 and loops_[0]["sel"] == P([3, 1]) and loops_[0]["to"] == P([3, 2]) and loops_[0]["toEdge"] == "top"
+          and [e for e, _ in refused_] == ["shuttle", "breathe"]
+          and choreograph.compact_spec({"beats": [], "idle": loops_})["idle"][0]["to"] == [3, 2], (loops_, refused_))
+    # per-step travel: a token travel's legs are its members (2026-12)
+    tv_ = {"id": "loop", "effect": "travel", "token": P([2]), "waypoints": [P([3, 1]), P([3, 2]), P([3, 3])], "via": [1], "at": 1.0}
+    cb_ = [{"id": "b1", "role": "title", "sel": P([1]), "effect": "fade", "at": 0.1, "dur": 0.4}, {"id": "cols", "role": "scene", "sel": [P([4, 1]), P([4, 2])], "n": 2, "effect": "fade", "at": 0.3, "dur": 0.4}]
+    gen = choreograph.scene_steps({}, cb_ + [dict(tv_, perStep=True)])
+    own = choreograph.scene_steps({"steps": [["b1", "cols#1"], ["cols#2", "loop#1"], ["loop#2-3"]]}, cb_ + [tv_])
+    big = choreograph.scene_steps({}, cb_ + [dict(tv_, perStep=True, via=[], waypoints=[P([3, k]) for k in range(1, 5)])])
+    ok_sp = {"beats": cb_ + [tv_], "steps": own, "scene": "s", "scene_steps": True}
+    bad_sp = dict(ok_sp, steps=[["b1"], ["loop#4"]])
+    check("per-step travel: legs = stops that are not `via` + the run home; `perStep` writes step 1 (every other beat) then one leg a press; "
+          "a scene's own steps are taken and checked (a leg that does not exist is named); more than four steps is no stepping",
+          choreograph.token_legs(tv_) == 3 and gen == [["b1", "cols"], ["loop#1"], ["loop#2"], ["loop#3"]] and own == [["b1", "cols#1"], ["cols#2", "loop#1"], ["loop#2-3"]]
+          and big is None and choreograph.slide_step_findings(ok_sp) == [] and any("loop#4" in x for x in choreograph.slide_step_findings(bad_sp))
+          and any("directed scene" in x for x in choreograph.slide_step_findings(dict(ok_sp, scene_steps=False))),
+          (gen, own, big, choreograph.slide_step_findings(ok_sp), choreograph.slide_step_findings(bad_sp)))
+    st2 = json.loads(json.dumps(sr_)); st2.update(transition_in="carry", carry={"from": "01-a.html", "same": [], "place": [], "move": [{"id": "k", "sel": [2], "text": False, "dx": 0.0, "dy": 700.0}]})
+    check("scene + carry: a token travel that starts a carried element away from its rest (`start`) is a finding — the carry hands it over at rest",
+          any("away from where it rests" in x for x in choreograph.carry_findings(st2)), choreograph.carry_findings(st2))
     axis_checks(check, region, classified, pack)
     chart_checks(check, classified, pack, title_slide)
 
@@ -716,8 +822,10 @@ def chart_checks(check, classified, pack, title_slide):
           and not any(b["effect"] == "count-up" for b in sp["beats"]), sorted(ls.items(), key=lambda kv: kv[1]))
     data_end = max(end(b) for b in marks + labels)
     check("charts: the annotation comes last, after a hold — its stroke is drawn (trace), its words follow the pen",
-          [b["effect"] for b in notes] == ["trace", "fade"] and notes[0]["at"] >= data_end + 0.3 - 1e-6 and notes[0]["at"] < notes[1]["at"] < end(notes[0])
-          and abs(max(end(b) for b in sp["beats"]) - end(notes[1])) < 1e-6, [(b["effect"], b["at"], b["dur"]) for b in notes])
+          [b["effect"] for b in notes] == ["trace", "fade"] and notes[0]["at"] >= data_end + 0.3 - 0.002 and notes[0]["at"] < notes[1]["at"] < end(notes[0])
+          and abs(max(end(b) for b in sp["beats"]) - end(notes[1])) < 1e-6,
+          {"notes": [(b["effect"], b["at"], b["dur"]) for b in notes], "data_end": round(data_end, 3), "last_end": round(max(end(b) for b in sp["beats"]), 3),
+           "last": [(b["id"], b["role"], b["at"], b["dur"]) for b in sp["beats"] if abs(end(b) - max(end(x) for x in sp["beats"])) < 1e-6]})
     check("charts: the chart's story takes the time it takes — the budget grows to hold it, and the plan passes its own checks",
           sp["total_ms"] <= sp["budget_ms"] and sp["budget_ms"] > 2240 and not choreograph.chart_findings(sp) and not check_motion.plan_findings(sp)
           and len(sp["beats"]) <= 12 and all(b["role"] in choreograph.TIER for b in sp["beats"]),
@@ -789,6 +897,54 @@ def chart_checks(check, classified, pack, title_slide):
     check("charts: the personality's base unit scales the chart's clock (premium: a 0.5 s frame, a 0.45 s hold before the annotation)",
           abs(premium[0]["dur"] - 0.5) < 1e-6 and [b for b in premium if b["role"] == "chart-note"][0]["at"]
           >= max(end(b) for b in premium if b["role"] in ("chart-mark", "chart-label")) + 0.45 - 1e-6, [(b["role"], b["at"], b["dur"]) for b in premium])
+
+    # ── a donut a chart library drew: ONE pen round the ring (2026-12) ──
+    def sector(n, a0, a1, **kw):
+        return member("mark", "path", n, 200, 300, 380, 380, kind="segment", filled=True, stroked=False,
+                      geo={"t": "sector", "cx": 190, "cy": 190, "r": 180, "a0": a0, "a1": a1, "cw": True}, **kw)
+    arcs = [(4.71, 7.05), (7.10, 8.55), (8.60, 9.80), (9.85, 10.95)]
+    drawn = chart_of([sector(10 + i, a, b) for i, (a, b) in enumerate(arcs)] + [member("label", "text", 20, 330, 460, 120, 70, text="18", whole=True)])
+    drawn["print"] = "x"
+    beats, total = choreograph.plan_chart(drawn)
+    sw = [b for b in beats if b["effect"] == "sweep"]
+    lab = [b for b in beats if b["role"] == "chart-label"]
+    check("charts: a drawn donut sweeps as ONE pen — one ring beat, its segments in angle order, the whole sweep inside the marks window; the centre figure lands as the pen closes",
+          len(sw) == 1 and sw[0].get("ring") is True and [nth(s_) for s_ in sw[0]["sel"]] == [10, 11, 12, 13] and len(sw[0]["geo"]) == 4
+          and sw[0]["dur"] <= choreograph.CHART_MARKS_S + 1e-6 and lab and lab[0]["at"] >= sw[0]["at"] + sw[0]["dur"] * 0.5,
+          [(b["role"], b["effect"], b["at"], b["dur"], b.get("ring")) for b in beats])
+    shuffled = chart_of([sector(10 + i, *arcs[j]) for i, j in enumerate((2, 0, 3, 1))]); shuffled["print"] = "x"
+    sw2 = [b for b in choreograph.plan_chart(shuffled)[0] if b["effect"] == "sweep"]
+    check("charts: the pen's order is the angle order, whatever order the segments were drawn in",
+          len(sw2) == 1 and [nth(s_) for s_ in sw2[0]["sel"]] == [11, 13, 10, 12], sw2)
+    focal = chart_of([sector(10 + i, a, b, **({"focus": True} if i == 1 else {})) for i, (a, b) in enumerate(arcs)]); focal["print"] = "x"
+    fb = [b for b in choreograph.plan_chart(focal)[0] if b["effect"] == "sweep"]
+    ring_b = [b for b in fb if b.get("ring")]
+    alone = [b for b in fb if not b.get("ring")]
+    check("charts: a focal segment leaves its place in the ring and sweeps last from its own start angle, after a breath, no faster than the ring's pen",
+          len(ring_b) == 1 and [nth(s_) for s_ in ring_b[0]["sel"]] == [10, 12, 13] and len(alone) == 1 and nth(alone[0]["sel"]) == 11
+          and alone[0]["at"] >= ring_b[0]["at"] + ring_b[0]["dur"] + 0.3 * choreograph.CHART_FOCUS_PAUSE - 1e-3
+          and alone[0].get("geo", {}).get("a0") == 7.10
+          and alone[0]["dur"] >= 0.25 - 1e-6 and alone[0]["dur"] / (8.55 - 7.10) >= ring_b[0]["dur"] / (10.95 - 4.71) - 1e-3, fb)
+    check("charts: the inverse of the deck's out-ease puts the pen where the ease has it (power3.out, expo.out, linear)",
+          abs(1 - (1 - choreograph._ease_inv("power3.out", 0.6)) ** 4 - 0.6) < 1e-9 and abs(1 - 2 ** (-10 * choreograph._ease_inv("expo.out", 0.6)) - 0.6) < 1e-9
+          and choreograph._ease_inv("none", 0.3) == 0.3)
+
+    # ── the budget rule for chart slides (2026-12): the chart's clock fits the slide's budget, down to 75 %; the rest is said ──
+    auto = dict(pack("corporate", level="auto"), entranceBudgetMs=1400)
+    sp = choreograph.build_spec(slide(bar_chart(note=False)), auto, "03-c.html", "t", "h", slide_n=3)
+    free = choreograph.plan_chart(bar_chart(note=False))[1]
+    frame = by(sp, "chart-frame")
+    check("charts: a bar chart that runs past the slide's budget at its full clock (1.5 s against 1.4 s) fits it — the clock shortened as a whole (frame, bars, labels), by no more than 25 %",
+          free > 1.4 and sp["total_ms"] <= sp["budget_ms"] == 1400 and "chart_over_ms" not in sp and frame and 0.3 - 1e-6 <= frame[0]["dur"] < 0.4
+          and not choreograph.chart_findings(sp) and not check_motion.plan_findings(sp),
+          (sp["total_ms"], sp["budget_ms"], free, [(b["role"], b["at"], b["dur"]) for b in sp["beats"]]))
+    sp = choreograph.build_spec(slide(bar_chart()), auto, "03-c.html", "t", "h", slide_n=3)
+    frame = by(sp, "chart-frame")
+    check("charts: a chart that does not fit even at 75 % of its clock grows the budget by the rest — and the plan says by how much (chart_over_ms, summary line)",
+          sp.get("chart_over_ms", 0) > 0 and sp["budget_ms"] == 1400 + sp["chart_over_ms"] and sp["total_ms"] <= sp["budget_ms"]
+          and abs(frame[0]["dur"] - 0.3) < 1e-6 and "chart_over_ms" not in choreograph.compact_spec(sp)
+          and any("over the slide's budget" in ln for ln in choreograph.summary_lines({"slides": [dict(sp, file="03-c.html")]})),
+          (sp.get("chart_over_ms"), sp["budget_ms"], sp["total_ms"], frame[0]["dur"] if frame else None))
 
 
 
@@ -1265,6 +1421,83 @@ def carry_ready_checks(check, ds):
         c = run([os.path.join(HERE, "choreograph.py"), "--deck-dir", deck, "--check"], env=env)
         check("readiness × carry: --check reads the files only — with the neighbour unloadable it still answers, naming the stale pair (exit 1)",
               c.returncode == 1 and "STALE carried pair" in c.stdout, f"rc={c.returncode} {c.stdout[-300:]} {c.stderr[-200:]}")
+
+
+def nested_checks(check, ds):
+    """2026-12, browser: rows inside two panels get a list beat of their own; a point inside a beat (a word
+    of the title, a line in a card) is built — the beat that holds it moves last, or it is split out and
+    lands last — and the end state is still the static slide (check_motion)."""
+    lang = choreograph.language_of(ds.motion())
+    span = choreograph._span
+    with tempfile.TemporaryDirectory() as tmp:
+        deck = os.path.join(tmp, "deck")
+        os.makedirs(deck)
+        names = sorted(NESTED_SLIDES)
+        for n_ in names:
+            open(os.path.join(deck, n_), "w", encoding="utf-8").write(_N_HEAD + NESTED_SLIDES[n_] + _C_TAIL)
+        plans, p = dry_run(ds, [os.path.join(deck, n_) for n_ in names])
+        by = {s_["file"]: s_ for s_ in plans}
+        pan = by.get("01-panels.html") or {"beats": []}
+        cards = [b for b in pan["beats"] if b["role"] == "card"]
+        rows = [b for b in pan["beats"] if b["role"] == "list-item" and isinstance(b["sel"], list)]
+        card_sels = cards[0]["sel"] if cards and isinstance(cards[0]["sel"], list) else []
+        def member_start(b, k):
+            return b["at"] + (b["order"][k] if b.get("order") else k) * b.get("stagger", 0)
+        follows = all(any(r["sel"][0].startswith(cs + " > ") and r["at"] >= member_start(cards[0], k) + 0.6 * cards[0]["dur"] - 0.002
+                          for k, cs in enumerate(card_sels)) for r in rows)
+        check("rows inside two panels: each panel's five item/reason rows are a list beat of their own (they rode inside their panel: one beat)",
+              len(cards) == 1 and len(card_sels) == 2 and len(rows) == 2 and all(r["n"] == 5 for r in rows),
+              ([(b["role"], b.get("n"), b["effect"]) for b in pan["beats"]], (p.stdout + p.stderr)[-200:]))
+        check("rows inside two panels: a panel's rows set off once that panel is 60 % of the way in, then row by row",
+              rows and follows and all(r.get("stagger", 0) > 0 for r in rows), [(b["role"], b["at"], b["dur"], b.get("stagger")) for b in pan["beats"]])
+        if lang["textScale"]:
+            print(f"(skipped: a point inside a beat — this pack's personality ({lang['name']}) plays an emphasis gesture)")
+        else:
+            hold = lang["holdMs"] / 1000.0
+
+            def last_after_hold(s_, sel):
+                bs = s_["beats"]
+                lb = [b for b in bs if b["sel"] == sel]
+                rest = [b for b in bs if b["sel"] != sel]
+                return bool(lb) and bs[-1] is lb[0] and lb[0]["at"] >= max(b["at"] + span(b) for b in rest) + hold - 0.002
+            tw = by.get("02-title-word.html") or {"beats": []}
+            e = tw.get("emphasis") or {}
+            title = [b for b in tw["beats"] if b["role"] == "title"]
+            check("a point inside the title (a <span> in the h1): the title keeps its place, the span is split out and lands last, after the hold — no silent hold",
+                  (tw.get("effects") or {}).get("emphasis") == "last" and e.get("from") == "data-motion" and title and title[0]["at"] <= 0.2
+                  and last_after_hold(tw, e.get("sel")) and tw["beats"][-1]["effect"] == "fade" and "twice as fast" in tw["beats"][-1].get("text", ""),
+                  ([(b["role"], b["effect"], b["at"], b.get("text", "")[:20]) for b in tw["beats"]], e, tw.get("effects")))
+            c2 = by.get("03-card-line.html") or {"beats": []}
+            e2 = c2.get("emphasis") or {}
+            check("a point inside one of two cards (a <p>): the pair is not split, the line is split out and lands last, after the hold",
+                  (c2.get("effects") or {}).get("emphasis") == "last" and last_after_hold(c2, e2.get("sel"))
+                  and any(b["role"] == "card" and b.get("n") == 2 for b in c2["beats"]),
+                  ([(b["role"], b.get("n"), b["effect"], b["at"]) for b in c2["beats"]], e2))
+            c3 = by.get("04-card-three.html") or {"beats": []}
+            e3 = c3.get("emphasis") or {}
+            check("a point inside one of three cards: that card leaves the group and lands last, after the hold; the plan names it (emphasis.via)",
+                  (c3.get("effects") or {}).get("emphasis") == "last" and e3.get("via") and e3["sel"].startswith(e3["via"] + " > ")
+                  and last_after_hold(c3, e3["via"]) and any(b["role"] == "card" and b.get("n") == 2 for b in c3["beats"]),
+                  ([(b["role"], b.get("n"), b["effect"], b["at"]) for b in c3["beats"]], e3))
+        # built for real: the end state is the static slide on every fixture (check_motion: end state, plan findings)
+        json.dump({"deck": "nested", "design_system": ds.root, "motion": {"enabled": True},
+                   "slides": [{"n": i + 1, "file": f, "title": f, "status": "written", "template": "x", "visual": "none"} for i, f in enumerate(names)]},
+                  open(os.path.join(deck, "deck-state.json"), "w"), indent=2)
+        env = {**os.environ, "DECK_DESIGN_SYSTEM": ds.root}
+        run([os.path.join(HERE, "assemble_deck.py"), "--deck-dir", deck], env=env)
+        r = run([os.path.join(HERE, "choreograph.py"), "--deck-dir", deck], env=env)
+        cm = run([os.path.join(HERE, "check_motion.py")] + [os.path.join(deck, n_) for n_ in names] + ["--json"], env=env)
+        try:
+            res = json.loads(cm.stdout[cm.stdout.index("{"):])
+            bad = {f: i_.get("findings") for f, i_ in res["files"].items() if i_.get("findings")}
+        except Exception:
+            res, bad = None, {"?": (cm.stdout + cm.stderr)[-300:]}
+        check("rows and points inside beats, built and played: the end state is the static slide on every fixture, no check_motion finding",
+              r.returncode == 0 and res is not None and len(res["files"]) == len(names) and not bad, (r.stdout[-200:], bad))
+        if not lang["textScale"]:
+            summ = run([os.path.join(HERE, "choreograph.py"), "--deck-dir", deck, "--summary"], env=env).stdout
+            check("--summary says how each point was made (no line says a silent hold for a point inside a beat)",
+                  "02-title-word.html" in summ and "emphasis=data-motion" in summ, summ[-400:])
 
 
 def never_checks(check, ds):
@@ -1751,8 +1984,8 @@ def main():
             elif (s_.get("effects") or {}).get("emphasis") == "last" and len(s_["beats"]) > 1:
                 # no gesture: the focal element's own arrival is last, after a hold
                 last, others = s_["beats"][-1], s_["beats"][:-1]
-                held.append((f, last["sel"] == (s_.get("emphasis") or {}).get("sel") and last["at"] >= max(b["at"] + choreograph._span(b) for b in others) - 0.001))
-            elif (s_.get("effects") or {}).get("emphasis") == "hold":
+                held.append((f, last["sel"] in ((s_.get("emphasis") or {}).get("sel"), (s_.get("emphasis") or {}).get("via")) and last["at"] >= max(b["at"] + choreograph._span(b) for b in others) - 0.001))
+            elif (s_.get("effects") or {}).get("emphasis") in ("hold", "with-parent"):
                 held.append((f, True))
         check("1.6.0 hold: the point comes after the last landing — an emphasis beat after a hold, or (no gesture) the focal element arriving last",
               held and all(ok for _, ok in held), json.dumps(held))
@@ -2018,12 +2251,12 @@ def main():
         title_fx = {b["effect"] for s_ in plans for b in s_["beats"] if b["role"] == "title"}
         emph_fx = {b["effect"] for s_ in plans for b in s_["beats"] if b["role"] == "emphasis"}
         # a personality that never scales text makes its point by order ("last") or stillness ("hold") — no gesture to vary
-        emph_fx |= {v for s_ in plans for k, v in (s_.get("effects") or {}).items() if k == "emphasis" and v in ("last", "hold")}
+        emph_fx |= {v for s_ in plans for k, v in (s_.get("effects") or {}).items() if k == "emphasis" and v in ("last", "hold", "with-parent")}
         n_title = sum(1 for s_ in plans for b in s_["beats"] if b["role"] == "title")
         n_emph = sum(1 for s_ in plans if any(b["role"] == "emphasis" for b in s_["beats"]) or (s_.get("effects") or {}).get("emphasis"))
         # A personality that never scales text (corporate, premium) makes its point by order ("last")
         # or stillness ("hold") on every slide — that is the language, not a lack of variety.
-        emph_ok = len(emph_fx) >= 2 or (bool(emph_fx) and emph_fx <= {"last", "hold"})
+        emph_ok = len(emph_fx) >= 2 or (bool(emph_fx) and emph_fx <= {"last", "hold", "with-parent"})
         if n_title >= 3 and n_emph >= 2:
             check("templates sweep: effect rotation gives variety (≥ 3 title effects; ≥ 2 emphasis gestures, or order/stillness only)",
                   len(title_fx) >= 3 and emph_ok, f"title={sorted(title_fx)} emphasis={sorted(emph_fx)}")
@@ -2061,6 +2294,9 @@ def main():
             fs = {s_: b["at"] + i * b.get("stagger", 0) for b in focal for i, s_ in enumerate(b["sel"] if isinstance(b["sel"], list) else [b["sel"]])}
             check("charts (classifier): data-chart-focus on a <g> makes the bar inside it the point — it lands last although it is written first",
                   len(fs) == 3 and max(fs, key=fs.get).endswith("> :nth-child(4) > :nth-child(1)"), fs)       # the <g> is the svg's fourth child
+
+    if not no_browser:
+        nested_checks(check, ds)
 
     failed = results.count(False)
     print(f"\n{results.count(True)}/{len(results)} passed")

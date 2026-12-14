@@ -9,7 +9,9 @@ questions in full, the boundaries, and the fast-track rule.
 2. **Outcome** — status update / pitch / capability brief / Executive Readout / proposal / case study. Sets opening, structure, closing.
 3. **Length** — target 7–15 slides (cover + N content + close).
 4. **Context** — client, project, your role, key constraint. Used on the cover and in eyebrows.
-5. **Must-haves** — 3–6 things that MUST appear regardless of structure.
+5. **Must-haves** — 3–6 things that MUST appear regardless of structure. When the user gives
+   wording a slide must carry word for word (a mandate, a slogan, a legal line), copy it
+   exactly onto the brief's `Required text:` line; otherwise write `Required text: none`.
 6. **Anti-references** *(optional, valuable)* — what the deck must NOT look or sound like
    ("not a wall of identical cards", "no hypey sales tone"). Recorded in `deck-brief.md` so
    every agent steers clear.

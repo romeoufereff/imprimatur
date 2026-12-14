@@ -251,11 +251,15 @@ def main():
             if not wait_counter(page, before - 1):
                 back_ok = False
                 fails.append(f"ArrowLeft on slide {before}: counter is {counter(page)}")
-        # keys R / S / Home / End do not throw
-        for k in ("r", "End", "Home"):
-            page.keyboard.press(k)
-            page.wait_for_timeout(700)
-        if counter(page) != 1:
+        # keys R / End / Home. The viewer takes no key while a cut is running (into a closing slide
+        # it lasts 0.8 s and more), so each jump is waited for, never given a fixed time.
+        page.keyboard.press("r")
+        page.wait_for_timeout(700)
+        page.keyboard.press("End")
+        if not wait_counter(page, n):
+            fails.append(f"End did not reach slide {n}: counter is {counter(page)}")
+        page.keyboard.press("Home")
+        if not wait_counter(page, 1):
             fails.append("Home did not return to slide 1")
         worst = max(range(n), key=lambda i: maes[i])
         for i, m in enumerate(maes):
@@ -277,7 +281,8 @@ def main():
         for i in range(n):
             if i > 0:
                 page.keyboard.press("ArrowRight")
-                page.wait_for_timeout(300)
+                if not wait_counter(page, i + 1):
+                    fails.append(f"?static=1 ArrowRight on slide {i}: counter is {counter(page)}")
             page.wait_for_timeout(250)
             fr = active_frame(page)
             info = fr.evaluate("""() => ({static: !window.__imprimaturMotion || window.__imprimaturMotion.static,

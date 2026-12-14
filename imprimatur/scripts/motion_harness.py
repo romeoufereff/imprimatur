@@ -125,6 +125,16 @@ the key press until 1.6 s after the cut ends. Per cut it reports:
 
 A cut with near-blank time above zero, or a double exposure, is a finding (exit 1).
 
+ARRIVAL RESIDUE (2026-12). After every cut, forward and back, the cut is also played for real — a
+key press, the cut and the slide's build in real time until the screen is still (two shots 300 ms apart the same), idle motion
+paused at its start — and the screen is compared with the arriving slide rendered alone (content
+area, footer chrome excluded): `arrived_mae` (`end_mae` is the same comparison after the held cut
+is released; the seek re-rasters the stages, so the held path alone cannot show this). Above
+RESIDUE_MAE (either one) it is a finding — the screen keeps something of the cut after it is over.
+Not measured with `--steps` (a key press steps the slide instead of leaving it). Measured: a stage left with `will-change: transform` kept the raster it had
+mid-push (MAE 0.04–0.63, single pixels up to 94/255), and a slide carried in after such an arrival
+then failed the carry checks by accident.
+
 GOING BACK. After the forward cuts the same cuts are held the other way (5→4, 4→3 …; `--no-back`
 skips this), with the same three rows. Going back the viewer shows the earlier slide finished: on
 a cut that shows both stages through each other its built content fades in as one piece when the
@@ -253,6 +263,7 @@ GHOST_VIS = 0.25      # a text counts as readable from a quarter of its full con
 GHOST_S = 0.10        # two readable texts on top of each other for this long is a double exposure
 LEGIBLE = 0.10        # the title is legible when its box is within 10 % of the paper → rest distance
 CUT_TAIL = 1.6        # s sampled after the cut's own duration
+RESIDUE_MAE = 0.02    # ARRIVAL RESIDUE: the arrived screen against the slide rendered alone (0–255); a clean arrival measures 0.000
 TRAVEL_PX = 3.0       # an element travels when its largest offset from rest is at least this (px, or SVG user units)
 CLIP_SHUT = 50.0      # … or a clip-path inset is at least this far closed on one side (%): a wipe in progress
 AXIS_STREAK = 3       # consecutive slides on one axis and direction (choreograph.AXIS_STREAK)
@@ -367,7 +378,8 @@ TARGETS_JS = _with_els(r"""
   document.querySelectorAll('#slide *').forEach(e => {
     if (never.has(e)) return;
     const t = e.tagName.toLowerCase();
-    const shape = e.ownerSVGElement && /^(rect|circle|ellipse|path|line|polyline|polygon|text|image)$/.test(t);
+    const shape = e.ownerSVGElement && /^(rect|circle|ellipse|path|line|polyline|polygon|text|image)$/.test(t)
+      && !(t !== 'text' && t !== 'image' && getComputedStyle(e).fill === 'none' && getComputedStyle(e).stroke === 'none');   // (a route drawn for a traveller to follow: no ink)
     const ink = shape || t === 'img' || (!e.ownerSVGElement && Array.from(e.childNodes).some(n => n.nodeType === 3 && n.textContent.trim().length > 1))
       || (!e.ownerSVGElement && !e.children.length && /^(div|span)$/.test(t) && (getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)' || getComputedStyle(e).borderTopWidth !== '0px'));
     if (!ink) return;
@@ -379,9 +391,42 @@ TARGETS_JS = _with_els(r"""
   });
   const inside = (o, l) => l.x >= o.x - 8 && l.y >= o.y - 8 && l.x + l.w <= o.x + o.w + 8 && l.y + l.h <= o.y + o.h + 8;   // a title may overhang its card by a few px
   const orphans = leaves.filter(l => !out.some(o => inside(o, l)));
-  return {targets: out, duration: m.tl ? m.tl.duration() : null, file: m.spec.file, orphans};
+  // a travel that moves an element of the slide (`token`): while it runs, what it moves and what it
+  // passes over change because of it — the window it runs in and the zone it can cover
+  const tokens = [];
+  (m.spec.beats || []).forEach(b => {
+    if (b.effect !== 'travel' || !b.token) return;
+    const tok = b._tok || elsOf(b.token)[0]; if (!tok) return;
+    const tr = tok.getBoundingClientRect(), wps = (b._wps || (b.waypoints || []).map(w => elsOf(w)[0])).filter(Boolean), hw = tr.width / 2, hh = tr.height / 2;
+    const boxes = [tr].concat(wps.map(w => w.getBoundingClientRect())).concat((b.along ? elsOf(b.along) : []).map(w => w.getBoundingClientRect()))
+      .concat(b.start && elsOf(b.start)[0] ? [elsOf(b.start)[0].getBoundingClientRect()] : []);
+    const leg = Math.max(0.25, +b.leg || 0.55), dwell = Math.max(0, +b.dwell || 0.3);
+    // walls: every other target it may not drive through — not a stop, not what the scene marks `passable`,
+    // not the element itself, not what holds it or a stop (a panel, the diagram)
+    const alongEls = b.along ? elsOf(b.along) : [], startEl = b.start ? elsOf(b.start)[0] : null;
+    const stops = wps.concat(alongEls).concat(startEl ? [startEl] : []), pass = b.passable ? elsOf(b.passable) : [];
+    const R = el => el.getBoundingClientRect(), holds = (o, q) => o.left <= q.left + 1 && o.top <= q.top + 1 && o.right >= q.right - 1 && o.bottom >= q.bottom - 1;
+    const related = (a, c) => a === c || a.contains(c) || c.contains(a);
+    const walls = out.map((o, i) => ({o, el: outEls[i]})).filter(({el}) => el && !related(el, tok) && !stops.some(x => related(x, el)) && !pass.some(x => related(x, el))
+        && !holds(R(el), tr) && !stops.concat(pass).some(x => holds(R(el), R(x))))
+      .map(({o}) => ({id: o.id, text: o.text, x: o.x, y: o.y, w: o.w, h: o.h}));
+    const runs = Math.max(wps.length, alongEls.length, 1);
+    tokens.push({id: b.id, at: +b.at || 0, end: (+b.at || 0) + runs * (leg * 1.6 + dwell) + leg + 0.1 + (b.straight || alongEls.length ? 4 : 0),
+                 x: Math.min(...boxes.map(r => r.left)) - hw, y: Math.min(...boxes.map(r => r.top)) - hh,
+                 x2: Math.max(...boxes.map(r => r.right)) + hw, y2: Math.max(...boxes.map(r => r.bottom)) + hh, walls});
+  });
+  return {targets: out, duration: m.tl ? m.tl.duration() : null, file: m.spec.file, orphans, tokens};
 }
 """)
+
+
+# Where each `token` travel's element is right now (screen px): the wall check samples it every frame.
+TOKEN_RECTS_JS = r"""
+() => { const m = window.__imprimaturMotion; if (!m || !m.spec) return {};
+  const out = {};
+  (m.spec.beats || []).forEach(b => { if (b.effect === 'travel' && b.token && b._tok) { const r = b._tok.getBoundingClientRect(); out[b.id] = {x: r.left, y: r.top, w: r.width, h: r.height}; } });
+  return out; }
+"""
 
 
 # At t = 0: is each target actually hidden (opacity up the chain, or clipped away)? A target that
@@ -788,8 +833,8 @@ def hold_windows(spec_beats, emphasis):
         order = b.get("order")
         spread = (max(order) if order else max(0, n - 1)) * float(b.get("stagger") or 0)
         return float(b.get("at") or 0) + float(b.get("dur") or 0) + spread
-    sel = (emphasis or {}).get("sel")
-    focal = [b for b in spec_beats if b.get("role") == "emphasis" or (sel is not None and b.get("sel") == sel)]
+    sels = [x for x in ((emphasis or {}).get("sel"), (emphasis or {}).get("via")) if x is not None]   # via: the beat that carries a target inside it
+    focal = [b for b in spec_beats if b.get("role") == "emphasis" or b.get("sel") in sels]
     # the hold starts when the last of the beats that land before the point has landed
     return [(max([end(b) for b in spec_beats if b is not f and end(b) <= float(f.get("at") or 0) + 1e-6] or [float(f.get("at") or 0)]),
              float(f.get("at") or 0)) for f in focal]
@@ -960,10 +1005,11 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
                 tt.update(at=u[0], dur=round(u[1] - u[0], 3), stagger=0, n=1)
     on_canvas = [t for t in tg["targets"] if t["x"] < 1920 and t["y"] < 1080 and t["x"] + t["w"] > 0 and t["y"] + t["h"] > 0]
     targets = [t for t in on_canvas if t["w"] >= MIN_PX and t["h"] >= MIN_PX]
+    tokens = tg.get("tokens") or []
     duration = float(page.evaluate("window.__imprimaturMotion.tl.duration()"))
     hidden0 = page.evaluate(HIDDEN0_JS) or {}
     scene = bool(page.evaluate("!!window.__imprimaturMotion.spec.scene"))
-    spec = page.evaluate("(() => { const s = window.__imprimaturMotion.spec; return {beats: (s.beats || []).map(b => ({role: b.role, sel: JSON.stringify(b.sel), at: b.at, dur: b.dur, n: b.n, stagger: b.stagger, order: b.order})), emphasis: s.emphasis ? {sel: JSON.stringify(s.emphasis.sel)} : null, steps: Array.isArray(s.steps) && s.steps.every(Array.isArray) ? s.steps.length : 0, axis: s.axis || null}; })()")
+    spec = page.evaluate("(() => { const s = window.__imprimaturMotion.spec; return {beats: (s.beats || []).map(b => ({role: b.role, sel: JSON.stringify(b.sel), at: b.at, dur: b.dur, n: b.n, stagger: b.stagger, order: b.order})), emphasis: s.emphasis ? Object.assign({sel: JSON.stringify(s.emphasis.sel)}, s.emphasis.via ? {via: JSON.stringify(s.emphasis.via)} : {}) : null, steps: Array.isArray(s.steps) && s.steps.every(Array.isArray) ? s.steps.length : 0, axis: s.axis || null}; })()")
     times, frames, text_series = [], [], []
     chart_series, scale_series, travel_series = [], [], []
     may_scale = bool(page.evaluate("!!((window.__imprimaturMotion.spec.scale || {}).textScale)"))
@@ -975,7 +1021,10 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
         chart_series.append(page.evaluate(CHART_STATE_JS) if rest_chart else None)
         scale_series.append(page.evaluate(TEXT_SCALE_JS, False))
         travel_series.append(page.evaluate(TRAVEL_JS, rest_tf))
+        if tokens:
+            token_series.append(page.evaluate(TOKEN_RECTS_JS))
 
+    token_series = []
     t = 0.0
     while t <= duration + 1e-6:
         sample(t)
@@ -1035,10 +1084,16 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
                 findings.append({"kind": "NEVER LANDS", "el": label, "t": "left", "detail": f"after restore {d[-2]:.2f}, after leaving {d[-1]:.2f}"})
             continue
         planned_end = float(tt["at"] or 0) + float(tt["dur"] or 0) + float(tt.get("stagger") or 0) * max(0, int(tt.get("n") or 1) - 1)
+        # (what a token travel moves, or passes over, is at rest only once the travel is over: from `start`, or turning solid as it lands)
+        zones_ = [z for z in tokens if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
+        planned_end = max([planned_end] + [z["end"] for z in zones_])
         if landed >= int(0.9 * n_ent) and tt["role"] != "emphasis" and times[landed] > planned_end + 0.35:
             findings.append({"kind": "LANDS AT THE END", "el": label, "t": times[landed], "detail": f"planned to land by {planned_end:.2f} s; entrance ends at {duration:.2f} s"})
         thr = MOVE * 2 if tt["draws"] else MOVE     # a drawn stroke's box overlaps its sibling rays; a real jump of a line reads far above 4
-        later = [(times[i], round(d[i], 2)) for i in range(landed + 1, n_ent) if d[i] > thr and (d[i - 1] > thr or (i + 1 < n_ent and d[i + 1] > thr))]
+        # (inside a token travel's zone while it runs, a change is the travel: the element it moves, what it passes over)
+        moved_by = [z for z in tokens if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
+        later = [(times[i], round(d[i], 2)) for i in range(landed + 1, n_ent) if d[i] > thr and (d[i - 1] > thr or (i + 1 < n_ent and d[i + 1] > thr))
+                 and not any(z["at"] - 1e-6 <= times[i] <= z["end"] for z in moved_by)]
         if later:
             # the largest excursion and its span
             peak = max(later, key=lambda x: x[1])
@@ -1051,6 +1106,25 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
             inside = tt["x"] - 8 <= ex <= tt["x"] + tt["w"] + 8 and tt["y"] - 8 <= ey <= tt["y"] + tt["h"] + 8
             if inside and not row.get("inkless") and dr["id"] != tt["id"] and not tt["draws"] and tt["tag"] in ("rect", "circle", "g", "text", "div") and times[landed] < dr["at"] + dr["dur"] - 0.05 and tt["role"] in ("scene", "svg-card", "card"):
                 findings.append({"kind": "BEFORE ITS CONNECTOR", "el": label, "t": times[landed], "detail": f"{dr['id']} draws until {dr['at'] + dr['dur']:.2f} s"})
+    # a token travel through a wall: its element's box on another target's (a vehicle cannot drive through what
+    # the slide draws; the scene marks what it may cross `passable`; its stops are where it may go)
+    for z in tokens:
+        hit = {}
+        for i, tm in enumerate(times[:len(token_series)]):
+            if not isinstance(tm, (int, float)) or not (z["at"] - 1e-6 <= tm <= z["end"]):
+                continue
+            r = (token_series[i] or {}).get(z["id"])
+            if not r:
+                continue
+            for w in z.get("walls") or []:
+                ox = min(r["x"] + r["w"], w["x"] + w["w"]) - max(r["x"], w["x"])
+                oy = min(r["y"] + r["h"], w["y"] + w["h"]) - max(r["y"], w["y"])
+                if ox > 3 and oy > 3 and w["id"] not in hit:
+                    hit[w["id"]] = (tm, w)
+        for wid, (tm, w) in sorted(hit.items(), key=lambda kv: kv[1][0]):
+            findings.append({"kind": "TOKEN THROUGH A WALL", "el": f"{z['id']} × {wid}" + (f" “{w['text'][:30]}”" if w.get("text") else ""), "t": tm,
+                             "detail": "the travelling element drives over another element of the slide — route it round (straight legs, `via` corners, "
+                                       "`along` a lane) or mark it `passable` if it may cross it"})
     # the hook and the counters, as numbers every run reports
     t_rows = [r["landed_at"] for r in rows if r["role"] == "title"]
     title_at = (max(t_rows) if all(isinstance(x, (int, float)) for x in t_rows) else None) if t_rows else None
@@ -1558,7 +1632,51 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
     return rows, findings
 
 
-def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=None):
+def real_arrival(page, viewer, n_from, n_to, rest_img, stage_of, limit_s=10.0):
+    """MAE (content area, 0–255) between the screen after a REAL key press — the cut and the slide's
+    build played in real time, the screen at rest (unchanged over 300 ms), idle motion paused — and the arriving
+    slide rendered alone. None when it cannot be measured (no hook, the viewer did not arrive, the build
+    did not complete). A cut held and seeked to its end is rastered at rest by the seek, so the held path
+    never shows what a stage left composited mid-cut keeps (measured: 0.000 held, 1.18 played)."""
+    if not isinstance(viewer, HookViewer) or rest_img is None:
+        return None
+    to = viewer.slides[n_to]
+    viewer.rest(n_from)
+    page.wait_for_timeout(150)
+    page.keyboard.press("ArrowRight" if n_to > n_from else "ArrowLeft")
+    try:
+        page.wait_for_function(f"(() => {{ const s = window.__imprimaturViewer.state(); return s.current === {n_to} && !s.busy; }})()", timeout=limit_s * 1000)
+    except Exception:
+        return None
+    fr = next((f for f in stage_of.values() if f.url.split("?")[0].endswith("/" + to)), None)
+    if fr is None:
+        return None
+    try:
+        fr.wait_for_function("(() => { const m = window.__imprimaturMotion; return !m || !m.tl || m.static || m.tl.progress() >= 1; })()", timeout=limit_s * 1000)
+    except Exception:
+        return None
+    # at rest = two shots 300 ms apart are the same picture (a carry arrival hands over after the slide's
+    # own timeline says it is done; a residue is stable, a build is not), idle motion paused at its start
+    im, prev = None, None
+    for _ in range(int(limit_s / 0.3)):
+        try:
+            fr.evaluate("() => { const m = window.__imprimaturMotion; if (m && m.idle) m.idle.pause(0); }")
+        except Exception:
+            pass
+        page.wait_for_timeout(300)
+        im = _shot(page)
+        if prev is not None and im.size == prev.size and mae(im, prev) == 0:
+            break
+        prev = im
+    else:
+        return None
+    if im is None or im.size != rest_img.size:
+        return None
+    h = im.height - _chrome(im.height)
+    return round(mae(im.crop((0, 0, im.width, h)), rest_img.crop((0, 0, im.width, h))), 3)
+
+
+def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=None, arrive=True):
     """Hold the viewer's cut n_from → n_to (0-based; n_to < n_from is the cut going back) still and sample it."""
     slides = viewer.slides
     viewer.rest(n_from)
@@ -1621,10 +1739,8 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
         st = {x["id"]: x for x in page.evaluate(STAGES_JS)}
         swap["after"] = (_shot(page), _carried(stage_of[plan["inStage"]], st[plan["inStage"]]))
     viewer.release()
-    final = None
-    if carry or plan.get("back"):
-        page.wait_for_timeout(120)
-        final = _shot(page)
+    page.wait_for_timeout(120)
+    final = _shot(page)          # the arrived screen: the arrival residue (every cut), the end state (back, carry)
     blank = [i for i, k in enumerate(inks) if k < BLANK_SHARE and not kept[i]] if judged else []
     run, best, g_at, g_pair = 0, 0, None, None
     for i, g in enumerate(ghosts):
@@ -1667,8 +1783,14 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
         res["dir"] = "back"
     if carry or plan.get("back"):
         res["text_scaled"], res["text_hosts"], res["samples"] = len(scaled), hosts_n, len(times)
-        res["end_mae"] = round(mae(final.crop((0, 0, final.width, final.height - _chrome(final.height))),
-                                   fb["rest"].crop((0, 0, final.width, final.height - _chrome(final.height)))), 3) if final is not None and final.size == fb["rest"].size else None
+    res["end_mae"] = round(mae(final.crop((0, 0, final.width, final.height - _chrome(final.height))),
+                               fb["rest"].crop((0, 0, final.width, final.height - _chrome(final.height)))), 3) if final is not None and final.size == fb["rest"].size else None
+    res["arrived_mae"] = real_arrival(page, viewer, n_from, n_to, fb.get("rest"), stage_of) if arrive else None
+    worst = max([x for x in (res["end_mae"], res["arrived_mae"]) if x is not None] or [0.0])
+    if worst > RESIDUE_MAE:
+        res["findings"].append({"kind": "ARRIVAL RESIDUE", "el": f"{plan['from']} → {plan['to']} ({plan['type']}{', back' if plan.get('back') else ''})", "t": "arrived",
+                                "detail": f"the arrived screen differs from {plan['to']} rendered alone: MAE {worst} (played {res['arrived_mae']}, held {res['end_mae']}; "
+                                          f"over {RESIDUE_MAE}) — the cut left something behind (a stage still rastered as it was mid-cut, a style the cut did not take back)"})
     if blank:
         res["findings"].append({"kind": "NEAR-BLANK CUT", "el": f"{plan['from']} → {plan['to']} ({plan['type']})", "t": times[blank[0]],
                                 "detail": f"{res['near_blank_s']} s with under {BLANK_SHARE * 100:.2f} % of the content area in ink "
@@ -1740,7 +1862,7 @@ def _print_cut(r):
         return
     print(f"== {r['cut']:7s} {r['type']:11s} {r['ms']:4d} ms  play +{r['play_at_ms']} ms  near-blank {r['near_blank_s']:.3f} s"
           f"{'' if r['judged'] else ' (not judged: a slide is nearly empty)'}  min ink {r['min_ink']:.3f} % at {r['min_ink_at']} s"
-          f"  double exposure {r['double_exposure_s']:.3f} s  press→title {r['press_to_title_s']} s (landed {r['press_to_title_landed_s']})  {r['to']}")
+          f"  double exposure {r['double_exposure_s']:.3f} s  press→title {r['press_to_title_s']} s (landed {r['press_to_title_landed_s']})  arrived MAE {r.get('arrived_mae')} (held {r.get('end_mae')})  {r['to']}")
     for c in r.get("carried") or []:
         print(f"   carried `{c['id']}`: box jump {c.get('box_jump_px')} px · pixels in its box at the swap MAE {c.get('swap_mae')} (max {c.get('swap_max')}) · "
               f"dissolve step {c.get('dissolve_step_mae')} · flip {c.get('flip_mae')} · stand-in {c.get('standin_mae')} · travels {c.get('travel_px')} px · "
@@ -1790,7 +1912,7 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
         page.wait_for_timeout(600)
         for i in range(lo, hi):
             with Watchdog(f"cut {i + 1}→{i + 2} of {os.path.basename(deck)}"):
-                r = analyze_cut(page, facts, deck, i, i + 1, step, viewer=viewer, stage_of=stage_of)
+                r = analyze_cut(page, facts, deck, i, i + 1, step, viewer=viewer, stage_of=stage_of, arrive=not steps)
             r["sheet"] = cut_sheet(r, out_dir)
             results.append(r)
             if not as_json:
@@ -1801,7 +1923,7 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
                 print("-- going back")
             for i in range(hi, lo, -1):
                 with Watchdog(f"cut {i + 1}→{i} of {os.path.basename(deck)}"):
-                    r = analyze_cut(page, facts, deck, i, i - 1, step, viewer=viewer, stage_of=stage_of)
+                    r = analyze_cut(page, facts, deck, i, i - 1, step, viewer=viewer, stage_of=stage_of, arrive=not steps)
                 r["sheet"] = cut_sheet(r, out_dir)
                 results.append(r)
                 if not as_json:

@@ -125,7 +125,7 @@ MOTION_INDEX_TEMPLATE = """<!DOCTYPE html>
       width: 100%; height: 100%; background: #111; overflow: hidden;
       font-family: "{font_family}", "-apple-system", sans-serif;
     }}
-    .stage {{ position: fixed; inset: 0; opacity: 0; visibility: hidden; will-change: transform, opacity; }}
+    .stage {{ position: fixed; inset: 0; opacity: 0; visibility: hidden; }}
     .stage iframe {{ width: 100%; height: 100%; border: none; display: block; background: #111; }}
     #nav {{
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
