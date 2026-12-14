@@ -8,7 +8,8 @@ This test drives both on a scratch deck built from the active pack's own cover t
   chunk     a slide never logged FAILs; logged, it passes qa.py --files
   deck      whole-deck qa.py passes and records gates.deck with the files' hash
   audits    --begin, no change → pass (labelled not isolated when asked); a slide edited in
-            between → FAIL
+            between → FAIL, naming the slide; one routed to a designer after --begin and logged
+            `revised` → pass, reported as routed (an unlogged edit beside it still FAILs)
   assembly  no index.html → FAIL
   review    nothing on record → FAIL; review.offered → pass
   export    each strict condition refuses on its own: a slide not approved, no QA pass, a
@@ -82,6 +83,21 @@ def drop_gate(d, name):
             json.dump(s, open(p, "w"), indent=2)
 
 
+def revise(d, name):
+    """What a routed revision leaves: the slide's file changed and log_slide.py's row for it,
+    status revised, stamped after the audits began."""
+    open(os.path.join(d, name), "a").write("<!-- revised by a designer -->")
+    s = json.load(open(os.path.join(d, "deck-state.json")))
+    for row in s["slides"]:
+        if row.get("file") == name:
+            row["status"], row["updated_at"] = "revised", "2099-01-01T00:00:%02dZ" % (revise.k % 60)
+    revise.k += 1
+    json.dump(s, open(os.path.join(d, "deck-state.json"), "w"), indent=2)
+
+
+revise.k = 0
+
+
 def next_cli(d, *args):
     return subprocess.run([PY, CLI, "next", "--deck-dir", d] + list(args), capture_output=True, text=True)
 
@@ -149,6 +165,38 @@ def main():
         open(os.path.join(d, "01-cover.html"), "a").write("<!-- an auditor wrote this -->")
         rc, r = cli("audits", "--deck-dir", d)
         check("audits: a slide changed during the audits FAILs", rc == 1, r)
+        check("audits: an unlogged edit is named as the audit role's, with the slide",
+              any("01-cover.html" in p and "audit role" in p for p in r["problems"]), r)
+
+        # audits: a revision the orchestrator routed to a designer after --begin
+        d = new_deck("audits-routed")
+        shutil.copy(os.path.join(d, "01-cover.html"), os.path.join(d, "02-next.html"))
+        state(d, slides=[{"n": 1, "file": "01-cover.html", "status": "written"},
+                         {"n": 2, "file": "02-next.html", "status": "written"}])
+        cli("audits", "--deck-dir", d, "--begin")
+        revise(d, "01-cover.html")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: a slide revised and logged after --begin is a routed revision, not a FAIL",
+              rc == 0 and r.get("routed") == ["01-cover.html"] and not r["problems"], r)
+        g = json.load(open(os.path.join(d, "deck-state.json")))["gates"]["audits"]
+        check("audits: the pass is recorded against the slides as they now are, naming the routed one",
+              g.get("pass") is True and g.get("routed") == ["01-cover.html"], g)
+        cli("audits", "--deck-dir", d, "--begin")
+        revise(d, "01-cover.html")
+        open(os.path.join(d, "02-next.html"), "a").write("<!-- an auditor wrote this -->")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: beside a routed revision, an unlogged edit still FAILs and only it is blamed",
+              rc == 1 and any("02-next.html" in p and "audit role" in p for p in r["problems"])
+              and not any("01-cover.html" in p and "audit role" in p for p in r["problems"]), r)
+        cli("audits", "--deck-dir", d, "--begin")
+        s = json.load(open(os.path.join(d, "deck-state.json")))
+        for row in s["slides"]:
+            row["updated_at"] = "2099-01-01T00:00:00Z"
+        json.dump(s, open(os.path.join(d, "deck-state.json"), "w"), indent=2)
+        open(os.path.join(d, "02-next.html"), "a").write("<!-- an auditor wrote this too -->")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: a hand-edited log row alone does not clear an edit that was never logged as revised",
+              rc == 1, r)
 
         # assembly, review
         rc, r = cli("assembly", "--deck-dir", d)

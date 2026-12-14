@@ -226,6 +226,32 @@ def test_seeded(tmp):
     return deck
 
 
+def test_inline_markup(tmp):
+    """A title with inline markup before punctuation reads as the browser reads it: the span
+    boundary is not a space, so the title is found in its own slide (it was LOST every round)."""
+    titles = ["Software in <span>7 months</span>, not 18",
+              "Cut <b>cost</b>: <i>fast</i>; safe!",
+              "Spend (<span>€450k</span>) once",
+              "<span>Alex</span><span>Rivera</span> leads"]
+    deck = make_deck(tmp, "inline", {
+        f"0{k}-t.html": slide(t, "<p>Body line.</p>", str(k)) for k, t in enumerate(titles, 1)})
+    rc, out = run("--deck-dir", deck, "--before")
+    check("inline markup: --before records", rc == 0, out)
+    rc, out = run("--deck-dir", deck, "--check")
+    check("a title with an inline span before punctuation is kept, not LOST",
+          rc == 0 and "PASS" in out, out)
+    s = fr.extract_slides(slide(titles[0], ""))[0]
+    check("the title and its chunk normalise to the same text",
+          fr.norm_text(s["title"]) == fr.norm_text(s["chunks"][1]) == "software in 7 months, not 18",
+          (fr.norm_text(s["title"]), s["chunks"]))
+    check("a span boundary elsewhere is still a space (chips stay two names)",
+          fr.norm_text("Tool A\u2063\u2063Tool B") == "tool a tool b")
+    # what it still guards: a real change to that title is reported
+    edit(os.path.join(deck, "01-t.html"), lambda t: t.replace("not 18", "not 24"))
+    rc, out = run("--deck-dir", deck, "--check")
+    check("a reworded inline-span title is still ALTERED", rc == 1 and "ALTERED" in out.upper(), out)
+
+
 def test_reasons(deck):
     rec = json.load(open(os.path.join(deck, "fact-record.json")))
     ids = {i["text"]: i["id"] for i in rec["items"]}
@@ -350,6 +376,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         test_calibration(tmp)
         deck = test_seeded(tmp)
+        test_inline_markup(tmp)
         test_reasons(deck)
         test_baseline_guard(tmp)
         test_foreign(tmp)

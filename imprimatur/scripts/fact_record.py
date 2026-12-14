@@ -170,7 +170,7 @@ class _Extractor(HTMLParser):
         if tag not in INLINE:
             self._flush()
         else:
-            self.buf.append(MARK)
+            self._mark()
         self.stack.append((tag, skip, root, heading))
 
     def handle_startendtag(self, tag, attrs):
@@ -179,6 +179,13 @@ class _Extractor(HTMLParser):
             self._space()
         elif tag not in INLINE:
             self._flush()
+
+    def _mark(self):
+        # the heading text carries the same boundaries as the chunk it sits in, so a title and
+        # its own chunk normalise to the same string
+        self.buf.append(MARK)
+        if self.head_buf is not None:
+            self.head_buf.append(MARK)
 
     def _space(self):
         self.buf.append(" ")
@@ -196,7 +203,7 @@ class _Extractor(HTMLParser):
             if t not in INLINE:
                 self._flush()
             else:
-                self.buf.append(MARK)
+                self._mark()
             if heading is not None and self.head_buf is not None and self.cur is not None:
                 text = SPACES.sub(" ", "".join(self.head_buf)).strip(" " + MARK)
                 if text:
@@ -287,8 +294,15 @@ def display(s):
     return SPACES.sub(" ", (s or "").replace(MARK, "")).strip()
 
 
+# A boundary right against punctuation is not a word break: the browser sets "<span>7 months</span>,"
+# as "7 months,". MARK stays a space everywhere else (chips side by side stay two names).
+_MARK_BEFORE_CLOSE = re.compile(MARK + r"+(?=[,.;:!?)\]}%…’”»])")
+_MARK_AFTER_OPEN = re.compile(r"(?<=[(\[{“‘«¿¡])" + MARK + r"+")
+
+
 def norm_text(s):
-    s = SPACES.sub(" ", (s or "").replace(MARK, " ")).replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    s = _MARK_AFTER_OPEN.sub("", _MARK_BEFORE_CLOSE.sub("", s or ""))
+    s = SPACES.sub(" ", s.replace(MARK, " ")).replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     return s.strip().casefold()
 
 

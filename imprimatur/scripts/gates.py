@@ -11,7 +11,8 @@ gated at all. Here they are plain functions with one command line, the same in e
     imprimatur check chunk    --deck-dir D --slides 6-10           every slide logged + qa.py on the chunk
     imprimatur check deck     --deck-dir D                         whole-deck qa.py (records its pass)
     imprimatur check audits   --deck-dir D --begin | (end) [--not-isolated]
-                                                                   the read-only audits changed no slide
+                                                                   the read-only audits wrote no slide (a logged
+                                                                   designer revision after --begin is routed, not blamed)
     imprimatur check assembly --deck-dir D                         index.html, metadata and slides agree
     imprimatur check motion   --deck-dir D                         motion_harness.py (records its pass)
     imprimatur check review   --deck-dir D                         review on record, nothing open, edits applied
@@ -480,22 +481,70 @@ def gate_deck(deck):
                   f"qa.py --deck-dir {deck} lists them")
 
 
+def _audit_snapshot(deck):
+    """What --begin keeps beside the one hash, so the check can say which slide changed and who
+    wrote it: each live slide's sha, and its row in deck-state.json (status, updated_at) as
+    log_slide.py last left it."""
+    state = load_state(deck) or {}
+    rows = {r.get("file"): [r.get("updated_at"), r.get("status")]
+            for r in state.get("slides", []) or [] if r.get("file")}
+    slides = {os.path.basename(p): _sha(p) for p in deck_slides(deck, state) if os.path.isfile(p)}
+    return {"slides": slides, "logged": {n: rows.get(n) for n in slides}}
+
+
 def gate_audits(deck, begin=False, not_isolated=False):
     """The audit roles are read-only. --begin records the slides' hash when they start; the
-    check at the end fails if any slide changed in between. --not-isolated labels a run
-    where the blind critique ran in the same session as the rest (it still counts)."""
+    check at the end fails if a slide changed in between that no designer logged. A slide the
+    orchestrator routed to a designer after --begin is a revision, not an audit role's write:
+    log_slide.py stamped its row `revised` since --begin. --not-isolated labels a run where
+    the blind critique ran in the same session as the rest (it still counts)."""
     h = files_hash(deck, "audits")
     if begin:
-        record(deck, "audits", False, files=h, running=True)
+        record(deck, "audits", False, files=h, running=True, **_audit_snapshot(deck))
         return result("audits", True, note="audits started; slides hashed")
     g = ((load_state(deck) or {}).get("gates") or {}).get("audits") or {}
     if not g.get("files"):
         return result("audits", False, ["no audit start on record"],
                       f"run imprimatur check audits --deck-dir {deck} --begin before the audits")
     if g["files"] != h:
-        record(deck, "audits", False, files=g["files"], changed=True)
-        return result("audits", False, ["a slide changed while the read-only audits ran"],
-                      "an audit role wrote a slide: revert that change, route it as a fix, re-run the audits")
+        before, now = g.get("slides"), _audit_snapshot(deck)
+        if before is None:      # a start recorded before per-slide hashes: no way to say which
+            record(deck, "audits", False, files=g["files"], changed=True)
+            return result("audits", False, ["a slide changed while the read-only audits ran"],
+                          "an audit role wrote a slide, or a revision was routed after --begin "
+                          "(this start predates per-slide records, so the check cannot tell): "
+                          "revert the audit's change, or run --begin again and re-run the audits")
+        logged = g.get("logged") or {}
+        changed = sorted(n for n in set(before) | set(now["slides"])
+                         if before.get(n) != now["slides"].get(n))
+        routed, unlogged = [], []
+        for n in changed:
+            row = now["logged"].get(n)
+            if n in now["slides"] and row and row != logged.get(n) and row[1] == "revised":
+                routed.append(n)
+            else:
+                unlogged.append(n)
+        other = not changed     # the hash moved on something that is not a slide (waivers.json)
+        if unlogged or other:
+            record(deck, "audits", False, files=g["files"], changed=True, slides=before,
+                   logged=logged)
+            problems = [f"{n}: changed after --begin with no revision logged for it "
+                        "(log_slide.py --status revised): an audit role wrote it, "
+                        "or it was edited by hand" for n in unlogged]
+            if other:
+                problems.append("waivers.json changed while the read-only audits ran")
+            if routed:
+                problems.append("routed revisions, logged by a designer, are not the cause: "
+                                + ", ".join(routed))
+            return result("audits", False, problems,
+                          "an audit role wrote a slide: revert that change, route it as a fix, "
+                          "re-run the audits", routed=routed)
+        # only routed revisions: the audits stayed read-only; what they reported on those
+        # slides predates the revision, which phase 6's targeted re-check covers
+        record(deck, "audits", True, files=h, isolated=not not_isolated, routed=routed)
+        return result("audits", True, isolated=not not_isolated, routed=routed,
+                      note=f"{len(routed)} slide(s) revised by a designer after --begin, logged "
+                           f"({', '.join(routed)}): audit findings on them predate the revision")
     record(deck, "audits", True, files=h, isolated=not not_isolated)
     return result("audits", True, isolated=not not_isolated)
 

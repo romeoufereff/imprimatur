@@ -2,6 +2,13 @@
 
 One line per change, newest version first. Release notes before 1.6.1 live in the git log.
 
+## 1.12.1
+
+Two check fixes found while building the example deck.
+
+- `fact_record.py`: a title with an inline element before punctuation (`Software in <span>7 months</span>, not 18`) is no longer reported LOST on its own slide. The text compared put a space where a span closed against a comma, colon, closing bracket or `%` (and after an opening bracket or quote), and the title was read with no such boundary at all, so the two never matched; a person had to settle it with `--reason` every round. The boundary is now dropped there, as the browser sets the text, and the title carries the same boundaries as its chunk, so `<span>Alex</span><span>Rivera</span>` is a title of two words, not one. Boundaries elsewhere still read as a space (chips side by side stay two names). A record written before this change keeps its digest only where a slide has no such boundary; one that has will report "text changed since the last check" once, and `--check` settles it.
+- `check audits` names who changed a slide. It hashed the deck at `--begin` and compared one hash at the end, so a revision the orchestrator routed to a designer after `--begin` read as "an audit role wrote a slide" (the example deck met it every round). `--begin` now also keeps each slide's hash and its `log_slide.py` row; at the end a slide that changed with its row restamped `revised` since `--begin` is a routed revision: the check passes, lists it under `routed` and says the audit findings on it predate the revision. A slide that changed with no such row still FAILs, and the message names the slide (an audit role, or a hand edit); beside a routed revision only the unlogged one is blamed. A change to `waivers.json` has its own line. A start recorded by an older engine (no per-slide record) keeps the old FAIL, with wording that says it cannot tell. An audit role that wrote a slide and also logged it `revised` would pass; only the role briefs stop that.
+
 ## 1.12.0
 
 Motion fixes from a real deck run, the chart-motion follow-ups of 1.11.0, scenes that move an element of the slide itself (a vehicle on lanes, loops after the entrance, outline to solid, a travel told over key presses), nine check fixes, and a full example deck.
