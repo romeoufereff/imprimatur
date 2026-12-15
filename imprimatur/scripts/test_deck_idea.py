@@ -9,6 +9,10 @@ The shipped template's filled example and the eval fixture brief must themselves
 narrative_brief.py --titles: each brief's Message: line, in order (the heading when a brief
 has none); --titles --built: the first <h1>/<h2> of each built slide, "(no title)" when none.
 
+Breathers (2026-12-14): on a pack that declares no templateRoles.breather, the deck's own list
+(deck-state.json `breathers`) is read by plan_check.py and by `imprimatur check plan` alike, the
+gate passes --breather through, and the filename fallback sees big-stat.
+
 Usage:  python3 scripts/test_deck_idea.py
 """
 import os
@@ -200,8 +204,64 @@ Message:    [Two decisions unlock the pilot in January]
           rc == 0 and out.strip().splitlines() == ["01  Nordwind loses a selling day", "02  (no title)"], out)
 
 
+def test_breathers(tmp):
+    """A pack without templateRoles.breather: the gate and plan_check.py judge the same plan.
+    Until 2026-12-14 `imprimatur check plan` ran plan_check.py with --deck-dir only, so the
+    --breather the phase-4 brief told agents to pass never reached it, and the filename
+    fallback did not know big-stat (a minimalist deck: 5 dense slides, slide 07 a big-stat)."""
+    import json
+    pack = os.path.join(tmp, "no-roles-pack")
+    os.makedirs(os.path.join(pack, "templates"))
+    ds = json.load(open(os.path.join(PLUGIN, "design-system", "design-system.json"), encoding="utf-8"))
+    ds.pop("templateRoles", None)
+    json.dump(ds, open(os.path.join(pack, "design-system.json"), "w"))
+    for stem in ("01-title", "06-chart", "14-big-stat", "20-pause"):
+        open(os.path.join(pack, "templates", stem + ".html"), "w").write("<html></html>")
+    env = dict(os.environ, DECK_DESIGN_SYSTEM=pack)
+    deck = os.path.join(tmp, "breathers")
+    os.makedirs(deck)
+    # medium variance: at most 4 dense slides in a row. 02-06 are dense unless 04 (big-stat) or
+    # 05 (20-pause, the deck's own breather) counts.
+    stems = ["01-title", "06-chart", "06-chart", "14-big-stat", "20-pause", "06-chart", "06-chart"]
+    rows = "".join(f"| {n} | {n:02d}-s.html | {t} | {'chart' if t == '06-chart' else 'none'} | x | planned |\n"
+                   for n, t in enumerate(stems, 1))
+    open(os.path.join(deck, "design-decisions.md"), "w").write(
+        "# Design decisions\n## Slides\n| # | File | Template | Visual | Focal | Status |\n|---|---|---|---|---|---|\n" + rows)
+
+    def go(*args, script="plan_check.py"):
+        p = subprocess.run([sys.executable, os.path.join(HERE, script), *args], capture_output=True, text=True, env=env)
+        return p.returncode, p.stdout + p.stderr
+
+    def state(breathers):
+        json.dump({"dials": {"variance": "medium"}, **({"breathers": breathers} if breathers else {})},
+                  open(os.path.join(deck, "deck-state.json"), "w"))
+
+    state(None)
+    rc, out = go("--deck-dir", deck)
+    check("breathers: the filename fallback counts a big-stat (14-big-stat)", "14-big-stat" in out, out)
+    # make the deck depend on its own list: 20-pause is a breather only because the deck says so
+    stems2 = ["01-title", "06-chart", "07-list", "08-grid", "20-pause", "09-table", "10-steps"]
+    rows2 = "".join(f"| {n} | {n:02d}-s.html | {t} | none | x | planned |\n"
+                    for n, t in enumerate(stems2, 1))
+    open(os.path.join(deck, "design-decisions.md"), "w").write(
+        "# Design decisions\n## Slides\n| # | File | Template | Visual | Focal | Status |\n|---|---|---|---|---|---|\n" + rows2)
+    rc_p, out_p = go("--deck-dir", deck)
+    rc_g, out_g = go("plan", "--deck-dir", deck, script="gates.py")
+    check("breathers: without the deck's list both FAIL the cadence",
+          rc_p == 1 and rc_g == 1 and "consecutive non-breather" in out_p + out_g, out_p + out_g)
+    rc_g, out_g = go("plan", "--deck-dir", deck, "--breather", "01-title,20-pause", script="gates.py")
+    check("breathers: `imprimatur check plan --breather` reaches plan_check.py → PASS", rc_g == 0, out_g)
+    state(["01-title", "20-pause"])
+    rc_p, out_p = go("--deck-dir", deck)
+    rc_g, out_g = go("plan", "--deck-dir", deck, script="gates.py")
+    check("breathers: deck-state.json `breathers` is read by plan_check.py, said so",
+          rc_p == 0 and "from deck-state.json breathers" in out_p, out_p)
+    check("breathers: … and by `imprimatur check plan` (no flag) → PASS, the same verdict", rc_g == 0, out_g)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
+        test_breathers(tmp)
         test_plan_check(tmp)
         test_variance_source(tmp)
         test_cadence_waiver(tmp)

@@ -27,13 +27,15 @@ Only after §9 is review-clean, like the PDF and PPTX exports; the orchestrator 
 export subagent, alongside the others when the user wants more than one format. The export
 gate runs first, inside `export_html.py` itself (`scripts/gates.py`: open review comments,
 review on record, fact record, every slide approved, a current whole-deck QA pass and
-motion-harness pass, waivers, copy lint) and there is no bypass flag. The orchestrator records the file in
-`deck-metadata.json` (`"exports": {"html": "<file>"}`).
+motion-harness pass, waivers, copy lint) and there is no bypass flag. `imprimatur export html` records the
+file in `deck-metadata.json` (`"exports": {"html": "<file>"}`) once it verified; run the script
+directly and the orchestrator records it.
 
-The deck needs the **motion viewer** `index.html` from `assemble_deck.py`: the one it writes
-when `deck-state.json` → `motion.enabled` and the pack declares a `motion` block (it carries
-`window.__DECK` and `motion/viewer.js`). On a static deck's `index.html` the export stops with
-"window.__DECK not found in index.html".
+Either `index.html` that `assemble_deck.py` writes exports: the **motion viewer** (a deck that
+opted into motion on a pack with a `motion` block: `window.__DECK`, `motion/viewer.js`) and the
+**plain viewer** of a static deck (one frame, Prev / Next, arrow keys). The file presents like
+the `index.html` it came from; for a static deck the verify expects no transitions and no R /
+End / Home keys, which that viewer does not have.
 
 ## Verify
 
@@ -49,6 +51,7 @@ the original slides ≤ 1.0 (same metric as `check_motion.py`), `?static=1` stat
 slide. Note: a slide entered through a `zoom-blur` transition can sit up to ~0.8 MAE from a
 bare render; `index.html` shows the same residue, so it is the viewer's, not the export's.
 
+`scripts/test_export_static.py` exports and verifies a scratch deck without motion the same way.
 `scripts/test_export_carry.py` is the engine's own test of this export (validate_all, full run):
 it builds a scratch deck with two carried pairs, exports it, verifies it and walks it with key
 presses. It is the one caller of `export_html.build()` without the gate, on its own scratch deck

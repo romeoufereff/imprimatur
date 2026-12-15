@@ -4,7 +4,8 @@
     python3 export_html.py --deck-dir <deck> --output <file.html>
 
 The output presents the deck exactly like <deck>/index.html (same viewer, transitions, motion
-scenes, keys, ?static=1) but loads nothing from the network or from sibling files:
+scenes, keys, ?static=1) but loads nothing from the network or from sibling files. A static
+deck's plain viewer (no motion) is exported the same way, with the same embedded slides:
 
   * Tailwind: every slide's utilities are compiled ahead of time (Tailwind CLI 3.4.17, the version
     the Play CDN serves, against the slides' own inline config) into ONE stylesheet, shipped once.
@@ -150,7 +151,11 @@ def build(deck_dir, output):
     idx = open(index, encoding="utf-8").read()
     m = re.search(r"window\.__DECK\s*=\s*(\{.*?\});\s*</script>", idx, re.S)
     if not m:
-        die("window.__DECK not found in index.html")
+        plain = plain_slides(idx)
+        if plain is None:
+            die("index.html is neither the motion viewer (window.__DECK) nor the plain viewer "
+                "(const slides = [...]); run assemble_deck.py again")
+        return build_plain(deck_dir, idx, plain, output)
     deck = json.loads(m.group(1))
     slide_files = deck["slides"]
     slide_paths = [os.path.join(deck_dir, f) for f in slide_files]
@@ -204,6 +209,67 @@ def build(deck_dir, output):
     if "deck-data" not in page.split("window.__DECK")[0]:
         die("could not place the data block before the runtime")
     page += "</body>\n</html>\n"
+    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
+    with open(output, "w", encoding="utf-8") as fh:
+        fh.write(page)
+    return len(page.encode("utf-8")), len(slide_files), len(assets)
+
+
+# ── a static deck: the plain viewer ──────────────────────────────────────────────────────────
+# A deck without motion (the deck said no at intake, or its pack declares no `motion` block) gets
+# assemble_deck.py's plain viewer: one iframe, Prev / Next, arrow keys. Until 2026-12-14 the export
+# stopped at "window.__DECK not found", so no deck on such a pack had a single-file export. The
+# plain viewer is exported as it is, with two lines patched: the iframe takes `srcdoc` from the
+# embedded slides instead of `src`, and `?static=1` reaches the slides as in the motion viewer.
+PLAIN_LIST_RE = re.compile(r"const slides = \[(.*?)\];", re.S)
+PLAIN_GO = "frame.src = slides[i];"
+PLAIN_FRAME_RE = re.compile(r'<iframe id="frame" src="[^"]*"></iframe>')
+
+
+def plain_slides(idx):
+    """The slide list of assemble_deck.py's plain viewer, or None when idx is not that viewer."""
+    m = PLAIN_LIST_RE.search(idx)
+    if not m or PLAIN_GO not in idx or not PLAIN_FRAME_RE.search(idx):
+        return None
+    return re.findall(r"'([^']+)'", m.group(1))
+
+
+def build_plain(deck_dir, idx, slide_files, output):
+    slide_paths = [os.path.join(deck_dir, f) for f in slide_files]
+    for p in slide_paths:
+        if not os.path.isfile(p):
+            die(f"slide missing: {p}")
+    tmp = tempfile.mkdtemp(prefix="html-export-")
+    try:
+        css = compile_css(deck_dir, slide_paths, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    assets, slides, travel, motion = {}, {}, False, False
+    for f, p in zip(slide_files, slide_paths):
+        raw = open(p, encoding="utf-8").read()
+        travel = travel or has_travel(raw)
+        motion = motion or ('id="imprimatur-motion"' in raw and "imprimatur-motion-spec" in raw)
+        slides[f] = prepare_slide(raw, assets, deck_dir, f)
+    libs = {}
+    if motion:      # a slide that still carries a motion block plays it, as it does from the folder
+        motion_path = os.path.join(deck_dir, "motion", "motion.js")
+        if not os.path.isfile(motion_path):
+            motion_path = os.path.join(PLUGIN, "scripts", "motion", "motion.js")
+        libs = {"gsap": b64(os.path.join(VENDOR, "gsap.min.js")), "motion": b64(motion_path)}
+        if travel:
+            libs["mp"] = b64(os.path.join(VENDOR, "MotionPathPlugin.min.js"))
+    data = {"slides": slides, "css": css, "libs": libs,
+            "assets": {rel: {"b64": b64(path), "type": MIME.get(os.path.splitext(path)[1].lower())
+                             or mimetypes.guess_type(path)[0] or "application/octet-stream"}
+                       for rel, path in sorted(assets.items())}}
+    page = PLAIN_FRAME_RE.sub('<iframe id="frame" title="slide"></iframe>', idx, count=1)
+    page = page.replace(PLAIN_GO, "frame.srcdoc = window.__slideDoc(slides[i], STATIC, false);", 1)
+    head = '<script id="deck-data" type="application/json">' + js_json(data) + "</script>\n  <script>" + RUNTIME + \
+        "</script>\n  <script>const STATIC = /[?&]static=1\\b/.test(location.search);</script>\n  "
+    m = re.search(r"<script>\s*const slides = \[", page)
+    if not m:
+        die("could not place the data block before the plain viewer's script")
+    page = page[:m.start()] + head + page[m.start():]
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, "w", encoding="utf-8") as fh:
         fh.write(page)

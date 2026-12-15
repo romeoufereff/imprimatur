@@ -226,6 +226,7 @@ else
 fi
 stage "no symlinks tracked" bash -c '! git -C "$1" ls-files -s 2>/dev/null | grep "^120000"' _ "$REPO"
 stage "engine helper scripts smoke" "$PY" "$HERE/test_helpers.py"
+stage "engine CLI: contracts the example decks broke" "$PY" "$HERE/test_engine_cli.py"
 # Forge layers: prose (named rules, brief budget), surface rhythm (plan_check), evidence tags,
 # DESIGN.md and site probes, fidelity diff. Local fixtures only; the site probe and the
 # rendered fidelity pairs need the browser.
@@ -265,6 +266,8 @@ stage "gesture lint: seeded drift FAILs" "$PY" "$HERE/test_check_gestures.py"
 if [[ $FAST -eq 0 ]]; then
   # motion_harness.py: dead stretch, text overlap during the build, frame-hash baseline
   stage "motion harness: pace, overlap, baseline" "$PY" "$HERE/test_motion_harness.py"
+  stage "motion: a shape turns to rest, then searches" "$PY" "$HERE/test_motion_turn.py"
+  stage "motion: routes on a <line>, icons that spring in" "$PY" "$HERE/test_motion_routes.py"
   # charts a library draws at run time (ECharts, vendored under scripts/testdata/): drawn whole
   # in the static tools, every pack chart draws, and their motion (reader, fingerprint, gestures)
   stage "chart motion: run-time charts, pack charts draw" "$PY" "$HERE/test_echarts_motion.py"
@@ -285,6 +288,7 @@ if [[ $FAST -eq 0 ]]; then
   # frame. The test's own scratch deck only: it calls export_html.build() without the export gate
   # (a test deck has no review round), so it is never pointed at a deck.
   stage "html export: carried pairs, verified and walked" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_carry.py"
+  stage "html export: a static deck, verified" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_static.py"
 else
   stage "offline deck (no browser)"      "$PY" "$HERE/test_deck_offline.py" --no-browser
 fi

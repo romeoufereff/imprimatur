@@ -75,3 +75,18 @@ ACCEPTED — all 21 templates pass against the installed orchestrator, fixture s
 13 rules it always has. This pack's own `SKILL.md` template table was also stale before this
 amendment (six generic filenames matching nothing in `templates/`) and is corrected to the
 actual 21 files.
+
+## Amendment 2026-12-14: a `motion` block
+
+The pack had no `motion` block, so the engine treated every minimalist deck as static, and a
+static deck has no single-file HTML export. Added for the minimalist example deck
+(`examples/ostwick-water`) on the owner's word. Derived from design-system-forge's
+`default_motion_block('out', …)` and tuned to the pack's character: personality `premium`
+(one calm ease, a hold before the point), `focusPull: off`, effects limited to fades, wipes,
+drawn hairlines, growing bars and counting figures (no slam, spring, whip, blur or text scale),
+no idle drift or camera; title selectors widened to the pack's `h2.text-out-h2` titles;
+`never` also covers the footer (`[class*='bottom-[24px]']`); template overrides keyed to this
+pack's stems (`01-title`, `03-section-divider`). Motion stays opt-in per deck.
+
+Verified: `verify_pack.py` ACCEPTED (contract 0 problems, 0 warnings); the example deck's motion
+harness 0 findings on 11 slides, 0 on 20 cuts, 0 text scaled, end state equal to the static slide.

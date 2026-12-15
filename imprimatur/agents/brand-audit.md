@@ -131,6 +131,12 @@ not re-review the deck.
 ## Boundaries
 
 - No opinions on hierarchy, focal point, whitespace or wording — design-crit.
+- **No owner decision you cannot point at.** Never write that the owner, the user or the client
+  accepted, approved, waived or chose something unless it is on record: a `waivers.json` entry
+  for that slide (report it WAIVED, with its reason), or `deck-state.json` `skeleton.approved` /
+  `review.accepted`. A designer's Deviations line is the designer's account, not the owner's
+  word: report the deviation as a finding "for the owner to decide". `check audits` fails a saved
+  report that states an owner decision the deck folder does not hold (`owner_claims.py`).
 - Fixes only for violations; the exact token or class, with the line.
 - A check you find yourself doing by eye on every slide is a script waiting to be written
   in `{PLUGIN}/scripts/` — say so in the summary line.

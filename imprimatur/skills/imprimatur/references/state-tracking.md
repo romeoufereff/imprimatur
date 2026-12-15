@@ -96,6 +96,9 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
   judge a deck against its own brand even when the environment names another pack. A
   deck without the field falls back to the environment — fine for a single-brand machine,
   wrong the moment a second pack exists.
+- `breathers` — optional, written at 4a only on a pack that declares no
+  `templateRoles.breather`: the template stems this deck counts as breathers.
+  `plan_check.py` and `imprimatur check plan` read it; a pack's own list wins over it.
 - `cobrand` — optional, written at 4a for a client deck that carries a co-brand lockup:
   `{"logo": "assets/<client>.png", "position": "left"}` (+ optional `"name"`, `"sizes"`).
   The logo path is relative to the deck folder. `new_slide.py` applies the lockup on every

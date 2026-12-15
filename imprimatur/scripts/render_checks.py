@@ -29,8 +29,10 @@ whichever checks apply to that file:
   - paint (silent-paint-reference check): only files whose `deck-state.json`
     entry has visual in {chart, pipeline, bespoke}; unconditionally when there is
     no deck-state.json to say otherwise.
-  - contrast: computed for every file; gates pass/fail only on a whole-deck run
-    (`qa.py --deck-dir` without `--files`) or with --contrast.
+  - contrast: computed for every file and counted in every run, a --files chunk run
+    included (since 2026-12-14: an exact ratio below WCAG AA is a FAIL for one slide as for
+    the deck). The sampled rows over gradients/images (above) still gate only a whole-deck
+    run (`qa.py --deck-dir` without `--files`) or --contrast.
   - diagram (check_diagram.py): every file — text leaving its box (a box = a fill or
     borders on 3+ sides), connectors visibly running through text, arrow tips buried in
     or floating short of their node, connector stroke contrast < 3:1, accent stripes
@@ -264,8 +266,13 @@ def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions,
              "fontSize": it.get("fontSize"), "fontWeight": it.get("fontWeight")}
             for it, ratio, need in fails]
         entry["contrast_manual"] = manual
-        if count_contrast:
-            failures += len(fails)
+        # Computed contrast is exact (text over a resolved, flat background) and counts in every
+        # run, a --files chunk run included (2026-12-14): on the game-studio example deck a chunk
+        # passed with eyebrows at 2.67:1 and 2.86:1 on light grounds, "reported" in the JSON, and
+        # only the whole-deck run would have failed them, after the designer had moved on. The
+        # WCAG AA floor is the same for one slide as for the deck. count_contrast scopes the
+        # sampled rows below (position-dependent, judged once per deck).
+        failures += len(fails)
 
     # sampled contrast over gradients/images — the deferred cases, now measured
     try:

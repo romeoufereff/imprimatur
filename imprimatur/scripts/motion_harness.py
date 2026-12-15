@@ -511,7 +511,12 @@ TEXT_SCALE_JS = r"""
   const memo = new Map();
   const chain = el => { if (el === root || !el) return [new DOMMatrix(), 1]; if (memo.has(el)) return memo.get(el);
     const [pm, po] = chain(el.parentElement), cs = getComputedStyle(el);
-    const v = [(cs.transform && cs.transform !== 'none') ? pm.multiply(new DOMMatrix(cs.transform)) : pm, po * (cs.visibility === 'hidden' || cs.display === 'none' ? 0 : parseFloat(cs.opacity))];
+    // the individual transform properties count too (a turn writes `rotate`): translate, rotate, scale, then transform
+    let m = pm;
+    if (cs.translate && cs.translate !== 'none') { const t = cs.translate.split(' ').map(parseFloat); m = m.translate(t[0] || 0, t[1] || 0); }
+    if (cs.rotate && cs.rotate !== 'none') { const deg = parseFloat(cs.rotate.trim().split(/\s+/).pop()); if (deg) m = m.rotate(deg); }
+    if (cs.scale && cs.scale !== 'none') { const k = cs.scale.split(' ').map(parseFloat); m = m.scale(k[0], k.length > 1 ? k[1] : k[0]); }
+    const v = [(cs.transform && cs.transform !== 'none') ? m.multiply(new DOMMatrix(cs.transform)) : m, po * (cs.visibility === 'hidden' || cs.display === 'none' ? 0 : parseFloat(cs.opacity))];
     memo.set(el, v); return v; };
   const row = (el, text) => { const [m, o] = chain(el); return [Math.hypot(m.a, m.b), Math.hypot(m.c, m.d), Math.atan2(m.b, m.a) * 180 / Math.PI, o, text]; };
   const out = {};

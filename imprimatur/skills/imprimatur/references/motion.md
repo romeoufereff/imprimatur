@@ -39,7 +39,13 @@ within a tier top-to-bottom then left-to-right; a group staggers so `items × st
 staggerCapMs`; the whole entrance fits `entranceBudgetMs` (1600 by default; `templateOverrides`
 give the cover more and the divider less). The **emphasis** is the last beat: the brief's
 `Emphasis:` sentence matched against region text (`narrative-outline.md`), else a
-`data-motion="emphasis"` element, else the loudest number on the slide.
+`data-motion="emphasis"` element, else the loudest number on the slide. The match counts
+words that name something ("the", "with", "nothing else" do not), needs two shared words
+unless one is the element's whole text ("23%"), takes the title for "The title", and never
+lands on an element that holds other planned beats (a grid of rows: it would arrive last and
+keep every row inside it hidden until then) — it resolves to the element inside it that the
+sentence names, or to nothing. A brief that names a shape with no words (a bar, an arrow)
+matches nothing: mark it `data-motion="emphasis"` or set `emphasis_sel`.
 
 ### Vocabulary and variety
 
@@ -159,7 +165,11 @@ title, restored the moment the entrance completes. The same rule holds for the c
 that carries text is scaled only where the personality lets text scale. In `corporate` and
 `premium` a `zoom-blur` or `zoom-through` — from a `proof` link, a template override or the deck
 default — is planned and played as a crossfade, `light-leak` loses its 2 % scale-in and
-`push-depth` its 6 % scale-out (`window.__DECK.scaleStage`, written by `assemble_deck.py`). `motion_probe.py` prints a `FOCAL element`
+`push-depth` its 6 % scale-out (`window.__DECK.scaleStage`, written by `assemble_deck.py`). `premium`, the calm personality, also takes
+no cut that blurs or dims text on the way: a `whip-pan` (a 12 px blur over both stages) is planned
+and played as a crossfade and a `push-depth` (the slide being left darkened to 70 %) as a `push`,
+whatever asked for it — a `but` / `new-act` link, a template override, a deck-state cut
+(`CALM_CUTS` in `choreograph.py`; corporate keeps both). `motion_probe.py` prints a `FOCAL element`
 line (the emphasis target at full resolution) — judge an emphasis by that number, never by the
 whole-frame mean, which hid a 14 MAE flicker behind 0.018.
 
@@ -265,8 +275,8 @@ counts with the axis of those auto-planned beats, or as none when they do not tr
 
 Transitions per slide carry the argument. Precedence: a `deck-state.json` slide override →
 the brief's **`Link:`** line (the logical step from the previous slide: `and-also` → crossfade,
-`therefore` → push, `but` → whip-pan, `proof` → zoom-blur (a crossfade in corporate / premium),
-`new-act` → push-depth; ignored on slide 1) → `templateOverrides.<stem>.transition_in`
+`therefore` → push, `but` → whip-pan (a crossfade in premium), `proof` → zoom-blur (a crossfade
+in corporate / premium), `new-act` → push-depth (a push in premium); ignored on slide 1) → `templateOverrides.<stem>.transition_in`
 (`whip-pan` into a divider, `push-depth` into a quote or big idea, `light-leak` into the close,
 `none` for the cover) → the deck default `motion.transition`. A pair of slides that carries an
 element across the cut (below: "An element that travels across the cut") takes the `carry` cut
@@ -516,6 +526,24 @@ stand-in moved by transform); the fill on the element itself has one image at ev
 is its static paint by construction, and it reads the same — the outline fills. Measured on a robot
 fixture: one element, end state MAE 0.0, 0 harness findings, 0 text scaled.
 
+**A shape that turns to rest, then searches (2026-12).** `{"effect": "turn", "sel": "[data-beam='a']",
+"fromDeg": -35, "origin": "1412px 414px", "at": 0.3, "dur": 0.9}`: a decorative shape — a lamp's beam,
+a dial's needle, a fan blade — turns from `fromDeg` to the angle it rests at, about `origin` (a CSS
+transform-origin; for an SVG element in the SVG's own units; default its own `transform-origin`), on
+the deck's arrival out-ease, never past rest. It is written through the CSS `rotate` property, so
+the element's own `transform` attribute is never touched (GSAP's transform model would re-serialise
+it), and the inline `rotate` and `transform-origin` are back verbatim when the turn ends: the end of
+the entrance is the static slide. After the entrance a scene may loop it: `"idle": [{"effect":
+"search", "sel": "[data-beam='a']", "origin": "1412px 414px", "deg": 5, "dur": 2600, "delay": 0.4}]`
+turns it `deg` (≤ 15) either side of rest and back, a sine of the loop's own time, at rest at every
+period boundary, until the slide is left. Nothing that holds text turns: `choreograph.py` refuses a
+`turn` beat or a `search` loop whose element contains text (`<text>`, a label, a `foreignObject`) by
+name, and the runtime skips one too. The harness's TEXT SCALED now reads the individual `rotate` /
+`scale` / `translate` properties as well as `transform`. Measured on a fixture of two blurred beams
+and a labelled tag: 0 findings, 0 of 4 text elements scaled or rotated, end state MAE 0.0, both cuts
+(1 → 2 and back) arrival MAE 0.0 with double exposure 0.000 s — a blurred shape that turned needs no
+whole-layer repaint (the turn leaves no transform behind for the raster to keep).
+
 **A travel told over key presses (2026-12).** A directed slide used to take no presenter steps. A
 scene may now say how it steps: `"steps": [["b1", "cols#1"], ["cols#2", "loop#1"], ["cols#3",
 "loop#2"], ["cols#4", "loop#3"]]` (beat ids and `id#k` members), or `"perStep": true` on a token
@@ -533,11 +561,12 @@ presses forward and three back landing on each settled step.
 **A scene's loop after the entrance (2026-12).** A scene may list `"idle": [{"effect": "shuttle",
 "sel": "#floor .robot", "dx": 1000, "dur": 1600, "pause": 0.3, "stagger": 0.4}]` (or `"to":
 "#dock@left"` instead of `dx` / `dy`): each element runs to its target and back, translate only, on
-`sine.inOut`, for as long as the slide is open. What is allowed: that and nothing else, starting the
+`sine.inOut`, for as long as the slide is open. A shape that turned may `search` instead (above). What
+is allowed: those and nothing else, starting the
 moment the entrance is complete (the idle timeline), killed and restored when the slide is left. What
 is refused, and why: a loop during the entrance (the end of the entrance is the static slide, and a
 seek there must show what play shows — the loop is on its own timeline, never on the entrance's); a
-loop that scales, rotates or fades (`breathe`, `drift`, `camera` stay the pack's, and a scene that
+loop that scales or fades, or turns anything but a shape that holds no text (`breathe`, `drift`, `camera` stay the pack's, and a scene that
 asks for them is told so by `choreograph.py`); any loop in the static render, the PDF and PPTX
 exports or reduced motion (the runtime does not start there). The single-file HTML export plays the
 deck, so its loops run there as in the viewer; its static pass shows none. The harness holds every
@@ -929,6 +958,11 @@ busiest block); a role that is wrong for the slide (a decorative number counting
 | `deck-state.json` `slides[]` entry | `"motion": {"dir": "up"}` (`up` · `down` · `left` · `right`) | this slide's content comes from there, whatever its layout or the run it sits in |
 | `deck-state.json` top level | `"motion": {"transition": "push"}` | viewer transition override (`crossfade` · `push` · `zoom-through` · `none`) |
 
+Runs on one deck take turns: a `choreograph.py` run that writes holds `motion/.lock` from
+before it reads the plan until it has written it, so a designer's one-slide re-run and the
+motion director's deck run never overwrite each other — the second waits (it says so) and plans
+from what the first left; it gives up after `IMPRIMATUR_MOTION_LOCK_WAIT` seconds (900) with
+nothing written, exit 3.
 After any override or body edit: `choreograph.py --deck-dir D --files <touched>`, then
 `qa.py --deck-dir D --files <touched> --json`.
 

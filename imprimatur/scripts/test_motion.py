@@ -1236,9 +1236,20 @@ def carry_deck_checks(check, ds, no_browser):
             page.evaluate(f"{V}.seek({plan_r['ms'] + 600})")
             r1 = f3.evaluate(EL.replace("ID", "model"))
             page.evaluate(f"{V}.release()"); page.wait_for_timeout(200)
-            check("going back (no carried pair): the deck's own cut plays, no stand-in anywhere; the earlier slide is finished and its built content fades in as one piece once the slide being left is nearly gone",
-                  plan_r.get("type") != "carry" and plan_r.get("back") is True and plan_r.get("carry") is None and r0["n"] == 0 and r0["fade"] < 0.05 and r1["fade"] > 0.95
-                  and plan_r.get("playAt", 0) > 0.4 * plan_r["ms"] and frames_of(page)[files[3]].evaluate("document.getElementById('slide').outerHTML") == rest_html[files[3]],
+            # The deck's own cut decides how the finished slide comes in (viewer.js, GOING BACK): a cut that
+            # shows both stages through each other (crossfade, pan, zoom) holds its content back until the
+            # slide being left is nearly gone; a cut whose incoming stage is opaque all the way (`cover`: a
+            # push, a hard cut, the leak) brings it in whole from the first frame. Until 2026-12-15 this
+            # check knew only the crossfade the house and ACME packs use, and failed the game-studio
+            # pack's push.
+            if plan_r.get("cover"):
+                arrives = r0["fade"] > 0.95 and r1["fade"] > 0.95 and plan_r.get("playAt", 0) == 0
+            else:
+                arrives = r0["fade"] < 0.05 and r1["fade"] > 0.95 and plan_r.get("playAt", 0) > 0.4 * plan_r["ms"]
+            check("going back (no carried pair): the deck's own cut plays, no stand-in anywhere; the earlier slide is finished and its built content "
+                  "fades in as one piece once the slide being left is nearly gone (on a cut that covers, a push, it comes in whole)",
+                  plan_r.get("type") != "carry" and plan_r.get("back") is True and plan_r.get("carry") is None and r0["n"] == 0 and arrives
+                  and frames_of(page)[files[3]].evaluate("document.getElementById('slide').outerHTML") == rest_html[files[3]],
                   (plan_r, r0["fade"], r1["fade"]))
             # ── real key presses: the arrow key carries, a jump does not ──
             page.evaluate(f"{V}.rest(0)"); page.wait_for_timeout(900)

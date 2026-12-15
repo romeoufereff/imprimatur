@@ -170,7 +170,7 @@ class DesignSystem:
         """One template stem for a structural role, from THIS pack: the first
         `templateRoles.<role>` entry that exists on disk, else a guess from the names —
         `cover`: the first stem whose name says cover, else the first template; any other
-        role: the first template that is not a cover or closing. Engine tests and evals
+        role: the first template that is not a cover, closing or declared breather. Engine tests and evals
         that need "some content template" ask here instead of naming one pack's file,
         which is how `02-content-bullets` ended up hardcoded in tests that then failed on
         every pack that was not EPAM's (2026-10-28). None when the pack has no templates."""
@@ -185,7 +185,12 @@ class DesignSystem:
         if role == "cover":
             return next((s for s in stems if s in covers), stems[0])
         closings = set(roles.get("closing") or []) | {s for s in stems if "clos" in s.lower()}
-        return next((s for s in stems if s not in covers and s not in closings), stems[0])
+        # a content role also skips the pack's declared breathers: game-studio's first
+        # non-cover template is 02-section, a divider, and a test that asked for "a content
+        # slide" got one that no figure check applies to (2026-12-15)
+        breathers = set() if role == "breather" else set(roles.get("breather") or [])
+        return next((s for s in stems if s not in covers and s not in closings and s not in breathers),
+                    next((s for s in stems if s not in covers and s not in closings), stems[0]))
 
     @property
     def fonts_dir(self):

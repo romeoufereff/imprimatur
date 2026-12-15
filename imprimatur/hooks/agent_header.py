@@ -20,7 +20,9 @@ cwd (vault `Work/<client>/Slides/...`), so without the prompt the hook used to
 print DECK=<unset> and the plugin's default pack — the EPAM pack on a
 client deck (2026-10-23). When no deck resolves but the prompt names
 `PACK=`, that pack is passed on as $DECK_DESIGN_SYSTEM, so the header never
-contradicts the orchestrator's own line.
+contradicts the orchestrator's own line. The same holds for the engine: a `PLUGIN=` in the
+prompt that is an engine folder is the one the header is read from (a worktree's, not the
+installed main checkout's).
 
 Output: `hookSpecificOutput.additionalContext` (hooks reference, SubagentStart —
 context only, no decision control). Exit 0 always; never blocks a spawn.
@@ -48,7 +50,7 @@ def looks_like_deck(path):
 
 
 # "PLUGIN=… · PACK=… · DECK=… · DS_NAME=…" — paths carry spaces, the separator is " · ".
-FIELD_RE = {k: re.compile(rf"(?:^|\s){k}=(.+?)(?=\s+·\s|\s*$)", re.M) for k in ("DECK", "PACK")}
+FIELD_RE = {k: re.compile(rf"(?:^|\s){k}=(.+?)(?=\s+·\s|\s*$)", re.M) for k in ("DECK", "PACK", "PLUGIN")}
 TAIL_BYTES = 4 << 20
 
 
@@ -141,12 +143,19 @@ def main():
     if not os.path.isfile(os.path.join(SCRIPTS, "ds_config.py")):
         return 0
 
-    deck = pack = None
+    deck = pack = plugin = None
     for prompt in spawn_prompts(payload, agent_type):
         if prompt:
-            deck, pack = field(prompt, "DECK"), field(prompt, "PACK")
-            if deck or pack:
+            deck, pack, plugin = field(prompt, "DECK"), field(prompt, "PACK"), field(prompt, "PLUGIN")
+            if deck or pack or plugin:
                 break
+    # The engine the orchestrator named wins over the installed one (2026-12-14): in a git worktree
+    # the installed plugin is the main checkout, and the header named its PLUGIN while the spawn
+    # prompt named the worktree's — every agent of the game-studio example run reported the clash.
+    # Only a folder that is an engine (scripts/ds_config.py) is taken.
+    scripts = SCRIPTS
+    if plugin and os.path.isfile(os.path.join(plugin, "scripts", "ds_config.py")):
+        scripts = os.path.join(plugin, "scripts")
     deck = deck or os.environ.get("DECK")
     cwd = payload.get("cwd") or ""
     if not deck and cwd and looks_like_deck(cwd):
@@ -157,7 +166,7 @@ def main():
         env["DECK"] = deck
     elif pack:
         env["DECK_DESIGN_SYSTEM"] = pack
-    cmd = [sys.executable, os.path.join(SCRIPTS, "ds_config.py"), "--header"]
+    cmd = [sys.executable, os.path.join(scripts, "ds_config.py"), "--header"]
     if deck:
         cmd += ["--deck-dir", deck]
     try:

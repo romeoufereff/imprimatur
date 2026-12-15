@@ -38,7 +38,7 @@ def clean_and_overflow_slides():
     """
     import re
     ds = load()
-    template_path = os.path.join(ds.templates_dir, "01-cover.html")
+    template_path = os.path.join(ds.templates_dir, (ds.pick_template("cover") or "01-cover") + ".html")
     with open(template_path, encoding="utf-8") as f:
         clean = f.read()
     # Insert the overflowing element right after the OPENING #slide tag, so it is
@@ -129,10 +129,16 @@ def main():
         # (2026-11-30) qa.py runs the copy lint; a waiver on record lets the same chunk stop.
         import re
         body_at = clean_html.index("<body")
-        copy_html = clean_html[:body_at] + re.sub(
-            r"(<(p|h2|h1)\b[^>]*>)([^<]{3,})(</\2>)",
-            lambda m: m.group(1) + "We leverage one platform." + m.group(4),
-            clean_html[body_at:], count=1)
+        # The phrase goes into body copy when the cover has any (a <p>), else a heading: on a pack
+        # whose cover title is display-size (game-studio, 132 px) the sentence in the h1 overflows,
+        # and the gate rightly reports an overflow this case never meant to plant.
+        body = clean_html[body_at:]
+        for tags in ("p", "h2|h1"):
+            planted, n = re.subn(rf"(<({tags})\b[^>]*>)([^<]{{3,}})(</\2>)",
+                                 lambda m: m.group(1) + "We leverage one platform." + m.group(4), body, count=1)
+            if n:
+                break
+        copy_html = clean_html[:body_at] + planted
         with open(os.path.join(deck_dir, "03-copy.html"), "w", encoding="utf-8") as f:
             f.write(copy_html)
         transcript3 = os.path.join(tmp, "copy.jsonl")

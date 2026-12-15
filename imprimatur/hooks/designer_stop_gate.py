@@ -165,9 +165,10 @@ def main():
         if v.get("fails"):
             lines.append(f"{fname}: {len(v['fails'])} static FAIL(s) — {'; '.join(v['fails'][:3])}")
     for fname, v in data.get("render_checks", {}).items():
-        # The entry's own `failures` is what qa.py counted for it: contrast is left out of a
-        # --files chunk run (brand-audit's whole-deck call), waived findings are already
-        # taken off. Counting the lists here instead would misattribute why the gate fired.
+        # The entry's own `failures` is what qa.py counted for it: the sampled contrast over
+        # gradients is left out of a --files chunk run (brand-audit's whole-deck call; a
+        # computed contrast FAIL counts), waived findings are already taken off. Counting
+        # the lists here instead would misattribute why the gate fired.
         n_render_fails = int(v.get("failures") or 0)
         if n_render_fails:
             lines.append(f"{fname}: {n_render_fails} render-check FAIL(s)")

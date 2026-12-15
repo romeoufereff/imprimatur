@@ -217,6 +217,12 @@
       "endState": "fill opacity from 0 to the resting value; the stroke it borrowed for the outline is handed back as it lands; nothing moves or scales — restored",
       "scalesText": "never", "paints": ["fill"], "cost": "medium", "blurPx": null, "budgetPerDeck": null, "notWith": [],
       "note": "outline (running) to solid (stopped) on the element itself: no twin, no clone"},
+    "turn": {"kind": "scene", "travels": null, "roles": ["scene"], "personalities": ["corporate", "premium", "playful", "energetic"],
+      "params": {"fromDeg": "the angle it turns from, in degrees (its rest is 0); non-zero, within ±180",
+                 "origin": "the point it turns about, a CSS transform-origin (\"1412px 414px\": the SVG's own units for an SVG element); default its own transform-origin"},
+      "endState": "the CSS rotate property from fromDeg to rest on the deck's arrival out-ease (no overshoot); the inline rotate and transform-origin come back verbatim at the end, the element's own transform attribute is never touched",
+      "scalesText": "never", "paints": ["rotate"], "cost": "low", "blurPx": null, "budgetPerDeck": null, "notWith": [],
+      "note": "a decorative shape (a lamp's beam, a needle, a blade) turns to rest about a declared origin; refused by name on anything that holds text"},
     "pulse": {
       "kind": "scene", "travels": null, "roles": ["scene"],
       "personalities": ["playful", "energetic"], "params": {"scale": 1.1},
@@ -271,6 +277,10 @@
       "params": {"to": "the target (`selector@edge` allowed)", "toEdge": "the edge of `to`", "dx": "or an offset, slide px", "dy": "or an offset, slide px",
                  "dur": "one way, ms (default 2400)", "pause": "s held at each end", "delay": "s before the first move", "stagger": "s between members"},
       "endState": "a scene's loop after the entrance: each element to its target and back, translate only, forever; never during the entrance, never in the static render, the PDF / PPTX export or reduced motion; killed and restored when the slide is left"},
+    "search": {"roles": ["scene"], "scalesText": "never", "notWith": [],
+      "params": {"deg": "how far either side of rest, degrees (default 6, at most 15)", "dur": "one period, ms (default 2600)",
+                 "origin": "the point it turns about (as `turn`)", "delay": "s before the first sweep", "stagger": "s between members"},
+      "endState": "a scene's loop after the entrance: the shape turns deg either side of its rest and back, a sine of the loop's own time, at rest at every period boundary, forever; never on text, never during the entrance, the static render, the PDF / PPTX export or reduced motion; killed and restored when the slide is left"},
     "breathe": {"roles": ["emphasis"], "scalesText": "pack", "notWith": ["camera"],
                 "endState": "a 1.5 % scale yoyo on the hero, finite; restored when the slide is left"}
   },

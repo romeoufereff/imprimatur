@@ -10,12 +10,12 @@ Runs the full mechanical audit on one or more slide files in a single command:
                               collisions (every file), paint (bespoke/chart/pipeline
                               visuals, or unconditionally with no deck-state.json),
                               contrast, computed AND pixel-sampled over gradients/
-                              images (`gradient_contrast`); both always computed, both
-                              GATE pass/fail only on a whole-deck run — --deck-dir
-                              without --files — or with --contrast; a --files chunk
-                              run reports them but never fails on them, since it's
-                              brand-audit's call, once per deck, not once per chunk —
-                              see --contrast below. Until 2026-10-06 the sampled rows
+                              images (`gradient_contrast`); both always computed. A
+                              computed ratio below WCAG AA gates every run, a --files
+                              chunk run included (since 2026-12-14); the sampled rows
+                              gate only a whole-deck run — --deck-dir without --files —
+                              or with --contrast, and a chunk run reports them — see
+                              --contrast below. Until 2026-10-06 the sampled rows
                               were never counted, so a slide could carry
                               `gradient_contrast[].fail: true` and still `pass: true`.
     3. optional WebKit render via deck-review/scripts/render.py (--render)
@@ -191,11 +191,11 @@ def main():
     ap.add_argument("--verbose", action="store_true",
                     help="Include contrast 'verify manually' notes")
     ap.add_argument("--contrast", action="store_true",
-                    help="Force contrast hard-FAILs to count toward pass/fail even in a "
-                         "--files chunk run (default: they always count for --deck-dir "
-                         "without --files — the orchestrator's whole-deck run — and are "
-                         "computed-but-non-gating everywhere else, since contrast is "
-                         "reported once per deck, not once per chunk)")
+                    help="Force the SAMPLED contrast FAILs (text over gradients/images) to count "
+                         "toward pass/fail even in a --files chunk run (default: they count for "
+                         "--deck-dir without --files — the orchestrator's whole-deck run — and are "
+                         "reported everywhere else). Computed contrast over a flat background "
+                         "counts in every run.")
     ap.add_argument("--no-cache", action="store_true",
                     help="Ignore .qa-cache.json and re-render every file (default: unchanged files "
                          "come back from the cache without a page load — see render_checks.py)")
@@ -212,12 +212,12 @@ def main():
         print("nothing to check.")
         sys.exit(0)
 
-    # Contrast scoping: hard-FAILs count in a whole-deck run (--deck-dir without
-    # --files — the orchestrator's pass) or whenever --contrast is passed
-    # explicitly; a --files chunk run (designer_stop_gate.py, a designer's own
-    # fix-and-recheck loop) computes contrast but does not gate on it — that is
-    # brand-audit's judgment call to make once for the whole deck, not a reason
-    # to bounce a chunk back and forth.
+    # Contrast scoping: a computed ratio below WCAG AA (text over a flat background) is
+    # exact and counts in every run. The SAMPLED rows over gradients/images count in a
+    # whole-deck run (--deck-dir without --files — the orchestrator's pass) or whenever
+    # --contrast is passed; a --files chunk run (designer_stop_gate.py, a designer's own
+    # fix-and-recheck loop) reports them. Until 2026-12-14 the computed FAILs were
+    # report-only in a chunk run too, and a chunk passed with 2.67:1 eyebrows.
     whole_deck_run = bool(args.deck_dir) and not args.files
     count_contrast = args.contrast or whole_deck_run
 

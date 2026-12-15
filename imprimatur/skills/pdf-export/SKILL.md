@@ -48,8 +48,9 @@ wants more than one format. `batch_convert.py` runs the export door at entry
 (`scripts/gates.py`) and refuses while an annotation is open, when no review round is
 recorded, on an unclean fact record, on a slide not approved, without a whole-deck QA pass
 (and on a motion deck a motion-harness pass) on the files as they are now, on more waivers than
-the pack allows, or on a copy-lint FAIL nobody waived; there is no bypass flag. The orchestrator records the file in
-`deck-metadata.json` (`"exports": {"pdf": "<file>"}`).
+the pack allows, or on a copy-lint FAIL nobody waived; there is no bypass flag. `imprimatur export pdf` records the file in
+`deck-metadata.json` (`"exports": {"pdf": "<file>"}`) once it verified; run the script directly
+and the orchestrator records it.
 
 ## Verify
 

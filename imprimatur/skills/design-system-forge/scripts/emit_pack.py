@@ -132,13 +132,35 @@ def known_gaps(ev, dec, roles):
     return gaps
 
 
-def default_motion_block(prefix, scale_names, footer=None):
+DIVIDER_RE = re.compile(r"divider|section")
+
+
+def motion_template_overrides(stems=None, template_roles=None):
+    """templateOverrides keyed to THIS pack's templates: its covers (templateRoles.cover, else a
+    stem naming a cover) open on a hard cut with a longer budget, its section dividers
+    (a breather or any stem naming a divider / section) take a short one. Until 2026-12-14 the
+    block named `01-cover` and `05-section-divider` whatever the pack had: a forged pack's
+    divider is `02-section`, so the override never applied and the key named a template the
+    pack does not have."""
+    stems = sorted(set(stems or []))
+    roles = template_roles if isinstance(template_roles, dict) else {}
+    covers = [s for s in roles.get("cover") or [] if not stems or s in stems] \
+        or [s for s in stems if "cover" in s.lower()]
+    pool = [s for s in (roles.get("breather") or []) if not stems or s in stems] or stems
+    dividers = [s for s in pool if DIVIDER_RE.search(s.lower()) and s not in covers]
+    out = {s: {"budgetMs": 2200, "transition_in": "none"} for s in covers}
+    out.update({s: {"budgetMs": 1200} for s in dividers})
+    return out
+
+
+def default_motion_block(prefix, scale_names, footer=None, stems=None, template_roles=None):
     """A calm, brand-neutral motion language bound to THIS pack's class names.
 
     Role selectors are built from the type-scale names the pack actually has (an `eyebrow`
     step becomes `.text-<prefix>-eyebrow`, metric/stat/display steps become kpi targets); the
-    footer strip and any logo are never animated. Values are engine defaults the pack may
-    tune later by hand — timings in ms, GSAP ease names.
+    footer strip and any logo are never animated. templateOverrides name the pack's own cover
+    and divider templates (`stems`, `template_roles`: motion_template_overrides). Values are
+    engine defaults the pack may tune later by hand — timings in ms, GSAP ease names.
     """
     names = set(scale_names or [])
     def cls(n):
@@ -158,21 +180,26 @@ def default_motion_block(prefix, scale_names, footer=None):
         "entranceBudgetMs": 1600, "staggerCapMs": 500, "distancePx": 24,
         "durationMs": {"fast": 300, "base": 450, "slow": 700},
         "personality": "corporate", "easing": {"transition": "power2.inOut"},
-        "allowedEffects": ["fade", "fade-up", "fade-left", "rise", "blur-in", "wipe-right", "wipe-up", "words", "words-mask",
-                           "spring", "whip", "slam", "snap", "rise-rotate", "grow-y", "grow-x", "draw", "count-up",
+        # lines-mask and wipe-down as the house pack has them (2026-12-14): without lines-mask a title
+        # over 8 words fell back to words-mask, whose word spans break shaping and never match the
+        # static slide (harness NEVER LANDS on the game-studio example deck)
+        "allowedEffects": ["fade", "fade-up", "fade-left", "rise", "blur-in", "wipe-right", "wipe-up", "wipe-down", "words", "words-mask",
+                           "lines-mask", "spring", "whip", "slam", "snap", "rise-rotate", "grow-y", "grow-x", "draw", "count-up",
                            "lift", "settle", "focus-pull"],
         "variety": "rotate",
         "transition": {"type": "crossfade", "durationMs": 450},
         "gsapUrl": "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js",
         "roleSelectors": {
             "eyebrow": eyebrow, "title": ["h1"], "subtitle": ["h1 + p", "h2"], "kpi": kpi,
-            "bar": ["svg rect[data-chart-bar]"],
+            # a bar drawn as an HTML box counts too (2026-12-14: game-studio's 15-use-of-funds draws
+            # its bars as divs, and the SVG-only selector never grew them)
+            "bar": ["svg rect[data-chart-bar]", "[data-chart-bar]"],
             "arc": ["svg circle[stroke-dasharray]", "svg path[stroke-dasharray]"],
             "connector": ["svg path[marker-end]", "svg line[marker-end]"],
             "chartBlock": ["#chart", "[data-chart]"],
             "never": ["svg[role='img']", "[data-client-logo]", "[data-decor-bleed]", ".bottom-chrome", "#page-number"],
         },
-        "roleEffects": {"eyebrow": ["fade", "wipe-right"], "title": ["words", "words-mask", "blur-in", "wipe-right"],
+        "roleEffects": {"eyebrow": ["fade", "wipe-right"], "title": ["words", "words-mask", "lines-mask", "blur-in", "wipe-right"],
                         "hero-title": ["slam", "words", "snap", "rise-rotate"],
                         "subtitle": ["fade", "blur-in", "fade-up"], "card": ["spring", "rise", "wipe-up", "fade-up"],
                         "svg-card": ["spring", "rise", "wipe-right"], "svg-text": ["fade", "blur-in", "whip"],
@@ -182,8 +209,7 @@ def default_motion_block(prefix, scale_names, footer=None):
                         "chartBlock": ["fade", "blur-in"], "emphasis": ["focus-pull", "lift", "settle"]},
         "idle": {"camera": {"enabled": False, "scale": 1.035, "durationMs": 7000},
                  "drift": {"enabled": True, "selectors": ["[data-decor-bleed]"], "px": 18, "rot": 1.5, "durationMs": 9000}},
-        "templateOverrides": {"01-cover": {"budgetMs": 2200, "transition_in": "none"},
-                              "05-section-divider": {"budgetMs": 1200}},
+        "templateOverrides": motion_template_overrides(stems, template_roles),
         "qa": {"maxMae": 0.0, "maxInlineBytes": 4096},
     }
 
@@ -512,6 +538,10 @@ def main():
                     "pipeline's licence. Confirm redistribution rights before sharing.",
         }),
     }
+    # which template plays which structural role (pack-contract.md § templateRoles): the
+    # decisions' own list, else the roles of the archetypes written above
+    manifest["templateRoles"] = dec["templateRoles"] if isinstance(dec.get("templateRoles"), dict) \
+        else archetypes.template_roles()
     for extra in ("svg", "pptx", "charts", "iconPolicy", "editor", "exemptions", "ruleNotes",
                   "copy", "textLayout", "waivers"):  # optional engine blocks, passed through as stated
         if extra in dec:
@@ -526,7 +556,9 @@ def main():
     elif isinstance(dec.get("motion"), dict):
         manifest["motion"] = dec["motion"]
     else:
-        manifest["motion"] = default_motion_block(prefix, list((dec.get("typeScale") or {}).keys()), footer)
+        manifest["motion"] = default_motion_block(prefix, list((dec.get("typeScale") or {}).keys()), footer,
+                                                  stems=[t["template"] for t in built],
+                                                  template_roles=manifest.get("templateRoles"))
 
     authored = ev["source"]["kind"] == "authored"
     # Prose layer (optional): the forge's drafted character / named rules / do's and don'ts,

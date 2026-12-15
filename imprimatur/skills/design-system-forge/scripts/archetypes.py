@@ -307,6 +307,18 @@ ARCHETYPES = [
     ("08-thesis-spotlight", "One sentence; the emphasised word carries the spotlight frame.", _thesis_spotlight, None),
 ]
 
+# The structural role each archetype plays (pack-contract.md § templateRoles): emit_pack.py
+# writes it as the pack's templateRoles, so plan_check.py, pack_brief.py and the motion
+# block's templateOverrides name these stems instead of guessing from filenames.
+ARCHETYPE_ROLES = {"cover": ["01-cover"], "breather": ["02-section", "04-statement", "08-thesis-spotlight"],
+                   "closing": ["06-closing"]}
+
+
+def template_roles():
+    """{role: [stems]} for the archetypes build() writes."""
+    names = {a[0] for a in ARCHETYPES}
+    return {role: [s for s in stems if s in names] for role, stems in ARCHETYPE_ROLES.items()}
+
 
 def build(prefix, roles, type_scale, canvas, gradients, footer_label, min_px):
     """Returns [{file, template, body, gradient, description}] for the pack."""

@@ -26,9 +26,11 @@ A "breather" slide is a chapter-break / big-idea / pull-quote / cover-shaped
 template — the engine has no brand-specific notion of this, so it is
 identified either from the pack's own `templateRoles.breather` list in
 design-system.json (if the pack declares one) or, failing that, a filename-
-keyword heuristic (divider, big-idea, quote, closing, cover) — imperfect,
-but the pack is free to declare the real list. `--breather stem1,stem2,...`
-overrides both for one run.
+keyword heuristic (divider, big-idea, big-stat, quote, closing, cover) — imperfect,
+but the pack is free to declare the real list. For a pack that declares none, the deck
+records its own list in `deck-state.json` → `breathers` (template stems), which this script
+and `imprimatur check plan` both read, so the gate and a hand run judge the same plan.
+`--breather stem1,stem2,...` overrides all of them for one run.
 
 Surface rhythm: when the pack declares `surfaceRhythm` (each template's measured surface
 mode and `maxRun`, the longest run of one mode — design-system-forge/surface_map.py), a run
@@ -66,7 +68,9 @@ THRESHOLDS = {
     "high":   {"max_repeat": 2, "adjacent_ok": False, "cadence": 3, "min_visual": 3, "min_bespoke": 1},
 }
 
-BREATHER_KEYWORDS = ("divider", "big-idea", "quote", "closing", "cover")
+# big-stat: phase-2-3 names it a breather (one figure, one caption), and the plan check
+# could not see one (2026-12-14: a minimalist deck failed the cadence on 14-big-stat).
+BREATHER_KEYWORDS = ("divider", "big-idea", "big-stat", "quote", "closing", "cover")
 
 ROW_RE = re.compile(
     r"^\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*([^|]+?)\s*\|\s*$"
@@ -152,17 +156,47 @@ def load_variance(deck_dir, override):
     return variance_source(deck_dir, override)[0]
 
 
-def breather_set(ds, override):
+def state_breathers(deck_dir):
+    """deck-state.json → `breathers`: the stems the deck treats as breathers when its pack
+    declares none (phase-4-design § 4a step 4). None when absent or not a list of names."""
+    path = os.path.join(deck_dir or "", "deck-state.json")
+    if not deck_dir or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            v = (json.load(f) or {}).get("breathers")
+    except (OSError, ValueError):
+        return None
+    if isinstance(v, str):
+        v = [x for x in v.split(",")]
+    if isinstance(v, list):
+        v = [str(x).strip() for x in v if str(x).strip()]
+        return v or None
+    return None
+
+
+def breather_source(ds, override, deck_dir=None):
+    """(breather stems, where they came from): --breather, else the pack's
+    templateRoles.breather, else the deck's own list (deck-state.json `breathers`, for a pack
+    that declares none), else the filename keywords."""
     if override:
-        return set(override)
+        return set(override), "--breather"
     declared = ds.get("templateRoles.breather")
     if isinstance(declared, list) and declared:
-        return set(declared)
+        return set(declared), "the pack's templateRoles.breather"
+    own = state_breathers(deck_dir)
+    if own:
+        return set(own), "deck-state.json breathers"
     # Heuristic fallback — a pack that cares about precision should declare
     # templateRoles.breather in design-system.json instead of relying on this.
     templates = [os.path.splitext(os.path.basename(p))[0]
                 for p in __import__("glob").glob(os.path.join(ds.templates_dir, "*.html"))]
-    return {t for t in templates if any(k in t.lower() for k in BREATHER_KEYWORDS)}
+    return ({t for t in templates if any(k in t.lower() for k in BREATHER_KEYWORDS)},
+            "template names (" + ", ".join(BREATHER_KEYWORDS) + ")")
+
+
+def breather_set(ds, override, deck_dir=None):
+    return breather_source(ds, override, deck_dir)[0]
 
 
 def cadence_violations(rows, thresholds, breathers):
@@ -301,7 +335,8 @@ def main():
         sys.exit("error: '## Slides' table has no data rows to check")
 
     variance, source, vwarn = variance_source(deck_dir, args.variance)
-    breathers = breather_set(ds, args.breather.split(",") if args.breather else None)
+    breathers, bsource = breather_source(ds, [b.strip() for b in args.breather.split(",") if b.strip()]
+                                         if args.breather else None, deck_dir)
     thresholds = THRESHOLDS[variance]
 
     # A storyline fixed in advance can leave no room for a breather: the owner may waive that
@@ -321,7 +356,7 @@ def main():
     if vwarn:
         print(f"  WARN  {vwarn}")
     print(f"VARIANCE={variance} (from {source})  slides={len(rows)}  "
-          f"breather templates considered: {', '.join(sorted(breathers)) or '(none found)'}")
+          f"breather templates considered: {', '.join(sorted(breathers)) or '(none found)'} (from {bsource})")
     if violations:
         for v in violations:
             print(f"  FAIL  {v}")

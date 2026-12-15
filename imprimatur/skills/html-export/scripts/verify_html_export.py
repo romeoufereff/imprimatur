@@ -15,6 +15,10 @@ One chromium, pages reused. Checks:
      animation is observed running on every slide whose transition is not "none".
   4. ?static=1: every slide reports static, carries no motion veil, and matches the reference.
 Exit 0 only when every check passes.
+
+A static deck (assemble_deck.py's plain viewer: one iframe, arrow keys, no transitions) is
+verified the same way except where that viewer has nothing to check: no transition is expected,
+and R / End / Home are not keys of that viewer.
 """
 import argparse
 import io
@@ -63,7 +67,33 @@ def references(browser, deck_dir, files):
     return out
 
 
+PLAIN = {"on": False}       # the deck's index.html is the plain viewer (a static deck)
+
+
+def plain_cfg(idx):
+    """The plain viewer's slide list as a motion-viewer-shaped config (no transitions), or None."""
+    m = re.search(r"const slides = \[(.*?)\];", idx, re.S)
+    if not m or 'id="frame"' not in idx:
+        return None
+    return {"slides": re.findall(r"'([^']+)'", m.group(1)), "transition": {"type": "none"}, "transitions": {}}
+
+
+def mark_frame(page):
+    """Plain viewer: tag the document on stage, so the next one can be told from it."""
+    page.evaluate("() => { const d = document.getElementById('frame').contentDocument; if (d) d.__left = true; }")
+
+
+def plain_loaded(page, timeout=15000):
+    """Plain viewer: the iframe holds a new, loaded slide document with its fonts."""
+    page.wait_for_function("""() => { const d = document.getElementById('frame').contentDocument;
+        return d && !d.__left && d.readyState === 'complete' && !!d.getElementById('slide'); }""", timeout=timeout)
+    page.query_selector("#frame").content_frame().evaluate("document.fonts.ready.then(() => true)")
+
+
 def active_frame(page):
+    if PLAIN["on"]:
+        el = page.query_selector("#frame")
+        return el.content_frame() if el else None
     sid = page.evaluate("""() => { const s = [...document.querySelectorAll('.stage')]
         .find(s => s.style.visibility === 'visible' && s.style.opacity !== '0'); return s ? s.id : null; }""")
     if not sid:
@@ -150,7 +180,14 @@ def wait_counter(page, want, timeout=8000):
     """Poll until the counter shows `want` and the transition is over (one stage left visible)."""
     t0 = time.time()
     while time.time() - t0 < timeout / 1000:
-        if counter(page) == want and page.evaluate(
+        if PLAIN["on"]:
+            if counter(page) == want:
+                try:
+                    plain_loaded(page, timeout=max(1000, int(timeout - (time.time() - t0) * 1000)))
+                    return True
+                except Exception:
+                    return False
+        elif counter(page) == want and page.evaluate(
                 "() => [...document.querySelectorAll('.stage')].filter(s => s.style.visibility === 'visible').length") == 1:
             return True
         page.wait_for_timeout(100)
@@ -184,7 +221,12 @@ def main():
     a = ap.parse_args()
     deck_dir, html = os.path.abspath(a.deck_dir), os.path.abspath(a.html)
     idx = open(os.path.join(deck_dir, "index.html"), encoding="utf-8").read()
-    cfg = json.loads(re.search(r"window\.__DECK\s*=\s*(\{.*?\});\s*</script>", idx, re.S).group(1))
+    m = re.search(r"window\.__DECK\s*=\s*(\{.*?\});\s*</script>", idx, re.S)
+    cfg = json.loads(m.group(1)) if m else plain_cfg(idx)
+    if cfg is None:
+        print("FAIL\n  index.html is neither the motion viewer nor the plain viewer")
+        return 1
+    PLAIN["on"] = not m
     files, trans = cfg["slides"], cfg.get("transitions", {})
     n = len(files)
     fails = []
@@ -219,9 +261,13 @@ def main():
         page.add_style_tag(content="#nav{display:none !important}")
         settle(page)
         maes, seen_anim, steps_ok, step_presses = [], [], True, 0
+        if PLAIN["on"]:
+            plain_loaded(page)
         for i in range(n):
             if i > 0:
                 before = counter(page)
+                if PLAIN["on"]:
+                    mark_frame(page)
                 page.keyboard.press("ArrowRight")
                 anim = cut_animations(page)
                 if not wait_counter(page, before + 1):
@@ -247,27 +293,30 @@ def main():
             if walk_steps(page, "ArrowLeft") < 0:          # back through a stepped slide's steps first
                 back_ok = False
                 fails.append(f"ArrowLeft on slide {before}: a step did not come to rest")
+            if PLAIN["on"]:
+                mark_frame(page)
             page.keyboard.press("ArrowLeft")
             if not wait_counter(page, before - 1):
                 back_ok = False
                 fails.append(f"ArrowLeft on slide {before}: counter is {counter(page)}")
         # keys R / End / Home. The viewer takes no key while a cut is running (into a closing slide
         # it lasts 0.8 s and more), so each jump is waited for, never given a fixed time.
-        page.keyboard.press("r")
-        page.wait_for_timeout(700)
-        page.keyboard.press("End")
-        if not wait_counter(page, n):
-            fails.append(f"End did not reach slide {n}: counter is {counter(page)}")
-        page.keyboard.press("Home")
-        if not wait_counter(page, 1):
-            fails.append("Home did not return to slide 1")
+        if not PLAIN["on"]:        # (the plain viewer has no R / End / Home)
+            page.keyboard.press("r")
+            page.wait_for_timeout(700)
+            page.keyboard.press("End")
+            if not wait_counter(page, n):
+                fails.append(f"End did not reach slide {n}: counter is {counter(page)}")
+            page.keyboard.press("Home")
+            if not wait_counter(page, 1):
+                fails.append("Home did not return to slide 1")
         worst = max(range(n), key=lambda i: maes[i])
         for i, m in enumerate(maes):
             if m > a.max_mae:
                 fails.append(f"slide {i + 1}: MAE {m:.3f} > {a.max_mae}")
         report["motion_pass"] = {"max_mae": round(maes[worst], 4), "worst_slide": worst + 1,
                                  "mae": [round(m, 4) for m in maes], "forward_ok": steps_ok, "back_ok": back_ok,
-                                 "step_presses": step_presses,
+                                 "step_presses": step_presses, "viewer": "plain" if PLAIN["on"] else "motion",
                                  "transition_animations_seen": len(seen_anim) - len(no_anim), "of": len(seen_anim)}
         page.close()
 
@@ -278,8 +327,12 @@ def main():
         page.goto("file://" + html + "?static=1", wait_until="load")
         page.add_style_tag(content="#nav{display:none !important}")
         smae = []
+        if PLAIN["on"]:
+            plain_loaded(page)
         for i in range(n):
             if i > 0:
+                if PLAIN["on"]:
+                    mark_frame(page)
                 page.keyboard.press("ArrowRight")
                 if not wait_counter(page, i + 1):
                     fails.append(f"?static=1 ArrowRight on slide {i}: counter is {counter(page)}")

@@ -960,6 +960,22 @@
   // A stop is an element's centre or an edge of it (`anchors`, written `selector@top` in a scene).
   // An SVG element whose own transform scales or rotates cannot be translated faithfully: it does
   // not travel (api.info.tokens says so).
+  // What MotionPathPlugin rides: a <path> as it is; any other shape (a <line>, a <polyline>, a
+  // <circle>…) as path data in its own units, so `align` to the shape keeps the coordinates. The
+  // plugin reads raw path data from a <path> only: handed a <line> it threw inside GSAP's render
+  // ("reading '0'") and took the whole timeline down (2026-12-14, a lamp told to ride a gate line).
+  // A line is exact (two points); a curve is sampled along its length.
+  function roadPath(road) {
+    var tag = road.tagName.toLowerCase();
+    if (tag === "path") return road;
+    if (tag === "line") {
+      var g = function (n) { return +road.getAttribute(n) || 0; };
+      return "M" + g("x1") + "," + g("y1") + " L" + g("x2") + "," + g("y2");
+    }
+    var L = road.getTotalLength(), n = 48, d = [];
+    for (var i = 0; i <= n; i++) { var q = road.getPointAtLength(L * i / n); d.push((i ? "L" : "M") + q.x.toFixed(2) + "," + q.y.toFixed(2)); }
+    return d.join(" ");
+  }
   function samplePath(pe, sr, k) {
     var L = 0, m = null; try { L = pe.getTotalLength(); m = pe.getScreenCTM(); } catch (e) { return null; }
     if (!L || !m || !sr) return null;
@@ -1110,12 +1126,40 @@
                         { backgroundColor: bg, duration: dur, ease: ease, immediateRender: true }), t0);
     add(gsap.set(el, { outlineStyle: cb.outlineStyle, outlineWidth: cb.outlineWidth, outlineOffset: cb.outlineOffset, outlineColor: cb.outlineColor, immediateRender: false }), t0 + dur);
   }
+  // A turn about a declared origin (2026-12): a decorative shape — a lamp's beam, a dial's needle, a
+  // fan blade — turns from `fromDeg` to the angle it rests at, on the deck's arrival out-ease (no
+  // overshoot). It is written through the CSS `rotate` property, never GSAP's transform model: an
+  // SVG node's own `transform` attribute is left exactly as authored (GSAP would re-serialise it and
+  // drop its native scale — see lockedTransform), and at v = 1 the inline `rotate` and
+  // `transform-origin` go back to what they were, so the end of the turn is the static slide before
+  // any restore. What it shows at second t is a function of t (proxyTween's setter). Nothing that
+  // holds text turns: text is never rotated (the plan refuses it by name; the runtime skips it too).
+  function holdsText(el) {
+    if (/^(text|tspan|textpath|foreignobject)$/i.test(el.tagName) || el.querySelector("text,tspan,textPath,foreignObject")) return true;
+    var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    while (tw.nextNode()) { var h = tw.currentNode.parentElement; if (tw.currentNode.textContent.trim() && !(h && /^(style|script|title|desc)$/i.test(h.tagName))) return true; }
+    return false;
+  }
+  function turnWriter(el, origin, angleAt) {
+    var r0 = el.style.rotate, o0 = el.style.transformOrigin;
+    return function (v) {
+      var a = angleAt(v);
+      if (Math.abs(a) < 1e-6) { el.style.rotate = r0; el.style.transformOrigin = o0; return; }
+      if (origin) el.style.transformOrigin = origin;
+      el.style.rotate = a.toFixed(4) + "deg";
+    };
+  }
+  function turnTween(tl, el, t0, dur, ease, fromDeg, origin) {
+    if (holdsText(el)) { (api.info = api.info || {}).turns = ((api.info || {}).turns || []).concat([{ skipped: "holds text: text is never rotated" }]); return; }
+    remember(el);
+    proxyTween(tl, t0, dur, ease, turnWriter(el, origin, function (v) { return fromDeg * (1 - v); }));
+  }
   function addBeat(gsap, tl, beat, cfg) {
     var els = beat._els || resolve(beat.sel);
     if (!els.length) return 0;
     // (never on an emphasis: a locked icon inside the focal element would vanish and fade back at the point)
     if (beat.effect !== "draw" && beat.effect !== "travel" && beat.effect !== "count-up" && beat.effect !== "pulse" &&
-        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify)$/.test(beat.effect)) {
+        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify|turn)$/.test(beat.effect)) {
       var locked = els.filter(lockedTransform);
       if (locked.length) {
         var atL = Math.max(0, +beat.at || 0), durL = Math.max(0.1, +beat.dur || 0.4), stL = els.length > 1 ? Math.max(0, +beat.stagger || 0) : 0;
@@ -1368,6 +1412,9 @@
         });
         break;
       }
+      case "turn":       // a decorative shape turns to its rest about `origin` (2026-12): see turnTween()
+        els.forEach(function (el, i) { turnTween(tl, el, when(i), dur, cfg.ease, +beat.fromDeg || 0, typeof beat.origin === "string" ? beat.origin : null); });
+        break;
       case "solidify":   // outline → solid (2026-12): see solidify()
         els.forEach(function (el, i) { solidify(gsap, tl, el, when(i), dur, ease, +beat.strokeWidth || 3); });
         break;
@@ -1400,11 +1447,16 @@
             road.parentNode.insertBefore(tk, road.nextSibling); created.push(tk);
             var ta = at, ride = Math.max(0.3, +beat.dur || 0.8);
             tl.fromTo(tk, { scale: 0, opacity: 0, transformOrigin: "50% 50%" }, { scale: 1, opacity: 1, duration: 0.25, ease: cfg.ease, immediateRender: true }, ta);
-            tl.to(tk, { motionPath: { path: road, align: road, alignOrigin: [0.5, 0.5] }, duration: ride, ease: beat.ease || cfg.move }, ta + 0.25);
+            tl.to(tk, { motionPath: { path: roadPath(road), align: road, alignOrigin: [0.5, 0.5] }, duration: ride, ease: beat.ease || cfg.move }, ta + 0.25);
             ta += 0.25 + ride;
             (beat._visits || (Array.isArray(beat.onVisit) ? beat.onVisit.map(function (v) { return v ? resolve(v) : null; }) : [])).forEach(function (v) {
               (v || []).forEach(function (el) { remember(el);
-                if (beat.visitEffect === "spring" && cfg.textScale) tl.fromTo(el, { opacity: 0, scale: 0.3, transformOrigin: "50% 50%" }, { opacity: own(el), scale: 1, duration: 0.4, ease: cfg.ease, immediateRender: true }, ta - 0.05);
+                // an icon placed and sized by its own transform (translate(…) scale(…)) arrives by opacity
+                // alone: a scale or a y on it is written through GSAP's transform model, which dropped its
+                // native scale (2026-12-14: a station icon sprang in at half its size and the timeline
+                // ended there)
+                if (beat.visitEffect === "spring" && lockedTransform(el)) tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: 0.4, ease: cfg.ease, immediateRender: true }, ta - 0.05);
+                else if (beat.visitEffect === "spring" && cfg.textScale) tl.fromTo(el, { opacity: 0, scale: 0.3, transformOrigin: "50% 50%" }, { opacity: own(el), scale: 1, duration: 0.4, ease: cfg.ease, immediateRender: true }, ta - 0.05);
                 else if (beat.visitEffect === "spring") tl.fromTo(el, { opacity: 0, y: "+=10" }, { opacity: own(el), y: "-=10", duration: 0.4, ease: cfg.ease, immediateRender: true }, ta - 0.05);
                 else tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: 0.35, ease: cfg.ease, immediateRender: true }, ta); }); });
             if (beat.end !== "stay") tl.to(tk, { opacity: 0, scale: 0.6, duration: 0.3, ease: "power2.in" }, ta + 0.1);
@@ -1491,7 +1543,8 @@
             // what the visit brings into existence; hidden from build (immediateRender) until the token reaches it.
             // visitEffect "spring": scale 0.3 → 1 with the fade, power3.out — the token leaves the node behind.
             visits[w.k].forEach(function (el) { remember(el); var o = own(el);
-              if (springIn) { var b1 = base(gsap, el);
+              if (springIn && lockedTransform(el)) tl.fromTo(el, { opacity: 0 }, { opacity: o, duration: 0.4, ease: cfg.ease, immediateRender: true }, t - 0.05);   // (its own transform: opacity alone, as above)
+              else if (springIn) { var b1 = base(gsap, el);
                 if (cfg.textScale) tl.fromTo(el, { opacity: 0, scale: 0.3, x: b1.x, y: b1.y, transformOrigin: "50% 50%" }, { opacity: o, scale: 1, x: b1.x, y: b1.y, duration: 0.4, ease: cfg.ease, immediateRender: true }, t - 0.05);
                 else tl.fromTo(el, { opacity: 0, x: b1.x, y: b1.y + 10 }, { opacity: o, x: b1.x, y: b1.y, duration: 0.4, ease: cfg.ease, immediateRender: true }, t - 0.05);
               } else tl.fromTo(el, { opacity: 0 }, { opacity: o, duration: 0.35, ease: cfg.ease, immediateRender: true }, t + 0.05); });
@@ -1781,6 +1834,19 @@
           var b0 = base(gsap, el);
           tl.fromTo(el, { x: b0.x, y: b0.y }, { x: b0.x + (tx - cx) * f, y: b0.y + (ty - cy) * f, duration: legS, ease: "sine.inOut",
                                                  yoyo: true, repeat: -1, repeatDelay: pauseS, immediateRender: false }, Math.max(0, +b.delay || 0) + i * Math.max(0, +b.stagger || 0));
+        });
+        break;
+      }
+      case "search": {    // a scene's loop: a turned shape sweeps a little either side of its rest and back, for as long as the slide is open
+        var perS = Math.max(0.6, (+b.dur || 2600) / 1000), deg = Math.min(15, Math.abs(+b.deg || 6));
+        b._els = (b._els || resolve(b.sel)).filter(function (el) { return !holdsText(el); });
+        b._els.forEach(function (el, i) {
+          remember(el);
+          // one period: rest → +deg → rest → −deg → rest, a sine of the loop's own time (seekable, and
+          // at rest at every period boundary, so leaving the slide at any moment restores to the static angle)
+          var px = {}, cur = 0, write = turnWriter(el, typeof b.origin === "string" ? b.origin : null, function (v) { return deg * Math.sin(v * 2 * Math.PI); });
+          Object.defineProperty(px, "v", { get: function () { return cur; }, set: function (v) { cur = v; write(v); } });
+          tl.fromTo(px, { v: 0 }, { v: 1, duration: perS, ease: "none", repeat: -1, immediateRender: false }, Math.max(0, +b.delay || 0) + i * Math.max(0, +b.stagger || 0));
         });
         break;
       }

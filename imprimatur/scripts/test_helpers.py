@@ -22,6 +22,8 @@
   qa               sampled gradient-contrast FAILs count into the slide verdict and
                    total_failures on a whole-deck run, report-only in a --files chunk run
                    (2026-10-06: a slide carried fail:true rows and still reported pass:true).
+                   A computed contrast FAIL (flat background) counts in a --files chunk run
+                   too (2026-12-14: a chunk passed with amber eyebrows at 2.67:1 and 2.86:1).
 
 Usage:  python3 scripts/test_helpers.py
 """
@@ -53,6 +55,7 @@ def main():
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  {detail[:300]}" if detail and not ok else ""))
 
     ds = load()
+    COVER = ds.pick_template("cover") or "01-cover"   # the pack's own cover stem (01-title on minimalist and game-studio)
     with tempfile.TemporaryDirectory() as tmp:
         deck = os.path.join(tmp, "deck")
         os.makedirs(deck)
@@ -60,7 +63,7 @@ def main():
             "<style>/* deck override */ .deck-test-marker{color:inherit}</style>")
 
         # ── new_slide.py ──
-        p = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", deck, "--template", "01-cover",
+        p = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", deck, "--template", COVER,
                  "--n", "1", "--slug", "cover"])
         out = p.stdout
         check("new_slide: exits 0", p.returncode == 0, p.stderr)
@@ -73,7 +76,7 @@ def main():
         v = run([os.path.join(HERE, "validate.py"), slide])
         check("new_slide: overridden slide still passes validate.py (head additions tolerated)",
               v.returncode == 0, v.stdout + v.stderr)
-        p2 = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", deck, "--template", "01-cover",
+        p2 = run([os.path.join(HERE, "new_slide.py"), "--deck-dir", deck, "--template", COVER,
                   "--n", "1", "--slug", "cover", "--force", "--body"])
         check("new_slide: --body prints the body region", "<body" in p2.stdout)
 
@@ -180,9 +183,9 @@ def main():
         ls = os.path.join(HERE, "log_slide.py")
         for n in (1, 6, 7):
             open(os.path.join(deck, f"{n:02d}-t{n}.html"), "w").write("<html></html>")
-            run([ls, "--deck-dir", deck, "--n", str(n), "--template", "01-cover", "--visual", "none",
+            run([ls, "--deck-dir", deck, "--n", str(n), "--template", COVER, "--visual", "none",
                  "--focal", f"focal {n}", "--title", "T"])
-        run([ls, "--deck-dir", deck, "--n", "6", "--template", "01-cover", "--visual", "none",
+        run([ls, "--deck-dir", deck, "--n", "6", "--template", COVER, "--visual", "none",
              "--focal", "focal 6", "--deviation", "dev six"])
         run([ls, "--deck-dir", deck, "--decision", "accent=primary"])
         p = run([ls, "--deck-dir", deck, "--summary", "--slides", "6-8"])
@@ -197,7 +200,7 @@ def main():
         def dev_lines():
             dd = open(os.path.join(deck, "design-decisions.md"), encoding="utf-8").read()
             return [l for l in dd.splitlines() if l.startswith("- 06:")]
-        base = [ls, "--deck-dir", deck, "--n", "6", "--template", "01-cover", "--visual", "none",
+        base = [ls, "--deck-dir", deck, "--n", "6", "--template", COVER, "--visual", "none",
                 "--focal", "focal 6"]
         p = run(base + ["--deviation", "dev six rewritten"])
         check("log_slide: re-logging with --deviation replaces slide 06's latest line (still one line)",
@@ -230,7 +233,7 @@ def main():
         st = {s["n"]: s for s in json.load(open(os.path.join(deck, "deck-state.json")))["slides"]}
         check("log_slide: --n 6 --status approved alone changes only the status, in both files",
               p.returncode == 0 and before and row(6) == before.replace("| written |", "| approved |")
-              and st[6]["status"] == "approved" and st[6]["template"] == "01-cover" and st[6]["visual"] == "none",
+              and st[6]["status"] == "approved" and st[6]["template"] == COVER and st[6]["visual"] == "none",
               (p.stderr[-300:], before, row(6), st.get(6)))
         open(os.path.join(deck, "09-t9.html"), "w").write("<html></html>")
         p = run([ls, "--deck-dir", deck, "--n", "9", "--status", "approved"])
@@ -316,6 +319,32 @@ def main():
               f"chunk gc={e2.get('gradient_contrast_fails')} failures={e2.get('failures')} "
               f"vs whole-deck failures={e.get('failures')}")
         os.remove(grad)
+
+        # ── qa.py: a computed contrast FAIL gates a --files chunk run too ──
+        # An eyebrow in an amber like the game-studio pack's support-1, 20 px bold on white:
+        # about 2.9:1 against the 3:1 large-text floor, beside the same eyebrow in black. The
+        # two slides differ only in that colour, so the amber one must carry exactly its
+        # contrast FAIL more (the copied slide may fail other checks here: fonts, a collision).
+        # Written as rgb() so the engine's hex lint has nothing to account for.
+        def eyebrow_slide(name, rgb):
+            div = ('<div style="position:absolute;left:200px;top:300px;background:rgb(255,255,255);'
+                   f'color:rgb({rgb});font-size:20px;font-weight:700">05 — Roadmap</div>')
+            path = os.path.join(deck, name)
+            open(path, "w", encoding="utf-8").write(
+                re.sub(r'(<div\b[^>]*id="slide"[^>]*>)', lambda m: m.group(1) + div, html, count=1))
+            return path
+        made = [eyebrow_slide("03-low.html", "209,138,0"), eyebrow_slide("04-ok.html", "0,0,0")]
+        p3 = run([qa, "--deck-dir", deck, "--files", "03-low.html", "04-ok.html", "--json", "--no-cache"])
+        data3 = json.loads(p3.stdout) if p3.stdout.strip().startswith("{") else {}
+        rc3 = data3.get("render_checks") or {}
+        low_e, ok_e = rc3.get("03-low.html") or {}, rc3.get("04-ok.html") or {}
+        cf = [c for c in low_e.get("contrast_fails") or [] if "Roadmap" in (c.get("text") or "")]
+        check("qa: --files chunk run counts a computed contrast FAIL below the floor (the amber eyebrow)",
+              cf and low_e.get("failures", 0) == ok_e.get("failures", 0) + len(low_e.get("contrast_fails") or [])
+              and low_e.get("pass") is False,
+              f"contrast_fails={cf} failures low={low_e.get('failures')} control={ok_e.get('failures')}")
+        for path in made:
+            os.remove(path)
 
     # ── new_slide.py + cobrand: a bad declaration stops BEFORE the copy (no browser) ──
     # The applied-and-measured half is run_evals.py cobrand (validate_all.sh, browser stage).

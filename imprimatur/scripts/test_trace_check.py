@@ -71,6 +71,16 @@ def main():
             "<p>First release in 5 days</p><blockquote>“We stopped porting fixes by hand”</blockquote>"
             "<p>01</p><p>02</p><p>1200 tickets, 12 FTE</p>",
         ])
+        # 2026-12-14 (game-studio example deck): a short month name and a day marker were reported
+        # with no source; a month or a day the notes do not hold still is
+        days = deck(tmp, "days", ["<p>Jul 2026: the head of operations. Back on day 7.</p>",
+                                  "<p>Sept 2026, and day 9</p>"])
+        open(os.path.join(days, "Input", "source-notes.md"), "a", encoding="utf-8").write("- Day-7 return 46 % against a genre benchmark of 28 %.\n")
+        r = trace_check.trace(days, Pack())
+        check("a short month name is the source's month (Jul 2026 = July 2026), and 'day 7' is the source's Day-7, not the figure 7",
+              ("01", "Jul 2026") not in texts(r["no_source"]) and not any(t[0] == "01" for t in texts(r["no_source"])), texts(r["no_source"]))
+        check("a month and a day the sources do not hold are still reported (Sept 2026, day 9)",
+              ("02", "Sept 2026") in texts(r["no_source"]) and any(t[0] == "02" and "9" in t[1] for t in texts(r["no_source"])), texts(r["no_source"]))
         r = trace_check.trace(good, Pack())
         check("figures, a week inside a source range, the end of '3-5 days', a shorter date and a "
               "quote are all found; step numbers are not values",

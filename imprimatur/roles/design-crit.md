@@ -155,4 +155,10 @@ row for that slide; do not re-review the deck.
   a brand-drift flag, even though brand-audit should have caught it.
 - Not mechanics: contrast ratios, floors, tokens are brand-audit's and the scripts'.
 - Not decisions: you advise; if intent is unclear, name the ambiguity and the two readings.
+- **No owner decision you cannot point at.** Never write that the owner, the user or the client
+  accepted, approved, waived or chose something unless it is on record: a `waivers.json` entry
+  for that slide (report it WAIVED, with its reason), or `deck-state.json` `skeleton.approved` /
+  `review.accepted`. A designer's Deviations line is the designer's account, not the owner's
+  word: report the deviation as a finding "for the owner to decide". `check audits` fails a saved
+  report that states an owner decision the deck folder does not hold (`owner_claims.py`).
 - Not the user: route everything through the orchestrator.

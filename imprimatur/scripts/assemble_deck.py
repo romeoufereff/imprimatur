@@ -382,7 +382,13 @@ def main():
     if args.check_offline:
         sys.exit(check_offline(deck_dir, slide_files))
 
-    title = args.title or state.get("deck") or "Untitled Deck"
+    # ONE title for index.html and deck-metadata.json (2026-12-14: the viewer took deck-state's
+    # `deck` or "Untitled Deck" while the metadata took the brief's H1, and a deck whose state
+    # names none opened as "Untitled Deck"): --title, else a title the metadata already carries
+    # (one set by --title stays), else deck-state's `deck`, else the brief's H1.
+    _prev = (load_json(os.path.join(deck_dir, "deck-metadata.json"), {}) or {}).get("title")
+    title = (args.title or (_prev if _prev and _prev != "Untitled Deck" else None) or state.get("deck")
+             or parse_intake(os.path.join(deck_dir, "deck-brief.md")).get("title") or "Untitled Deck")
 
     # index.html — plain viewer, or the two-stage motion viewer when deck AND pack both say so
     try:
@@ -437,7 +443,7 @@ def main():
     intake = parse_intake(os.path.join(deck_dir, "deck-brief.md"))
 
     meta = dict(existing)  # preserve unknown/legacy fields verbatim
-    meta["title"] = args.title or existing.get("title") or intake.get("title") or title
+    meta["title"] = title
     for k in ("client", "engagement", "audience", "deck_type"):
         if intake.get(k):
             meta[k] = intake[k]

@@ -55,7 +55,7 @@ def main():
         if os.path.isdir(ds.fonts_dir):
             shutil.copytree(ds.fonts_dir, os.path.join(deck_dir, "fonts"))
 
-        clean_path = os.path.join(ds.templates_dir, "01-cover.html")
+        clean_path = os.path.join(ds.templates_dir, (ds.pick_template("cover") or "01-cover") + ".html")
         clean = open(clean_path, encoding="utf-8").read()
 
         # ── Case 1: clean slide -> STATIC PASS, fast (no browser) ──

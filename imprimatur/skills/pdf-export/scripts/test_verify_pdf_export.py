@@ -31,11 +31,23 @@ FIXTURES = os.path.join(HERE, "fixtures")
 SLIDES = [("alpha.html", "01-alpha.html"), ("beta.html", "02-beta.html")]
 
 
+def _canvas():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "scripts"))
+    import ds_config
+    return ds_config.load().canvas
+
+
 def make_deck(root, state=True):
     deck = os.path.join(root, "deck")
     os.makedirs(deck)
+    # The fixtures are drawn at 1920×1080; the verifier expects the ACTIVE pack's canvas, so
+    # the slide box is set to that canvas (a 1280×720 pack failed every size check, 2026-12-15).
+    cw, ch = _canvas()
     for src, dst in SLIDES:
-        shutil.copy(os.path.join(FIXTURES, src), os.path.join(deck, dst))
+        html = open(os.path.join(FIXTURES, src), encoding="utf-8").read()
+        html = html.replace("#slide { position: relative; width: 1920px; height: 1080px;",
+                            f"#slide {{ position: relative; width: {cw}px; height: {ch}px;", 1)
+        open(os.path.join(deck, dst), "w", encoding="utf-8").write(html)
     if state:
         json.dump({"deck": "PDF verify fixture",
                    "slides": [{"n": i, "file": dst, "status": "approved"}

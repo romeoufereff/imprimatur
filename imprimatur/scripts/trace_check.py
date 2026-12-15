@@ -35,6 +35,19 @@ DEFAULT_LABELS = ["proposed", "provisional", "assumption", "assumed"]
 
 WEEK_RE = re.compile(r"(?<![\w-])(?:[Ww](?:ee)?[Kk]s?\.?\s?|W)(\d{1,2})"
                      r"(?:\s?(?:[–—-]|to)\s?(?:(?:[Ww](?:ee)?[Kk]s?\.?\s?|W))?(\d{1,2}))?(?![\w])")
+# "day 7", "Day-7", "days 3–5": a point in a playtest or a schedule, like a week marker — not
+# the figure 7 (2026-12-14: "Back on day 7" was reported unsourced against "Day-7 return 46 %")
+DAY_RE = re.compile(r"(?<![\w-])[Dd]ays?[\s-]?(\d{1,3})(?:\s?(?:[–—-]|to)\s?(\d{1,3}))?(?![\w])")
+# a month is the same month however it is written ("Mar 2027" on a timeline, "March 2027" in the notes)
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+MONTH_RE = re.compile(r"\b(" + "|".join(m[:3] + "(?:" + m[3:] + ")?" if len(m) > 3 else m for m in MONTHS) + r"|sept)\.?(?![a-z])", re.I)
+
+
+def month3(text):
+    """Every month name in `text` as its first three letters, lower case ("March 2027" → "mar 2027")."""
+    return MONTH_RE.sub(lambda m: m.group(1)[:3].lower(), text or "")
+
+
 # "3-5 days" holds two numbers; the figure pattern would see only the first
 RANGE_RE = re.compile(r"(?<![\w.,\-/])((?:[€$£])?\d{1,3}(?:[.,]\d+)?)\s?[–—-]\s?(?=\d{1,3}(?:[.,]\d+)?(?![\d\-/]))")
 
@@ -48,11 +61,15 @@ def labels_in(text, words):
     return [w for w in words if re.search(r"(?<!\w)" + re.escape(w) + r"s?(?!\w)", text, re.I)]
 
 
-def values_in(text):
-    """([(display, norm)] figures, [(display, [week numbers])] week markers) in one text."""
+def values_in(text, days=None):
+    """([(display, norm)] figures, [(display, [week numbers])] week markers) in one text. Day
+    markers ("day 7", "Day-7") are taken out of the figures the same way, into `days` when given."""
     text = text.replace(fr.MARK, "")
     weeks = [(m.group(0), [int(g) for g in m.groups() if g]) for m in WEEK_RE.finditer(text)]
     rest = WEEK_RE.sub(lambda m: " " * len(m.group(0)), text)     # "Week 12" is not the figure 12
+    if days is not None:
+        days.extend((m.group(0), [int(g) for g in m.groups() if g]) for m in DAY_RE.finditer(rest))
+    rest = DAY_RE.sub(lambda m: " " * len(m.group(0)), rest)      # nor is "day 7" the figure 7
     figures = fr.figures_in(RANGE_RE.sub(r"\1 to ", rest))
     # "01", "02": the numbering of steps and sections, not a value
     return [(d, n) for d, n in figures if not re.fullmatch(r"0\d", d)], weeks
@@ -98,22 +115,25 @@ def read_sources(deck_dir, words):
             else:
                 table_head = None
             context = " ".join([line, table_head or ""] + list(headings.values()))
-            figures, weeks = values_in(line)
-            covered = set()
+            day_marks = []
+            figures, weeks = values_in(line, day_marks)
+            covered, days = set(), set()
             for _, ns in weeks:
                 covered.update(range(min(ns), max(ns) + 1))     # "weeks 4–8" holds week 6
-            lines.append({"where": f"{name}:{no}", "figures": figures, "weeks": covered,
+            for _, ns in day_marks:
+                days.update(range(min(ns), max(ns) + 1))
+            lines.append({"where": f"{name}:{no}", "figures": figures, "weeks": covered, "days": days,
                           "tentative": bool(labels_in(context, words))})
     return {"files": found, "lines": lines, "plain": _plain("\n".join(texts))}
 
 
 def _figure_hits(display, norm, sources):
     is_date = any(rx.fullmatch(display) for rx in fr.DATE_RES)
-    words = set(fr.norm_text(display).split())
+    words = set(fr.norm_text(month3(display)).split())
     hits = []
     for line in sources["lines"]:
         for d, n in line["figures"]:
-            if figures_match(norm, n) or (is_date and words <= set(fr.norm_text(d).split())):
+            if figures_match(norm, n) or (is_date and words <= set(fr.norm_text(month3(d)).split())):
                 hits.append(line)
                 break
     return hits
@@ -141,7 +161,13 @@ def trace(deck_dir, ds=None):
                                            "source": hits[0]["where"]})
 
         for chunk in slide["chunks"]:
-            figures, weeks = values_in(chunk)
+            day_marks = []
+            figures, weeks = values_in(chunk, day_marks)
+            for display, numbers in day_marks:
+                for n in numbers:
+                    if ("day", n) not in seen:
+                        seen.add(("day", n))
+                        judge("day", display, [ln for ln in sources["lines"] if n in ln["days"]])
             for display, norm in figures:
                 if ("figure", norm) not in seen:
                     seen.add(("figure", norm))

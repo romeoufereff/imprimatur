@@ -63,7 +63,7 @@ COMMON = {"id", "role", "sel", "at", "dur", "stagger", "n", "order", "from", "ea
           "parallax", "followThrough"}
 PAINTS = [   # (class, regex over a runtime case body)
     ("opacity", r"\bopacity\s*:"), ("translate", r"\b[xy]\s*:"), ("top", r"\btop\s*:"), ("scale", r"\bscale[XY]?\s*(?::|=(?!=))"),
-    ("rotate", r"\brotation\s*:"), ("filter", r"\bfilter\s*:"), ("clip", r"\bclipPath\s*:"), ("text", r"textContent\s*=(?!=)"),
+    ("rotate", r"\brotation\s*:|\.style\.rotate\s*="), ("filter", r"\bfilter\s*:"), ("clip", r"\bclipPath\s*:"), ("text", r"textContent\s*=(?!=)"),
     ("dom", r"createElement(?:NS)?\("), ("stroke", r"strokeDash"), ("background", r"backgroundPosition\s*:"),
     ("text-stroke", r"WebkitTextStroke"), ("geometry", r"baseVal\.value"),      # an SVG shape's own width / height / x / y
     ("fill", r"\bfillOpacity\s*:|\bbackgroundColor\s*:"),                       # a shape's fill or a box's background repainted every frame
@@ -71,7 +71,7 @@ PAINTS = [   # (class, regex over a runtime case body)
 HIGH, MEDIUM = {"filter", "text", "dom"}, {"clip", "stroke", "scale", "top", "background", "text-stroke", "geometry", "fill"}
 # a case that hands its work to a helper is read through it (the chart gestures are one line each in addBeat)
 HELPERS = {"followThrough(": "followThrough", "nudge(": "nudge", "growBar(": "growBar", "strokeReveal(": "strokeReveal",
-           "tokenTravel(": "tokenTravel", "sweepRing(": "sweepRing", "solidify(": "solidify"}
+           "tokenTravel(": "tokenTravel", "sweepRing(": "sweepRing", "solidify(": "solidify", "turnTween(": "turnWriter"}
 SHAPE_ROLES = {"bar", "arc", "connector", "svg-card", "image", "chartBlock", "scene", "visit", "chart-mark", "chart-note", "chart-frame"}
 
 

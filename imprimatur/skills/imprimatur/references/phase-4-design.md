@@ -40,8 +40,11 @@ Chunk agents then run in parallel without needing each other's output.
    (max repeats, adjacent repeat on `high`, min visual slides, breather cadence, hero moment)
    until it says PASS. A storyline fixed in advance that cannot take a breather: the owner can
    waive that one rule (`plan.cadence`, `taste-dials.md` § VARIANCE); never waive it yourself. The pack declares its breather templates (`templateRoles.breather` in
-   `design-system.json`; `pack_brief.py` prints them) — pass `--breather <stems>` only for a
-   pack that does not. This replaces the designer's old "rhythm check" and design-crit's
+   `design-system.json`; `pack_brief.py` prints them). For a pack that does not, write the
+   deck's breather stems into `deck-state.json` → `"breathers": ["<stem>", …]` (a divider,
+   big-idea, big-stat or quote-shaped template of that pack); `plan_check.py` and
+   `imprimatur check plan` both read it, so the gate sees the plan you checked (a
+   `--breather` flag lasts one run). This replaces the designer's old "rhythm check" and design-crit's
    manual tally.
    **Rotate the breathers.** A deck with two breather slots uses two *different* breather
    templates, and a `high`-variance deck never reuses the breather the previous deck for

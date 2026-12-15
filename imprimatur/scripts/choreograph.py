@@ -252,6 +252,15 @@ TEXT_TRANSFORM_GESTURES = {"slam", "rise-rotate"}
 # inside a slide. corporate / premium take a crossfade instead (the viewer also drops the 2 %
 # scale-in of light-leak and the 6 % scale-out of push-depth when the deck may not scale text).
 STAGE_SCALE_TRANSITIONS = {"zoom-blur", "zoom-through"}
+# A calm personality (premium) also takes no cut that blurs or dims the text on the way: a
+# whip-pan sweeps both stages through a 12 px blur, a push-depth darkens the slide being left to
+# 70 % under the one arriving. Both reached a premium deck through the brief's Link (`but`,
+# `new-act`) or a template override; on the minimalist example deck (2026-12-14) the owner
+# replaced each by hand — the push-depths by a push, the whip-pan by a crossfade — so that is
+# what premium now plans and plays. corporate keeps both: its decks played them through every
+# release since 1.6 with no such request. The deck may still name any cut for one slide in
+# deck-state.json; it is calmed the same way.
+CALM_CUTS = {"premium": {"whip-pan": "crossfade", "push-depth": "push"}}
 QUICK_TITLE_S = 0.35     # a hero slide's title on a calm gesture: on screen by 0.5 s (0.15 s offset + this)
 # The hook on every slide (2026-12). Measured on the house templates: the title was readable later
 # than 0.5 s on 46 of 69 ordinary slides (median 0.65 s, latest 1.35 s), for two reasons — it
@@ -300,10 +309,11 @@ def language_of(m):
 
 def calm_transition(transition, lang):
     """The cut a deck may actually play: a whole-stage zoom becomes a crossfade where the
-    personality does not let text scale."""
+    personality does not let text scale, and a calm personality (CALM_CUTS) swaps the cuts that
+    blur or dim text for the plain ones."""
     if transition in STAGE_SCALE_TRANSITIONS and not lang.get("textScale"):
         return "crossfade"
-    return transition
+    return CALM_CUTS.get(lang.get("name"), {}).get(transition, transition)
 
 
 def hero_slides(slides):
@@ -2296,6 +2306,45 @@ RESOLVE_JS = r"""
 }
 """
 
+# The selectors a scene asks to TURN (a `turn` beat, a `search` loop) that hold text: text is never
+# rotated, so such a turn is refused by name (motion.js skips it too).
+HOLDS_TEXT_JS = r"""
+(sels) => {
+  const root = document.getElementById('slide'); if (!root) return [];
+  const texty = el => { if (/^(text|tspan|textpath|foreignobject)$/i.test(el.tagName) || el.querySelector('text,tspan,textPath,foreignObject')) return true;
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    while (tw.nextNode()) { const h = tw.currentNode.parentElement; if (tw.currentNode.textContent.trim() && !(h && /^(style|script|title|desc)$/i.test(h.tagName))) return true; }
+    return false; };
+  return sels.filter(s => { try { return Array.from(root.querySelectorAll(s)).some(texty); } catch (e) { return false; } });
+}
+"""
+TURN_EFFECTS = ("turn",)          # scene beats that rotate an element
+TURN_MAX_DEG = 180
+
+
+def turn_selectors(scene):
+    """The selectors a scene turns: `turn` beats and `search` loops."""
+    out = [b.get("sel") for b in scene.get("beats") or [] if isinstance(b, dict) and b.get("effect") in TURN_EFFECTS]
+    out += [b.get("sel") for b in scene.get("idle") or [] if isinstance(b, dict) and b.get("effect") == "search"]
+    return sorted({x for x in out if isinstance(x, str)})
+
+
+def turn_refusal(b, texty):
+    """Why a `turn` beat (or a `search` loop) cannot play, or None."""
+    if b.get("sel") in (texty or ()):
+        return f"`{b.get('sel')}` holds text, and text is never rotated: turn the shape alone (a <g> of paths without its label)"
+    if b.get("effect") == "turn":
+        try:
+            deg = float(b.get("fromDeg"))
+        except (TypeError, ValueError):
+            return "no `fromDeg`: give the angle it turns from, in degrees (its rest is 0)"
+        if not deg or abs(deg) > TURN_MAX_DEG:
+            return f"`fromDeg` {b.get('fromDeg')} is not a turn: a non-zero angle within ±{TURN_MAX_DEG}°"
+    if b.get("origin") is not None and not isinstance(b.get("origin"), str):
+        return "`origin` is a CSS transform-origin string (\"1412px 414px\", in the SVG's own units for an SVG element)"
+    return None
+
+
 DIRECTOR_FILE = "director.json"
 
 
@@ -2356,18 +2405,32 @@ def scene_selectors(scene):
 # during the entrance (the end of the entrance is the static slide; seek = play there), never a
 # scale, a rotation or a fade, never in the static render, the PDF / PPTX export or reduced motion
 # (the runtime does not start in those). Anything else a scene asks to loop is refused, by name.
-SCENE_IDLE = ("shuttle",)
+# `search` (2026-12): a shape that turned to its rest sweeps a few degrees either side of it and back
+# (a lamp's beam searching), a sine of the loop's own time, at rest at every period boundary; never
+# on anything that holds text.
+SCENE_IDLE = ("shuttle", "search")
 
 
-def scene_idle(scene, conv):
+def scene_idle(scene, conv, texty=None):
     """→ (idle entries in spec form, refused [(effect, why)])."""
     out, refused = [], []
     for b in scene.get("idle") or []:
         if not isinstance(b, dict):
             continue
         if b.get("effect") not in SCENE_IDLE:
-            refused.append((b.get("effect"), "a scene may loop `shuttle` only (translate an element to a target and back); "
-                                             "a loop that scales, rotates or fades is refused"))
+            refused.append((b.get("effect"), "a scene may loop `shuttle` (translate an element to a target and back) or "
+                                             "`search` (a shape turns a few degrees either side of its rest); "
+                                             "a loop that scales or fades is refused"))
+            continue
+        if b.get("effect") == "search":
+            why = turn_refusal(b, texty)
+            if why:
+                refused.append(("search", why))
+                continue
+            nb = dict(b)
+            sel = conv(b.get("sel"))
+            nb["sel"] = sel[0] if isinstance(sel, list) and len(sel) == 1 else sel
+            out.append(nb)
             continue
         nb = {k: v for k, v in b.items() if k not in ("sel", "to")}
         sel = conv(b.get("sel"))
@@ -2385,7 +2448,7 @@ def scene_idle(scene, conv):
     return out, refused
 
 
-def apply_scene(spec, scene, resolved, d_base, carried=None):
+def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
     """Merge a director scene into an auto spec. `keep` roles stay as the opening (eyebrow, title,
     the side panel…); every other auto beat is replaced by the scene's beats, which start when
     the kept beats are done and run on their own clock (a story takes the time it takes).
@@ -2395,7 +2458,9 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
     (then the director owns it). Without it, a carried element no scene beat names had no beat
     at all: entered by a jump, or with reduced motion, it sat on stage from frame 0 while the
     scene built (1.9.1). It does not move the scene's start: that is still set by the kept roles."""
-    keep = set(scene.get("keep") or ["eyebrow", "title", "subtitle"])
+    # `keep` names the auto roles that stay; an empty list keeps none (until 2026-12-14 `[]` read as
+    # "not given" and kept the default roles, so a director asked for `["title"]` to get less)
+    keep = set(scene["keep"]) if isinstance(scene.get("keep"), list) else {"eyebrow", "title", "subtitle"}
     kept = [b for b in spec["beats"] if b["role"] in keep and b["role"] != "emphasis"]
     kept_end = max((b["at"] + b["dur"] + b.get("stagger", 0) * max(0, b.get("n", 1) - 1) for b in kept), default=0.0)
     t0 = round(kept_end * 0.6 + float(scene.get("offset", 0.0)), 3)
@@ -2426,6 +2491,11 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
 
     beats = list(kept)
     for i, b in enumerate(scene.get("beats", [])):
+        if b.get("effect") in TURN_EFFECTS:
+            why = turn_refusal(b, texty)
+            if why:
+                spec.setdefault("_beat_refused", []).append((b.get("id") or f"d{i + 1}", b.get("effect"), why))
+                continue
         nb = dict(b)
         nb["id"] = b.get("id") or f"d{i + 1}"
         nb["role"] = b.get("role", "scene")
@@ -2495,7 +2565,7 @@ def apply_scene(spec, scene, resolved, d_base, carried=None):
         spec["emphasis"] = {"sel": sel if isinstance(sel, str) else sel[0], "from": "director"}
         total = max(total, beats[-1]["at"] + span(beats[-1]))
     spec["beats"] = beats
-    loops, refused = scene_idle(scene, conv)
+    loops, refused = scene_idle(scene, conv, texty)
     if loops:
         spec["idle"] = list(spec.get("idle") or []) + loops
     if refused:
@@ -2552,19 +2622,42 @@ def _words(s):
     return {w for w in re.findall(r"[a-z0-9%€$]{3,}", (s or "").lower())}
 
 
+# Words that say nothing about WHICH element the brief means. They counted as overlap: on the
+# minimalist example deck (2026-12-14) "The March – August listening bar; nothing else competes
+# with it" met the title "Six months of listening redraws…" on {the, listening} = 2/8, exactly
+# the 0.25 bar, and the title was recorded as the emphasis of a slide whose point is a bar.
+EMPHASIS_STOP = {"the", "and", "with", "for", "its", "this", "that", "then", "than", "from", "into", "onto",
+                 "over", "are", "was", "were", "has", "have", "had", "not", "nothing", "else", "all", "any",
+                 "our", "their", "them", "they", "there", "which", "what", "when", "where", "who", "will",
+                 "would", "should", "can", "could", "each", "only", "just", "also", "very", "more", "most",
+                 "less", "beneath", "below", "above", "directly", "read", "across", "competes", "it's"}
+# "Emphasis: The title" (the brief means the slide's title, whatever its words)
+TITLE_REF_RE = re.compile(r"^\W*(?:the\s+)?(?:slide(?:'s)?\s+)?(?:title|headline)\b", re.I)
+
+
 def match_emphasis(emphasis_text, candidates, font_of=None):
     """Best region for the brief's `Emphasis:` sentence by word overlap (ties → larger type);
-    None below 0.25."""
-    want = _words(emphasis_text)
+    None below 0.25. Words that name no element (EMPHASIS_STOP) do not count, and one shared word
+    counts only when it is the candidate's whole text; a sentence that names the title ("The
+    title") takes the title candidate."""
+    if TITLE_REF_RE.match(emphasis_text or ""):
+        t = next((c for c in candidates if c.get("role") in ("title", "hero-title")), None)
+        if t:
+            return t["sel"]
+    want = _words(emphasis_text) - EMPHASIS_STOP
     if not want:
         return None
     font_of = font_of or {}
     best, score = None, (0.0, 0.0)
     for c in candidates:
-        have = _words(c.get("text"))
+        have = _words(c.get("text")) - EMPHASIS_STOP
         if not have:
             continue
         inter = len(want & have)
+        # one shared word names an element only when that is all of it ("23%", a one-word label);
+        # one word in common with a seven-word title is a coincidence, not a reference
+        if inter < 2 and inter < len(have):
+            continue
         s = (inter / max(1, min(len(want), len(have))), float(font_of.get(c["sel"], 0)))
         if s > score:
             best, score = c, s
@@ -2894,6 +2987,13 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         font_of = {a["sel"]: a.get("fontPx", 0) for a in classified.get("allText", [])}
         cands += [{"sel": a["sel"], "text": a["text"], "role": a.get("role")} for a in classified.get("allText", [])
                   if not is_label(a) and a["sel"] not in {c["sel"] for c in cands}]
+        # Never an element that holds other planned beats: its text is the union of theirs, so it
+        # wins any word count, and as the emphasis it arrives last — its children inside it stay
+        # invisible until then (a definitions grid of 15 spans kept 12 row beats hidden until
+        # 1.85 s on the minimalist example deck: 11 × LANDS AT THE END). The brief then resolves
+        # to the element inside it that it names, or to nothing.
+        planned = [x for r in regions for x in (r["sel"] if isinstance(r["sel"], list) else [r["sel"]]) if isinstance(x, str)]
+        cands = [c for c in cands if not any(x.startswith(c["sel"] + " > ") for x in planned)]
         emph_sel = match_emphasis(emphasis_text, cands, font_of)
         emph_from = "brief" if emph_sel else None
     if not emph_sel and classified.get("loudest"):
@@ -3180,6 +3280,24 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         retime(beats, loose, t0)
         peak, moving = concurrency(beats)
         rounds += 1
+    # … and a group whose OWN members overlap past the cap is spread out: loosening moves beats
+    # apart, never the members of one beat. A member that sets off every `stagger` and lasts `dur`
+    # has ⌈dur / stagger⌉ in motion at once, so the stagger becomes dur / cap (2026-12-15: an
+    # energetic deck's 40 ms stagger put 5 of 9 elements in motion on a six-card agenda; the
+    # corporate 60 ms had stayed under the cap). The budget fitter below scales stagger and
+    # duration together, which keeps the ratio.
+    cap = max(4, -(-moving // 3))
+    if beats and peak > cap:
+        spread = False
+        for b in beats:
+            n = b.get("n", 1) if isinstance(b.get("sel"), list) else 1
+            need = round(b["dur"] / cap + 0.0005, 3)
+            if n > cap and 0 < b.get("stagger", 0) < need:
+                b["stagger"] = need
+                spread = True
+        if spread:
+            retime(beats, loose, t0)
+            peak, moving = concurrency(beats)
     # rows inside a card follow their card in (follow-through): the first row sets off once the card
     # that holds them is 60 % of the way in, never while it is still arriving from nothing
     for nb in [b for b in beats if b["id"] in nest_of]:
@@ -3323,9 +3441,12 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
                     late = hb.get("from") in ("center", "edges", "end") and not order
                     host_at = max(host_at, hb["at"] + ((_span(hb) - hb["dur"]) if late else
                                                        (order[k] if order and k < len(order) else k) * hb.get("stagger", 0)))
+        # … and within the slide's budget: the count ran after the fitter and could end past it
+        # (2026-12-15: 1.39 + 0.6 = 1.99 s on a 1.8 s budget, game-studio 03-stats)
+        end_by = min(COUNT_BY_S, budget)
         dur = min(1.6, max(0.6, cb["dur"]))
-        at = max(min(cb["at"], COUNT_BY_S - dur), host_at)
-        dur = min(dur, COUNT_BY_S - at)
+        at = round(max(min(cb["at"], end_by - dur), host_at), 3)
+        dur = round(min(dur, end_by - at), 3)          # (rounded: 1.8 - 1.2 is 0.59999…, under the 0.6 a count needs)
         if dur < 0.6:
             cb["effect"] = "fade-up" if "fade-up" in allowed else "fade"
             cb["dur"] = round((CINEMATIC_DUR["subtitle"] * k_base) if cinematic else d["fast"], 3)
@@ -3649,15 +3770,91 @@ def summary_lines(manifest):
     return out
 
 
+# One choreograph.py run at a time per deck (2026-12-14). A run reads motion/motion.json at the
+# start (the hero budget, the axes, the steps of the slides it does not plan) and merges into it
+# at the end; a designer re-running one slide while the motion director re-planned the deck could
+# land in between, and the later writer kept a plan made from slides as they were before the
+# other's edit, or dropped the other's specs. Every run that writes now holds motion/.lock from
+# before it reads anything until it has written: a second run waits for the first (and then
+# plans from what the first left), and gives up after IMPRIMATUR_MOTION_LOCK_WAIT seconds (900)
+# with nothing written. The lock is an flock: the system lets go of it when a run dies.
+MOTION_LOCK = ".lock"
+_held_locks = []
+
+
+class LockBusy(Exception):
+    pass
+
+
+def take_motion_lock(motion_dir, wait_s=None):
+    import fcntl
+    import time
+    os.makedirs(motion_dir, exist_ok=True)
+    wait_s = float(os.environ.get("IMPRIMATUR_MOTION_LOCK_WAIT", 900) if wait_s is None else wait_s)
+    fh = open(os.path.join(motion_dir, MOTION_LOCK), "a+")
+    t0, said = time.time(), False
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.time() - t0 >= wait_s:
+                fh.close()
+                raise LockBusy(f"another choreograph.py run on this deck still holds {os.path.join(motion_dir, MOTION_LOCK)} "
+                               f"after {wait_s:.0f} s")
+            if not said:
+                print("waiting: another choreograph.py run is writing this deck's motion plan "
+                      "(motion/.lock); this run starts when it has written", file=sys.stderr)
+                said = True
+            time.sleep(0.25)
+    # (the file stays empty: a deck folder re-planned twice is byte-identical, and the flock is
+    # the lock, not anything written in it)
+    _held_locks.append(fh)
+    return fh
+
+
+def release_motion_locks():
+    import fcntl
+    while _held_locks:
+        fh = _held_locks.pop()
+        try:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+        finally:
+            fh.close()
+
+
+def write_json_atomic(path, data, **kw):
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, **kw)
+    os.replace(tmp, path)
+
+
 def main():
     try:
         return run()
+    except LockBusy as e:
+        print(f"error: {e}. Nothing was planned or written; run it again when the other run is done.", file=sys.stderr)
+        return 3
     except NotReady as e:
         # Never a plan from a slide that was not there. A slide is injected only after every slide
         # of the run has been read, so nothing has been written.
         print(f"error: {e}\n       choreograph.py plans a slide only from its finished render: no slide was planned and no plan was written. "
               f"Check the network (or assemble the deck first — assemble_deck.py makes a folder that needs none) and run it again.", file=sys.stderr)
         return 2
+    finally:
+        release_motion_locks()
+
+
+def resolve_slide_path(name, deck_dir):
+    """A --files name: a bare or relative name is the deck's slide when --deck-dir holds it
+    (motion.md § Overrides runs `--deck-dir D --files <touched>` from wherever the agent is;
+    until 2026-12-14 the name was read against the cwd and the run stopped at "no such file").
+    Otherwise, and for an absolute path, the path as given."""
+    name = os.path.expanduser(name)
+    if not os.path.isabs(name) and deck_dir and os.path.isfile(os.path.join(deck_dir, name)):
+        return os.path.join(deck_dir, name)
+    return os.path.abspath(name)
 
 
 def run():
@@ -3687,7 +3884,7 @@ def run():
 
     # files
     if args.files:
-        files = [os.path.abspath(f) for f in args.files]
+        files = [resolve_slide_path(f, deck_dir) for f in args.files]
     else:
         files = [os.path.join(deck_dir, s["file"]) for s in sorted(state.get("slides", []), key=lambda s: s.get("n", 0)) if s.get("file")]
         if not files:
@@ -3704,6 +3901,8 @@ def run():
         return 0
 
     if args.strip:
+        if motion_dir:
+            take_motion_lock(motion_dir)
         n = 0
         for f in files:
             src = open(f, encoding="utf-8").read()
@@ -3754,6 +3953,8 @@ def run():
     # deck), else from the pack's URL: the one place the block's data-gsap and the spec's
     # gsapUrl are decided.
     pack_m = dict(pack_m, gsapUrl=local_gsap_url(deck_dir, pack_m.get("gsapUrl")))
+    if deck_dir and not args.dry_run:
+        take_motion_lock(motion_dir)     # held until this run has written (main() lets go)
     fixed_steps = {}      # a --files re-run: the steps of the slides not planned in this run stand
     emph = emphasis_by_slide(deck_dir) if deck_dir else {}
     links = links_by_slide(deck_dir) if deck_dir else {}
@@ -3868,13 +4069,16 @@ def run():
             scene = director.get(name)
             if isinstance(scene, dict) and scene.get("beats"):
                 resolved = page.evaluate(RESOLVE_JS, scene_selectors(scene))
+                texty = set(page.evaluate(HOLDS_TEXT_JS, turn_selectors(scene))) if turn_selectors(scene) else set()
                 missing = [k for k, v in resolved.items() if not v]
                 if missing:
                     results.append(f"{name}: director scene — {len(missing)} selector(s) resolve to nothing: {', '.join(missing[:3])}")
                 spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
-                                   carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")])
+                                   carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")], texty=texty)
                 for eff_, why_ in spec.pop("_idle_refused", None) or []:
                     results.append(f"{name}: director scene — idle `{eff_}` refused: {why_}")
+                for id_, eff_, why_ in spec.pop("_beat_refused", None) or []:
+                    results.append(f"{name}: director scene — beat {id_} `{eff_}` refused: {why_}")
             specs.append(spec)
             results.append((f, spec))
         # a carried pair needs both rests: the neighbours of a planned slide that are not planned in this run are measured too
@@ -3942,7 +4146,7 @@ def run():
         # presenter steps over the whole deck: how many slides are stepped and what the deck costs in key presses
         manifest["stepping"] = dict(step_stats(manifest), budget=PRESS_BUDGET, share=STEP_SHARE)
         manifest["axes"] = dict(axis_stats(manifest), limit=AXIS_STREAK)
-        json.dump(manifest, open(manifest_path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+        write_json_atomic(manifest_path, manifest, indent=1, ensure_ascii=False)
         write_index_transitions(deck_dir, manifest["transitions"])
 
     if args.json:

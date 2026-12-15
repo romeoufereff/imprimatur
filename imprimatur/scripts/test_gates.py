@@ -291,12 +291,12 @@ def main():
         check("pack: a changed tailwind.config.js → the door refuses, naming it",
               rc == 1 and r.get("stage") == "pack" and any("tailwind.config.js" in p for p in r["problems"]), r)
         open(tw, "w", encoding="utf-8").write(tw_orig)
-        tpl = os.path.join(pack, "templates", "01-cover.html")
+        tpl = os.path.join(pack, "templates", os.path.basename(cover_path))
         tpl_orig = open(tpl, encoding="utf-8").read()
         open(tpl, "w", encoding="utf-8").write(tpl_orig + "\n<!-- edited -->\n")
         rc, r = cli("export", "--deck-dir", d)
         check("pack: a changed template the deck's slide names → the door refuses, naming it",
-              rc == 1 and r.get("stage") == "pack" and any("01-cover.html" in p for p in r["problems"]), r)
+              rc == 1 and r.get("stage") == "pack" and any(os.path.basename(cover_path) in p for p in r["problems"]), r)
         open(tpl, "w", encoding="utf-8").write(tpl_orig)
         # a record written by 1.10.2 hashes every file of the pack and has no scope marker
         rec_path = os.path.join(d, ".imprimatur-record.json")

@@ -98,6 +98,13 @@ a `Link:` line in the brief; removing a `data-carry` pair, or moving one of its 
 out of the other's way; one sentence for the motion director about a scene. Never a hand-
 written spec, never a runtime change — a runtime defect is plugin work for another session.
 
+## No owner decision you cannot point at
+
+Never write that the owner, the user or the client accepted, approved, waived or chose a motion
+choice unless it is on record (`waivers.json` for that slide, `deck-state.json`
+`skeleton.approved` / `review.accepted`); a deck-state slide override says what was set, not who
+agreed to it. Score what the frames show and leave the decision to the owner.
+
 ## Re-check (the prompt says RECHECK and lists your earlier FIX lines)
 
 You are a fresh instance, scoring, not hunting. Re-run the harness and new strips for the

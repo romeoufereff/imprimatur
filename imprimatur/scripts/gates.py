@@ -6,7 +6,7 @@ Until 1.10 the pipeline's must-pass gates lived in one agent's hooks: an agent w
 those hooks got the checks only if it remembered to run them, and PDF/PPTX export was not
 gated at all. Here they are plain functions with one command line, the same in every agent:
 
-    imprimatur check plan     --deck-dir D                         plan_check.py on the 4a design plan
+    imprimatur check plan     --deck-dir D [--breather a,b]        plan_check.py on the 4a design plan
     imprimatur check slide    --deck-dir D --files 03-x.html ...   static rules + copy lint, no browser
     imprimatur check chunk    --deck-dir D --slides 6-10           every slide logged + qa.py on the chunk
     imprimatur check deck     --deck-dir D                         whole-deck qa.py (records its pass)
@@ -378,14 +378,18 @@ def _tail(text, n=12):
     return lines[-n:]
 
 
-def gate_plan(deck):
+def gate_plan(deck, breather=None):
     """plan_check.py on the 4a plan in design-decisions.md (template variety, the deck idea,
-    the visual budget). Records gates.plan."""
+    the visual budget). Records gates.plan. Breathers: the pack's templateRoles.breather, else
+    the deck's own list (deck-state.json `breathers`), which plan_check.py reads itself, so the
+    gate and a hand run agree; `breather` (--breather) overrides both for this run, as
+    plan_check.py's own flag does."""
     changed = pack_problems(deck)
     if changed:
         record(deck, "plan", False)
         return result("plan", False, changed, pack_fix(deck), stage="pack")
-    p = _run([PY, os.path.join(HERE, "plan_check.py"), "--deck-dir", deck], timeout=300)
+    p = _run([PY, os.path.join(HERE, "plan_check.py"), "--deck-dir", deck]
+             + (["--breather", breather] if breather else []), timeout=300)
     ok = p.returncode == 0
     record(deck, "plan", ok)
     if ok and not load_record(deck).get("pack"):
@@ -541,12 +545,34 @@ def gate_audits(deck, begin=False, not_isolated=False):
                           "re-run the audits", routed=routed)
         # only routed revisions: the audits stayed read-only; what they reported on those
         # slides predates the revision, which phase 6's targeted re-check covers
+        claims = _owner_claims(deck)
+        if claims:
+            record(deck, "audits", False, files=g["files"], slides=before, logged=logged, claims=len(claims))
+            return result("audits", False, claims, OWNER_CLAIMS_FIX, routed=routed)
         record(deck, "audits", True, files=h, isolated=not not_isolated, routed=routed)
         return result("audits", True, isolated=not not_isolated, routed=routed,
                       note=f"{len(routed)} slide(s) revised by a designer after --begin, logged "
                            f"({', '.join(routed)}): audit findings on them predate the revision")
+    claims = _owner_claims(deck)
+    if claims:
+        record(deck, "audits", False, files=g["files"], slides=g.get("slides"), logged=g.get("logged"), claims=len(claims))
+        return result("audits", False, claims, OWNER_CLAIMS_FIX)
     record(deck, "audits", True, files=h, isolated=not not_isolated)
     return result("audits", True, isolated=not not_isolated)
+
+
+OWNER_CLAIMS_FIX = ("an audit stated an owner decision that is not on record (waivers.json, deck-state.json "
+                    "skeleton.approved / review.accepted): re-run that audit, or strike the claim from its saved "
+                    "report and route the finding to the owner. Only the owner writes the record.")
+
+
+def _owner_claims(deck):
+    """Problems for the claims of an owner decision in the audit reports saved in the deck
+    folder (handoff/5-*.md, audits/*.md) that the folder does not hold (owner_claims.py)."""
+    import owner_claims
+    found = owner_claims.check_reports(deck, owner_claims.default_reports(deck))
+    return [f"{os.path.relpath(p, deck)}:{n}: states an owner decision not on record — \"{s_[:140]}\""
+            for p, bad in found.items() for n, s_ in bad]
 
 
 def gate_assembly(deck):
@@ -754,7 +780,7 @@ def run_gate(args):
         return result(args.gate, False, [f"no such deck folder: {deck}"], error=True)
     g = args.gate
     if g == "plan":
-        return gate_plan(deck)
+        return gate_plan(deck, getattr(args, "breather", None))
     if g not in ("export",):
         changed = pack_problems(deck)
         if changed:
@@ -784,6 +810,9 @@ def main(argv=None):
     ap.add_argument("--deck-dir", default=os.environ.get("DECK") or ".")
     ap.add_argument("--files", nargs="+", help="slide files (slide, chunk)")
     ap.add_argument("--slides", help="slide numbers from the plan, e.g. 6-10 or 3,5 (chunk)")
+    ap.add_argument("--breather", help="plan: comma-separated template stems to treat as breathers "
+                    "for this run (plan_check.py --breather); a deck on a pack that declares none "
+                    "records them in deck-state.json `breathers` instead, so every run sees them")
     ap.add_argument("--begin", action="store_true", help="audits: record the start")
     ap.add_argument("--not-isolated", action="store_true",
                     help="audits: the blind critique ran in this same session (labelled, still counts)")

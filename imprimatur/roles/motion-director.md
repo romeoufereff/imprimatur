@@ -83,8 +83,8 @@ and a scene on a slide with no story to tell is decoration.
 } } }
 ```
 
-- `keep` — auto beats that stay as the opening (usually eyebrow and title). Every other auto beat
-  is replaced by yours. Beats run on the scene's own clock, starting as the kept beats settle.
+- `keep` — auto beats that stay as the opening (usually eyebrow and title; `[]` keeps none, no
+  `keep` keeps eyebrow, title and subtitle). Every other auto beat is replaced by yours. Beats run on the scene's own clock, starting as the kept beats settle.
 - `sel` / `waypoints` / `onVisit` — CSS selectors inside `#slide`; the choreographer resolves them
   to positional paths, so `:nth-of-type(n)` and attribute selectors are fine, ids are not needed.
   A selector that resolves to nothing is reported; fix it, never guess.
@@ -143,7 +143,14 @@ and a scene on a slide with no story to tell is decoration.
   `"idle": [{"effect": "shuttle", "sel": "...", "dx": 1000 | "to": "<selector>[@edge]", "dur": 1600,
   "pause": 0.3, "stagger": 0.4}]` — to the target and back, translate only, from the end of the
   entrance until the slide is left; never in the static render, the PDF / PPTX or reduced motion.
-  Nothing else loops: a loop that scales, rotates or fades is refused.
+  Nothing else loops but `search` (below): a loop that scales or fades is refused.
+- **A shape that turns** (a lamp's beam, a needle, a blade — never anything with text in it):
+  `{"effect": "turn", "sel": "[data-beam='a']", "fromDeg": -35, "origin": "1412px 414px", "at": 0.3,
+  "dur": 0.9}` turns it from `fromDeg` to its rest about `origin` (the SVG's own units), out-eased, no
+  overshoot; a second one a beat later reads as a second lamp. Then, if it should keep looking,
+  `"idle": [{"effect": "search", "sel": "[data-beam='a']", "origin": "1412px 414px", "deg": 5,
+  "dur": 2600}]` — a few degrees either side of rest and back until the slide is left. Split the shape
+  out of any label first: a `turn` or `search` on an element that holds text is refused by name.
 - `spotlight` — the word spotlight for a thesis or pull-quote slide whose template carries one
   (`[data-spotlight]` on the sentence, a `[data-spotlight-frame]` inside the emphasised word): `sel`
   = the frame; it travels the sentence word by word (`stops`, default 5 on a long sentence) to that

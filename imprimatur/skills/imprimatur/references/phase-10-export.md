@@ -20,13 +20,13 @@ workflow already went wrong.
 
 > *"How do you want the deck delivered — **PDF** (pixel-perfect, presentation-grade, not
 > editable), **PPTX** (fully editable in PowerPoint — text, shapes, diagrams — with minor
-> rendering approximations), **HTML** (one offline file that keeps the transitions and
-> motion), or **both** PDF and PPTX?"*
+> rendering approximations), **HTML** (one offline file that opens in a browser, with the
+> transitions and motion when the deck has them), or **both** PDF and PPTX?"*
 
 Recommendation: presenting or distributing read-only → PDF (the fidelity reference);
 client/account team will edit or reuse → PPTX (+ PDF as reference); a motion deck to send
-as it plays → HTML; in doubt → PDF and PPTX. HTML needs the motion viewer (a deck that said
-yes to motion at §1), so do not offer it on a static deck.
+as it plays, or any deck to send as one file that opens in a browser → HTML; in doubt → PDF and
+PPTX. A static deck exports to HTML too (its plain viewer: click-through, no transitions).
 
 ## Run the export in a subagent
 
@@ -100,13 +100,16 @@ python3 "{PLUGIN}/skills/html-export/scripts/verify_html_export.py" --deck-dir "
 ```
 
 One offline file that presents like `index.html`: transitions, motion scenes, keys and the
-`?static=1` fallback. Needs the motion viewer `index.html` (a motion deck). Verify: PASS —
+`?static=1` fallback. A static deck (the plain viewer) exports too. Verify: PASS —
 no network, no console errors, navigation and transitions, per-slide MAE ≤ 1.0, static mode
 (`html-export/SKILL.md` § Verify).
 
 ## Record the artifacts
 
 `deck-metadata.json` → `"exports": { "pdf": "<file>", "pptx": "<file>", "html": "<file>" }`, whichever were produced.
+`imprimatur export <format>` writes it itself once the file passed its verify (or with
+`--no-verify`), and keeps every run, a failed one too, under `export_runs.<format>` (file,
+bytes, verify, at); an export run any other way is recorded by hand. Read the record back.
 
 ## Register the deck in the user's deck index — only if they keep one
 

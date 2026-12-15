@@ -8,6 +8,8 @@ tailwind.config = {
         'gs-deep': '#0A1026',
         'gs-support-1': '#D18A00',
         'gs-support-2': '#00A3AE',
+        'gs-support-1-deep': '#AB7100',
+        'gs-support-2-deep': '#008C96',
         'gs-ink': '#0A1026',
         'gs-body': '#1B2347',
         'gs-muted': '#5B6486',

@@ -10,6 +10,8 @@
 | `gs-deep` | #0A1026 |
 | `gs-support-1` | #D18A00 |
 | `gs-support-2` | #00A3AE |
+| `gs-support-1-deep` | #AB7100 |
+| `gs-support-2-deep` | #008C96 |
 | `gs-ink` | #0A1026 |
 | `gs-body` | #1B2347 |
 | `gs-muted` | #5B6486 |
@@ -102,3 +104,53 @@ Verified: `audit_pack.py` clean (0 problems, 0 warnings) across all 22 files; `v
 ACCEPTED — all 21 templates pass against the installed orchestrator, fixture still fails on all
 11 rules. Every new template was also screenshotted and visually reviewed before being counted
 as done.
+
+### v1.2 — a motion block (2026-12-14)
+
+The pack had no `motion` block, so `ds_config.py` printed `motion: off` and a deck on it could
+not opt into deck-motion, although `23-spotlight-quote.html` already describes the director's
+`spotlight` beat "with motion on". Added the forge's generated default (`emit_pack.py`
+`default_motion_block`, bound to the `gs` type scale) with three owner decisions taken for the
+Brinewright example deck: `personality: energetic` (expo.out arrivals, text may scale, three
+hero gestures per deck), a `push` transition, and template overrides for the two cover-like
+templates (`01-title`, `22-hero-still`) and the divider (`02-section`). Two selector choices
+differ from the generated default: `kpi` is `.text-gs-metric` only, because `.text-gs-display`
+is the cover headline and the ghost numeral, never a counter; and `[data-decor-text]` (the
+oversized quote marks) is in `never`. Motion stays opt-in per deck. Re-verified with
+`verify_pack.py --orchestrator imprimatur`: contract 0 problems, templates pass, fixture still
+trips all 11 rules.
+
+### v1.3 — templateRoles (2026-12-14)
+
+Declared `templateRoles` (cover `01-title`, `22-hero-still`; breathers `02-section`,
+`05-quote`, `08-closing`, `11-big-statement`, `16-media-showcase`, `23-spotlight-quote`;
+closing `08-closing`). Without it `plan_check.py` fell back to a filename guess that missed
+`11-big-statement`, and `imprimatur check plan` (which passes no `--breather`) could not pass
+a plan whose only early breather is the thesis slide. `08-closing` stays a breather, as the
+guess had it.
+
+### v1.4 — HTML bars grow (2026-12-14)
+
+`motion.roleSelectors.bar` also matches `[data-chart-bar]` on any element. The generated
+default bound bars to `svg rect[data-chart-bar]` only, but this pack's `15-use-of-funds`
+template draws its bars as HTML divs, so they could never grow. A slide marks its bars with
+`data-chart-bar`. Accepted by the owner for the Brinewright deck after its plan was locked.
+
+### v1.5 — energetic without text scaling (2026-12-14)
+
+`motion.language: {textScale: false, heroScale: 1.0}` on top of `personality: energetic`:
+the eases, base unit and stagger stay energetic, but text only translates and fades (no slam,
+no rise-rotate, no scaling emphasis). The first harness pass on the Brinewright deck measured
+30 of 144 text elements scaled and six emphasis pops moving text after it had landed. Owner
+decision, accepted after the deck's plan was locked.
+
+### v1.6 — lines-mask and wipe-down (2026-12-14)
+
+`motion.allowedEffects` gains `lines-mask` and `wipe-down`, as the house pack has them. The
+forge's generated default omits both, so a title over eight words fell back to `words-mask`,
+whose word spans break text shaping and never match the static slide (harness NEVER LANDS on
+the Brinewright deck's slide 09). Owner decision.
+
+## 1.13.0 contrast fix (2026-12-15)
+
+`check_contrast.py` failed 13 elements in six templates (09, 10, 12, 14, 20, 21): amber `support-1`, cyan `support-2`, `viz-green`, `viz-rose-soft` and `muted-soft` text on light grounds at 2.38–2.86:1. Two same-hue deep shades were added for text on light grounds, `gs-support-1-deep` #AB7100 and `gs-support-2-deep` #008C96 (3.5:1 or more on white, surface and tint; about 18% darker in HLS lightness). The failing elements moved to them; template 10's eyebrow moved from `viz-green` (2.62:1) to `support-2-deep`, template 12's eyebrow to `viz-rose` and its comparison metric to `muted`. On dark grounds the original support colours are unchanged. The prose rule on viz colours now says a headline figure on a light ground stays in ink and its mark carries the colour, since `viz-amber`, `viz-cyan` and `viz-lime` measure 1.8:1 or below on white.

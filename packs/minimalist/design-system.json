@@ -116,6 +116,187 @@
     "requiredMarker": "colorStops",
     "message": "ECharts present without colorStops — set colorStops from the viz role"
   },
+  "templateRoles": {
+    "$comment": [
+      "Which templates play which structural role (contract: references/pack-contract.md § Structural declarations).",
+      "plan_check.py reads `breather` for the VARIANCE dial's cadence (without it the filename guess missed 14-big-stat,",
+      "and the Ostwick Water example's plan needed an owner waiver to pass); check_hero.py and cobrand.py read `cover`",
+      "and `closing`; the choreographer gives the cover its hero-title gestures. Added 2026-12-15 for 1.13.0."
+    ],
+    "cover": ["01-title"],
+    "breather": ["03-section-divider", "07-quote", "09-closing", "14-big-stat", "16-quote-grid", "21-spotlight-quote"],
+    "closing": ["09-closing"]
+  },
+  "motion": {
+    "$comment": [
+      "deck-motion (engine ≥ 1.5.0, contract 1.1): how this brand moves. Derived from design-system-forge's",
+      "default_motion_block('out', …) and tuned to the pack's character: an editorial outline system moves quietly.",
+      "Fades, wipes and drawn hairlines; bars grow; figures count; nothing slams, springs, whips or scales text.",
+      "Added 2026-12-14 for the minimalist example deck (examples/ostwick-water). Motion stays opt-in per deck."
+    ],
+    "enabled": true,
+    "entranceBudgetMs": 1600,
+    "staggerCapMs": 500,
+    "distancePx": 16,
+    "durationMs": {
+      "fast": 300,
+      "base": 450,
+      "slow": 700
+    },
+    "personality": "premium",
+    "easing": {
+      "transition": "power2.inOut"
+    },
+    "allowedEffects": [
+      "fade",
+      "fade-up",
+      "fade-left",
+      "wipe-right",
+      "wipe-up",
+      "words-mask",
+      "grow-x",
+      "grow-y",
+      "draw",
+      "count-up",
+      "settle"
+    ],
+    "variety": "rotate",
+    "transition": {
+      "type": "crossfade",
+      "durationMs": 450
+    },
+    "gsapUrl": "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js",
+    "roleSelectors": {
+      "eyebrow": [
+        ".text-out-eyebrow",
+        ".text-out-label.uppercase",
+        ".text-out-caption.uppercase"
+      ],
+      "title": [
+        "h1",
+        "h2.text-out-h2",
+        "h2.text-out-section",
+        "h2.text-out-title"
+      ],
+      "subtitle": [
+        "h1 + p",
+        "h2 + p.text-out-lead"
+      ],
+      "kpi": [
+        ".text-out-metric",
+        ".text-out-display"
+      ],
+      "bar": [
+        "svg rect[data-chart-bar]"
+      ],
+      "arc": [
+        "svg circle[stroke-dasharray]",
+        "svg path[stroke-dasharray]"
+      ],
+      "connector": [
+        "svg path[marker-end]",
+        "svg line[marker-end]"
+      ],
+      "chartBlock": [
+        "#chart",
+        "[data-chart]"
+      ],
+      "never": [
+        "svg[role='img']",
+        "[data-client-logo]",
+        "[data-decor-bleed]",
+        ".bottom-chrome",
+        "#page-number",
+        "[class*='bottom-[24px]']"
+      ]
+    },
+    "roleEffects": {
+      "eyebrow": [
+        "fade",
+        "wipe-right"
+      ],
+      "title": [
+        "words-mask",
+        "fade-up",
+        "wipe-right"
+      ],
+      "hero-title": [
+        "words-mask",
+        "fade-up"
+      ],
+      "subtitle": [
+        "fade",
+        "fade-up"
+      ],
+      "card": [
+        "fade-up",
+        "wipe-up"
+      ],
+      "svg-card": [
+        "fade-up",
+        "wipe-right"
+      ],
+      "svg-text": [
+        "fade"
+      ],
+      "list-item": [
+        "fade-left",
+        "wipe-right"
+      ],
+      "row": [
+        "wipe-right",
+        "fade"
+      ],
+      "text": [
+        "fade-left",
+        "fade-up",
+        "fade"
+      ],
+      "kpi": "count-up",
+      "bar": "grow-y",
+      "arc": "draw",
+      "connector": "draw",
+      "image": [
+        "fade"
+      ],
+      "chartBlock": [
+        "fade"
+      ],
+      "emphasis": [
+        "settle"
+      ]
+    },
+    "focusPull": "off",
+    "idle": {
+      "camera": {
+        "enabled": false,
+        "scale": 1.035,
+        "durationMs": 7000
+      },
+      "drift": {
+        "enabled": false,
+        "selectors": [
+          "[data-decor-bleed]"
+        ],
+        "px": 18,
+        "rot": 1.5,
+        "durationMs": 9000
+      }
+    },
+    "templateOverrides": {
+      "01-title": {
+        "budgetMs": 2200,
+        "transition_in": "none"
+      },
+      "03-section-divider": {
+        "budgetMs": 1200
+      }
+    },
+    "qa": {
+      "maxMae": 0.0,
+      "maxInlineBytes": 4096
+    }
+  },
   "iconPolicy": "Outline SVG only",
   "editor": {
     "gridPx": 8,

@@ -217,7 +217,9 @@ The audits are read-only, and the engine checks it: run `{PLUGIN}/bin/imprimatur
 --deck-dir {DECK} --begin` before the spawns and `… check audits --deck-dir {DECK}` when the
 reports are in (FAIL = a slide changed while they ran with no `revised` log row for it; a slide
 you routed to a designer in between and that was logged is reported as routed, not as an audit
-role's write). An agent with no subagents runs the three audits itself and adds `--not-isolated`: the blind pass then counts, labelled.
+role's write). Save the brand-audit and design-crit reports verbatim to `{DECK}/audits/<role>.md`
+first: the check also FAILs a report that states an owner decision the deck folder does not hold
+(`owner_claims.py`: `waivers.json`, `skeleton.approved`, `review.accepted`). An agent with no subagents runs the three audits itself and adds `--not-isolated`: the blind pass then counts, labelled.
 
 **Done when:** all three reports in (blind-crit's as the `blind_crit.py verdict` word) · every
 slide PASS or routed · deck-level verdict PASS or resolved · `check audits` PASS.

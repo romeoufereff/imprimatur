@@ -50,8 +50,10 @@ def main():
     parser.add_argument("--output", required=True, help="Output merged PDF path")
     parser.add_argument("--slide-selector", default="#slide", help="CSS selector for the slide element (default: #slide)")
     parser.add_argument("--scale", type=int, default=2, help="device_scale_factor: 2=retina (default), 1=standard")
-    parser.add_argument("--viewport-width", type=int, default=1920)
-    parser.add_argument("--viewport-height", type=int, default=1080)
+    # Default: the deck's pack canvas. A slide scales itself to fill the window, so a 1280×720
+    # pack captured in a 1920×1080 window came out 1.5× too large (1440×810 pt pages, 2026-12-15).
+    parser.add_argument("--viewport-width", type=int, default=None, help="default: the pack canvas width")
+    parser.add_argument("--viewport-height", type=int, default=None, help="default: the pack canvas height")
     parser.add_argument("--glob", default="[0-9]*.html", help="Glob pattern for slide files (default: [0-9]*.html, the numbered slides; a deck folder also holds index.html and exported .html files)")
     parser.add_argument("--keep-individual", action="store_true", help="Keep per-slide PDFs after merging")
     parser.add_argument("--debug", action="store_true", help="Save debug PNG alongside each PDF")
@@ -75,6 +77,14 @@ def main():
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     viewport = {"width": args.viewport_width, "height": args.viewport_height}
+    if viewport["width"] is None or viewport["height"] is None:
+        try:
+            import ds_config  # on sys.path once the export door has run
+            cw, ch = ds_config.load(deck_dir=str(deck_dir.resolve())).canvas
+        except Exception as e:  # noqa: BLE001 — say so, then fall back to the 16:9 default
+            print(f"⚠️  pack canvas unreadable ({e}); using 1920×1080")
+            cw, ch = 1920, 1080
+        viewport = {"width": viewport["width"] or cw, "height": viewport["height"] or ch}
 
     print(f"📄 Converting {len(slides)} slides to PDF...\n")
 

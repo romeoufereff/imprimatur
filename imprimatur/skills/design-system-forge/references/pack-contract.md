@@ -180,7 +180,10 @@ Absent the block the engine behaves exactly as before 1.5.0.
 - **`templateRoles`** — `{"breather": [stems], "cover": [stems], "closing": [stems]}`.
   `plan_check.py` uses `breather` for the VARIANCE dial's cadence rule (without it the
   engine guesses from filenames) and `pack_brief.py` tags the templates so the planner
-  rotates between breathers instead of reusing one.
+  rotates between breathers instead of reusing one. `emit_pack.py` writes the archetypes'
+  roles when the decisions declare none, and the generated motion block keys its
+  `templateOverrides` to these stems (a cover opens on a hard cut, a section divider takes a
+  short budget), never to a template the pack does not have.
 - **`logo`** — `{"selector": "<css selector for the logo element>", "tolerancePx": 3}`.
   `check_logo.py` measures each slide's logo against the template named in its
   `data-template`, so only the selector is declared; heights, corners and fills come from
@@ -336,6 +339,8 @@ before.
   400 000: no pack ships a raster today and the heaviest template is 831 KB (an inline-SVG
   map); one still at the cap is ≈ 535 KB of base64 and keeps a hero slide under it.
   PDF: rendered as shown. PPTX: the still is one picture, the text stays editable boxes.
+  A deck puts its own image in the slot with `scripts/hero_still.py --deck-dir D --slide F
+  --image <file>` (a `data:` URI, re-encoded under the cap when it must be).
   `render_still.py --pack P [--tone neutral] --data-uri` draws an on-brand placeholder from
   the pack's `deep`, `primary` and `accent` roles (96 × 54, ≈ 600 bytes, scaled by cover).
 - **Image-filled title** — headline glyphs as a window onto a token gradient or a still

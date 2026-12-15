@@ -342,7 +342,8 @@ def main():
         lines.append(f"  breathers (rotate; on a high-variance deck two breathers use two different "
                      f"templates): {', '.join(declared_breathers)}")
     else:
-        lines.append("  breathers: not declared by this pack (plan_check.py falls back to a filename guess)")
+        lines.append("  breathers: not declared by this pack (plan_check.py falls back to a filename guess; "
+                     "record the deck's own in deck-state.json `breathers`)")
 
     out = "\n".join(lines)
     print(out)

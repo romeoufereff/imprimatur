@@ -58,6 +58,30 @@ def main():
 
         ctx = run("imprimatur:deck-designer", cwd=tmp, deck_env=deck)
         check("imprimatur agent gets a PLUGIN=… header", bool(ctx) and ctx.startswith("PLUGIN="))
+
+        # 2026-12-14: in a git worktree the installed plugin (CLAUDE_PLUGIN_ROOT) is the main
+        # checkout; the header must name the engine the spawn prompt names. The "installed" engine
+        # here is a stand-in: this engine's scripts and pack, linked from another folder.
+        installed = os.path.join(tmp, "main-checkout", "imprimatur")
+        os.makedirs(installed)
+        for sub in ("scripts", "design-system"):
+            os.symlink(os.path.join(PLUGIN, sub), os.path.join(installed, sub))
+        env_root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+        os.environ["CLAUDE_PLUGIN_ROOT"] = installed
+        try:
+            proc = subprocess.run([sys.executable, HOOK], capture_output=True, text=True, timeout=60,
+                                  env={k: v for k, v in os.environ.items() if k not in ("DECK", "DECK_DESIGN_SYSTEM")},
+                                  input=json.dumps({"hook_event_name": "SubagentStart", "agent_type": "imprimatur:deck-designer",
+                                                    "agent_id": "a1", "cwd": tmp,
+                                                    "prompt": f"PLUGIN={PLUGIN} · DECK={deck}\nBuild slide 3."}))
+            hdr = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"] if proc.stdout.strip() else ""
+        finally:
+            if env_root is None:
+                os.environ.pop("CLAUDE_PLUGIN_ROOT", None)
+            else:
+                os.environ["CLAUDE_PLUGIN_ROOT"] = env_root
+        check("in a worktree the header names the engine the spawn prompt names, not the installed one",
+              hdr.startswith(f"PLUGIN={os.path.realpath(PLUGIN)}") or hdr.startswith(f"PLUGIN={PLUGIN}"))
         check("DECK from $DECK", bool(ctx) and f"DECK={deck}" in ctx)
         check("header names PACK and DS_NAME", bool(ctx) and "PACK=" in ctx and "DS_NAME=" in ctx)
 

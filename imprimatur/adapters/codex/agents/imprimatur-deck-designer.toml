@@ -72,7 +72,10 @@ labels, SVG step labels, column headers, chart `data` arrays and axis labels, pa
 `new_slide.py` did not set it. Change **nothing else**: no new classes, no restructured
 `<div>`s, no dropped `<defs>`/`<marker>`/`<filter>`, no added padding, no size the pack scale
 lacks. Delete unused slots (an empty card, a fourth column the brief does not fill) rather
-than inventing filler. Raster images go in as `data:image/png;base64,…` URIs, never paths.
+than inventing filler. Raster images go in as `data:image/png;base64,…` URIs, never paths. A
+template's hero still (the element marked `data-hero-still`) takes its image from
+`python3 "$PLUGIN/scripts/hero_still.py" --deck-dir "$DECK" --slide NN-slug.html --image <file>`:
+it writes the `data:` URI and brings the image under the pack's cap; never paste base64 by hand.
 A chart the pack draws at run time (an `echarts.init` template) whose point is ONE bar, segment or
 series — the brief's `Emphasis:` names it — gets `data-chart-focus="<its category or series name>"`
 on the chart's container `<div>`: it changes nothing on the slide; the motion plan lands that mark last.

@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.12.1, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.13.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -111,6 +111,10 @@ Then ask for a deck. The browsers are not optional: the checks measure a real re
 ## An example deck
 
 [`examples/night-shift-fleet/night-shift-fleet.html`](examples/night-shift-fleet/night-shift-fleet.html) is one deck built through the whole pipeline on the ACME pack, with motion: a twelve-slide proposal to an invented port's capital committee to move its night shift to robotic yard tractors. Download it and open it in a browser: one self-contained file that works offline, arrow keys to move through it. Everything in it is fictional.
+
+[`examples/ostwick-water/ostwick-water.html`](examples/ostwick-water/ostwick-water.html) is a quieter one on the minimalist pack, with calm motion: an eleven-slide decision paper in which an invented water utility asks its asset board to listen for leaks for one season before replacing 12 km of mains. Same single offline file; everything in it is fictional.
+
+[`examples/brinewright-greenlight/brinewright-greenlight.html`](examples/brinewright-greenlight/brinewright-greenlight.html) was built the same way on the Game Studio pack: an eleven-slide pitch from an invented studio to its publisher's greenlight board to fund a co-op deep-sea salvage game, with a playtest chart, a core-loop diagram and two divers' lamps that search the dark on the cover. One file, offline, fictional.
 
 ## Packs
 

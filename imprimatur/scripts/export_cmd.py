@@ -10,9 +10,16 @@ the exporter unchanged (for example `-- --raster-fallback` for pptx).
 
 Exit code: the exporter's when it fails (2 = refused at the door), else the verifier's
 (0 = PASS), else 0 with --no-verify.
+
+The export is recorded in <deck>/deck-metadata.json: `exports.<format>` names the file (relative
+to the deck when it is inside it), as phase-10-export.md § Record the artifacts asks, once the
+verifier passed or was skipped with --no-verify; `export_runs.<format>` keeps the last run of
+every format with its size, verdict and time, a failed one too. Until 2026-12-14 nothing wrote
+the record, and an agent had to remember to.
 """
 import argparse
 import datetime
+import json
 import os
 import subprocess
 import sys
@@ -31,6 +38,43 @@ FORMATS = {
 def default_output(deck, fmt):
     name = os.path.basename(os.path.normpath(deck))
     return os.path.join(deck, f"{name}-{datetime.date.today().isoformat()}.{fmt}")
+
+
+def record_export(deck, fmt, out, verify):
+    """deck-metadata.json → exports.<fmt> (the file, when the verifier passed or did not run)
+    and export_runs.<fmt> (every run). Under the deck lock; never fails the export."""
+    try:
+        sys.path.insert(0, HERE)
+        from gates import _lock
+    except Exception:                       # (a copy of this script without gates.py beside it)
+        import contextlib
+        _lock = lambda d: contextlib.nullcontext()  # noqa: E731
+    try:
+        rel = os.path.relpath(out, deck)
+        name = out if rel.startswith("..") else rel
+        with _lock(deck):
+            path = os.path.join(deck, "deck-metadata.json")
+            meta = {}
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as f:
+                    meta = json.load(f) or {}
+            if verify in ("PASS", "not run"):
+                exports = meta.get("exports") if isinstance(meta.get("exports"), dict) else {}
+                exports[fmt] = name
+                meta["exports"] = exports
+            runs = meta.get("export_runs") if isinstance(meta.get("export_runs"), dict) else {}
+            runs[fmt] = {"file": name, "bytes": os.path.getsize(out) if os.path.isfile(out) else None, "verify": verify,
+                         "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            meta["export_runs"] = runs
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            os.replace(tmp, path)
+        return True
+    except (OSError, ValueError) as e:
+        print(f"imprimatur export: warning: could not record the export in deck-metadata.json ({e})", file=sys.stderr)
+        return False
 
 
 def main(argv=None):
@@ -62,11 +106,14 @@ def main(argv=None):
               file=sys.stderr)
         return r.returncode
     if args.no_verify:
+        record_export(deck, args.format, out, "not run")
         print(f"imprimatur export: {args.format} written to {out} (not verified)")
         return 0
     v = subprocess.run([sys.executable, os.path.join(SKILLS, verifier), "--deck-dir", deck, flag, out])
     verdict = "PASS" if v.returncode == 0 else "FAIL"
-    print(f"imprimatur export: {args.format.upper()}  {out}  ·  verify: {verdict}")
+    record_export(deck, args.format, out, verdict)
+    print(f"imprimatur export: {args.format.upper()}  {out}  ·  verify: {verdict}"
+          + ("" if verdict == "PASS" else "  (not recorded under exports: the file failed its verify)"))
     return v.returncode
 
 

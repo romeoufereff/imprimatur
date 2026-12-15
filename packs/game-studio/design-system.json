@@ -56,6 +56,8 @@
     "deep": "deep",
     "support-1": "support-1",
     "support-2": "support-2",
+    "support-1-deep": "support-1-deep",
+    "support-2-deep": "support-2-deep",
     "ink": "ink",
     "body": "body",
     "muted": "muted",
@@ -115,6 +117,239 @@
       "600": "Archivo SemiBold",
       "700": "Archivo Bold",
       "800": "Archivo Black"
+    }
+  },
+  "templateRoles": {
+    "$comment": [
+      "Which templates play which structural role (contract: references/pack-contract.md § Structural declarations).",
+      "plan_check.py reads `breather` for the VARIANCE dial's cadence (without it the filename guess missed 11-big-statement,",
+      "so `imprimatur check plan` could not pass a plan on this pack); check_hero.py and cobrand.py read `cover` and",
+      "`closing`; the choreographer gives the cover roles their hero-title gestures. Added 2026-12-14 with the motion block.",
+      "08-closing stays a breather as the filename guess had it: the pack's prose lists the close among its full-bleed punctuation grounds."
+    ],
+    "cover": [
+      "01-title",
+      "22-hero-still"
+    ],
+    "breather": [
+      "02-section",
+      "05-quote",
+      "08-closing",
+      "11-big-statement",
+      "16-media-showcase",
+      "23-spotlight-quote"
+    ],
+    "closing": [
+      "08-closing"
+    ]
+  },
+  "motion": {
+    "$comment": [
+      "deck-motion (engine ≥ 1.5.0, contract 1.1): how this brand moves. Generated defaults —",
+      "selectors from the pack's own type scale, calm timings. choreograph.py reads a finished",
+      "slide, classifies regions with roleSelectors, and emits one paused GSAP timeline per slide;",
+      "the runtime is a no-op under Playwright so PDF/PPTX/QA always see the static slide.",
+      "Tune durations/easing/transition by hand; keep `never` covering logo, footer and decor.",
+      "Added 2026-12-14 for the Brinewright example deck (owner decision): personality energetic, push transition.",
+      "kpi is .text-gs-metric only: .text-gs-display is the h1 on 01-title and 22-hero-still and the ghost numeral on 02-section, never a counter.",
+      "[data-decor-text] (the oversized quote marks) never animates.",
+      "bar also matches [data-chart-bar] on HTML elements (2026-12-14, owner): 15-use-of-funds draws its bars as divs, which the SVG-only default never grew.",
+      "language {textScale: false, heroScale: 1.0} (2026-12-14, owner): energetic eases and timing, but text only translates and fades; the harness measured 30 of 144 text elements scaled with the preset's text scaling.",
+      "allowedEffects gains lines-mask and wipe-down (2026-12-14, owner), as the house pack has them: without lines-mask a title over 8 words fell back to words-mask, whose word spans never matched the static slide (harness NEVER LANDS on Brinewright slide 09)."
+    ],
+    "enabled": true,
+    "entranceBudgetMs": 1600,
+    "staggerCapMs": 500,
+    "distancePx": 24,
+    "durationMs": {
+      "fast": 300,
+      "base": 450,
+      "slow": 700
+    },
+    "personality": "energetic",
+    "language": {
+      "textScale": false,
+      "heroScale": 1.0
+    },
+    "easing": {
+      "transition": "power2.inOut"
+    },
+    "allowedEffects": [
+      "fade",
+      "fade-up",
+      "fade-left",
+      "rise",
+      "blur-in",
+      "wipe-right",
+      "wipe-up",
+      "words",
+      "words-mask",
+      "spring",
+      "whip",
+      "slam",
+      "snap",
+      "rise-rotate",
+      "grow-y",
+      "grow-x",
+      "draw",
+      "count-up",
+      "lift",
+      "settle",
+      "focus-pull",
+      "lines-mask",
+      "wipe-down"
+    ],
+    "variety": "rotate",
+    "transition": {
+      "type": "push",
+      "durationMs": 450
+    },
+    "gsapUrl": "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js",
+    "roleSelectors": {
+      "eyebrow": [
+        ".text-gs-eyebrow",
+        ".text-gs-label.uppercase",
+        ".text-gs-caption.uppercase"
+      ],
+      "title": [
+        "h1"
+      ],
+      "subtitle": [
+        "h1 + p",
+        "h2"
+      ],
+      "kpi": [
+        ".text-gs-metric"
+      ],
+      "bar": [
+        "svg rect[data-chart-bar]",
+        "[data-chart-bar]"
+      ],
+      "arc": [
+        "svg circle[stroke-dasharray]",
+        "svg path[stroke-dasharray]"
+      ],
+      "connector": [
+        "svg path[marker-end]",
+        "svg line[marker-end]"
+      ],
+      "chartBlock": [
+        "#chart",
+        "[data-chart]"
+      ],
+      "never": [
+        "svg[role='img']",
+        "[data-client-logo]",
+        "[data-decor-bleed]",
+        ".bottom-chrome",
+        "#page-number",
+        "[data-decor-text]"
+      ]
+    },
+    "roleEffects": {
+      "eyebrow": [
+        "fade",
+        "wipe-right"
+      ],
+      "title": [
+        "words",
+        "words-mask",
+        "blur-in",
+        "wipe-right"
+      ],
+      "hero-title": [
+        "slam",
+        "words",
+        "snap",
+        "rise-rotate"
+      ],
+      "subtitle": [
+        "fade",
+        "blur-in",
+        "fade-up"
+      ],
+      "card": [
+        "spring",
+        "rise",
+        "wipe-up",
+        "fade-up"
+      ],
+      "svg-card": [
+        "spring",
+        "rise",
+        "wipe-right"
+      ],
+      "svg-text": [
+        "fade",
+        "blur-in",
+        "whip"
+      ],
+      "list-item": [
+        "whip",
+        "fade-left",
+        "wipe-right"
+      ],
+      "row": [
+        "whip",
+        "wipe-right",
+        "fade"
+      ],
+      "text": [
+        "fade-left",
+        "whip",
+        "blur-in",
+        "fade-up"
+      ],
+      "kpi": "count-up",
+      "bar": "grow-y",
+      "arc": "draw",
+      "connector": "draw",
+      "image": [
+        "fade",
+        "blur-in"
+      ],
+      "chartBlock": [
+        "fade",
+        "blur-in"
+      ],
+      "emphasis": [
+        "focus-pull",
+        "lift",
+        "settle"
+      ]
+    },
+    "idle": {
+      "camera": {
+        "enabled": false,
+        "scale": 1.035,
+        "durationMs": 7000
+      },
+      "drift": {
+        "enabled": true,
+        "selectors": [
+          "[data-decor-bleed]"
+        ],
+        "px": 18,
+        "rot": 1.5,
+        "durationMs": 9000
+      }
+    },
+    "templateOverrides": {
+      "01-title": {
+        "budgetMs": 2200,
+        "transition_in": "none"
+      },
+      "22-hero-still": {
+        "budgetMs": 2200,
+        "transition_in": "none"
+      },
+      "02-section": {
+        "budgetMs": 1200
+      }
+    },
+    "qa": {
+      "maxMae": 0.0,
+      "maxInlineBytes": 4096
     }
   },
   "charts": {
@@ -188,9 +423,14 @@
     ],
     "dos": [
       {
-        "do": "Give each headline metric its own viz colour, in roles.viz order.",
-        "dont": "colour body copy or slide titles in viz colours.",
-        "why": "Colour on numbers is the signal; on prose it is decoration."
+        "do": "Give each headline metric its own viz colour, in roles.viz order: as the figure on a dark ground, or as its mark (bar, ring, chip, rule) on a light ground with the figure in ink.",
+        "dont": "colour body copy or slide titles in viz colours, or set a figure in viz-amber, viz-cyan or viz-lime on a light ground (1.8:1 and below on white).",
+        "why": "Colour on numbers is the signal; on prose it is decoration. The brightest viz colours are made for dark grounds."
+      },
+      {
+        "do": "On a light ground (white, surface, tint), set amber or cyan text in support-1-deep or support-2-deep.",
+        "dont": "set eyebrows, numerals or labels in support-1, support-2, viz-green, viz-rose-soft or muted-soft on a light ground.",
+        "why": "support-1 and support-2 measure 2.5–3.1:1 on the light grounds; the deep shades keep the hue at 3.5:1 or more. Added 1.13.0 after six templates failed the contrast check."
       },
       {
         "do": "Show people as initials in coloured circles.",

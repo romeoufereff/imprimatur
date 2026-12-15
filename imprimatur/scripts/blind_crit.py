@@ -14,7 +14,7 @@ that judgment that must not be left to an agent:
             derives the verdict word by the stated rule, and writes the finding list the
             re-check critic scores (with no brief text in it)
 
-    blind_crit.py render   --deck-dir D [--round 1] [--files 03-x.html ...] [--scale 0.5] [--force]
+    blind_crit.py render   --deck-dir D [--round 1] [--files 03-x.html ... | 03-x.html,05-y.html] [--scale 0.5] [--force]
                            (prints the PNG paths to paste into the spawn, ≤ 14 a group; refuses a round
                            that already has a report unless --force)
     blind_crit.py evidence DIR [--expect N] [--size 960x540]
@@ -185,6 +185,16 @@ def slide_no(name):
     return int(m.group(1)) if m else None
 
 
+def wanted_slides(files, slides):
+    """(the slide names --files asks for, the ones that are not slides of the deck). Takes
+    names as separate arguments, comma-separated, or both, with or without a folder. Until
+    2026-12-14 a comma-separated list was one name that matched nothing, and with a space after
+    the comma (`a.html, b.html`) the first name was silently dropped: one slide was rendered."""
+    names = [os.path.basename(n.strip()) for f in files for n in str(f).split(",") if n.strip()]
+    known = set(slides)
+    return {n for n in names if n in known}, [n for n in dict.fromkeys(names) if n not in known]
+
+
 def recheck_adds(deck, rnd, wanted, slides):
     """[(file, finding id)] for slides with an open finding from round rnd-1 that are not in
     `wanted`. Rendering only the touched slides left a finding on an untouched slide unscored,
@@ -259,7 +269,12 @@ def cmd_render(args):
     cw, ch = ds.canvas
     slides = deck_slides(deck)
     if args.files:
-        wanted = {os.path.basename(f) for f in args.files}
+        wanted, unknown = wanted_slides(args.files, slides)
+        if unknown:
+            print(f"error: --files names {', '.join(unknown)}, not a slide of this deck "
+                  f"({len(slides)} slide(s): {', '.join(slides[:4])}{' …' if len(slides) > 4 else ''}); "
+                  "nothing rendered", file=sys.stderr)
+            return 2
         for name, fid in recheck_adds(deck, args.round, wanted, slides):
             print(f"note: {name} added — {fid} from round {args.round - 1} is still open, and a "
                   "re-check scores only what it sees")
