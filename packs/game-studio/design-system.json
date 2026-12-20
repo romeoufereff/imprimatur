@@ -155,9 +155,11 @@
       "[data-decor-text] (the oversized quote marks) never animates.",
       "bar also matches [data-chart-bar] on HTML elements (2026-12-14, owner): 15-use-of-funds draws its bars as divs, which the SVG-only default never grew.",
       "language {textScale: false, heroScale: 1.0} (2026-12-14, owner): energetic eases and timing, but text only translates and fades; the harness measured 30 of 144 text elements scaled with the preset's text scaling.",
-      "allowedEffects gains lines-mask and wipe-down (2026-12-14, owner), as the house pack has them: without lines-mask a title over 8 words fell back to words-mask, whose word spans never matched the static slide (harness NEVER LANDS on Brinewright slide 09)."
+      "allowedEffects gains lines-mask and wipe-down (2026-12-14, owner), as the house pack has them: without lines-mask a title over 8 words fell back to words-mask, whose word spans never matched the static slide (harness NEVER LANDS on Brinewright slide 09).",
+      "annotation \"drawn\" (2026-12-19, owner: wave 2 motion defaults): a word marked data-annotate gets annotate_marks.py's hand-drawn underline / ring / bracket in the accent, at most two a deck; the other shipped packs keep the clean stroke."
     ],
     "enabled": true,
+    "annotation": "drawn",
     "entranceBudgetMs": 1600,
     "staggerCapMs": 500,
     "distancePx": 24,

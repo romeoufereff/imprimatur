@@ -79,7 +79,7 @@ with line numbers; never read a full slide file — the head is identical boiler
 | **Acronym expansion** | Expanded or explained on first use ("SAP BW (the legacy warehouse)"). Heuristic: capital sequences; judge against the audience in `deck-brief.md` — an executive room needs more expansion than a technical one | first-use line + suggested expansion |
 | **Card vocabulary** | Cards, panels and bands are built like the pack's card templates (find them with `pack_brief.py`): same fill, border, radius, padding; no stripes or shadows the templates do not have. `vocabulary.panels` in `qa.py`'s JSON lists every panel construction on the slide; compare each with the template's. A consistent but foreign card style is a FAIL (the 2026-10-26 stripe cards passed two critique rounds this way). `vocabulary.cramped_text` lists text within 8 stage px of a rounded card's edge | slide + panel + the template it should match |
 | **Accent meaning** | `qa.py`'s `vocabulary.decision_colour` lists every element painted in the decision colour (`diagram.decisionRole`, default `accent`). Each one must carry the meaning the pack declares (`pack_brief.py` → `## Diagram vocabulary` → `it means:`), and the deck's legend must say the same. A pack that declares no meaning leaves it to the deck's legend: then every use must match that one legend meaning. Not a script: the script finds the paint, you check the meaning | slide + element + what it means there |
-| **Logo / gradient contrast — only when the pack declares no spec** | If `qa.py`'s JSON carries `"logo": null` (pack has no `logo` block) or a `gradient_contrast` entry marked `unsampled`, judge that row from the body reading; render at most **2 slides per deck** (`qa.py --files <slide> --render "$DECK/scratch/brand-audit/NN.png"`) and only where the body reading is genuinely ambiguous | line + expected value |
+| **Logo / gradient contrast — only when the pack declares no spec** | If `qa.py`'s JSON carries `"logo": null` (pack has no `logo` block) or a `gradient_contrast` entry marked `unsampled`, judge that row from the body reading; render at most **2 slides per deck** (`qa.py --files <slide> --render "$DECK/scratch/brand-audit-A-B/NN.png"`, your own folder: `A-B` is your chunk) and only where the body reading is genuinely ambiguous | line + expected value |
 
 Plus any **content check the orchestrator named** in your prompt, such as a client-specific
 rule. Report those, and your Step 1b findings, under the same table with the check name in
@@ -113,6 +113,24 @@ around the table. Severity is implied by the verdict: `FAIL` must be fixed befor
 design-crit findings are merged (contrast, palette, logo, footer, floors, template);
 `WARN` is a judgment call the orchestrator decides (a deferred gradient case, an acronym on
 a technical deck). WCAG has no "close": a ratio below threshold is `FAIL`.
+
+## Chunk mode (`Chunk: slides A-B` in your prompt)
+
+The orchestrator streams you onto one design chunk the moment it lands, while other chunks are
+still being designed. Everything above holds, scoped to your slides:
+
+- Step 1 is `qa.py --deck-dir "$DECK" --files <your slides' files> --json` (they come back from
+  the chunk's own run's cache). The whole-deck run is the orchestrator's, at the end of design.
+- Step 1b: run `trace_check.py` as above and report only the lines of your slides.
+- Step 2 reads only your slides. **Acronyms:** first use counts in deck order, and earlier
+  slides may not exist yet. Look for the expansion on the slides before yours that are on disk
+  (`grep -i "<ACRONYM>" <those slide files>`: the matching lines only, never a read); expanded
+  there → PASS; otherwise report it at your slide as usual. The orchestrator keeps only the
+  first-use row per acronym across the chunk reports.
+- The deck-level rows (one card style and one accent meaning across the whole deck) compare
+  your slides with the pack's templates and the deck's legend, never with other chunks.
+- Summary line: `Chunk A-B · N slides · …`. Your report is saved as
+  `$DECK/audits/brand-audit-A-B.md`; nothing else changes.
 
 ## Re-checks
 

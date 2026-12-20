@@ -128,7 +128,7 @@ def score_deck(deck, plugin, pack, workdir, facts):
         except (ValueError, KeyError):
             out["qa_error"] = (q.stdout + q.stderr)[-600:]
         if out["motion"]:
-            h = _call([os.path.join(plugin, "scripts", "motion_harness.py"), "--deck-dir", copy], pack)
+            h = _call([os.path.join(plugin, "scripts", "motion_harness.py"), copy, "--no-cache"], pack)
             out["harness_pass"] = h.returncode == 0
         out["facts_kept"], out["facts_missing"] = facts_kept(texts, facts)
         out["facts_total"] = out["facts_kept"] + len(out["facts_missing"])
@@ -170,6 +170,10 @@ def model_problems(session, planned):
     out = []
     for role, info in session["roles"].items():
         want = planned.get(role)
+        if want is None and role == "general-purpose":
+            # the orchestrator's own helper (an export, a one-off check): it has no
+            # role file and inherits the session's model, so it must run the orchestrator's
+            want = planned.get("orchestrator")
         if want is None:
             out.append(f"{role} ran and the mix names no model for it")
             continue

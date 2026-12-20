@@ -55,6 +55,13 @@ real deck the orchestrator rewrote it twice (57 s + 52 s) for nothing.
 
 **Narrative returns:** the outline (slide-by-slide arc with flow notes) and one SLIDE BRIEF
 per slide, each with a `Visual:` line (`none` / `chart` / `pipeline` / `bespoke + metaphor`).
+On a motion deck (`- **Motion:** yes …` in the brief) it also writes `{DECK}/motion-thesis.md`
+from `templates/motion-thesis-template.md`: the deck's one motion motif, its cut direction,
+the cover-to-close bookends, one to three carry pairs (or none, with the reason) and the beat
+order for every slide whose point is told by a visual or an order. The motion director serves
+it at §7b and the motion critic judges against it at §8; nobody re-derives the deck's motion
+later. Its report carries one `Motion thesis:` line; a motion deck without the file goes back
+to the narrative before phase 4a.
 
 **Check the visual rhythm before phase 4a:** count briefs with `Visual:` ≠ `none` against
 the VARIANCE dial's minimum (low ≥ 1, medium ≥ 2, high ≥ 3 incl. ≥ 1 bespoke for decks ≥ 8).
@@ -65,4 +72,6 @@ If short, push back to narrative — an all-cards deck is the `wall-of-cards` te
 You do not edit the briefs — they are the source of truth for content strategy.
 
 **Done when:** `narrative-outline.md` exists with one complete SLIDE BRIEF per slide ·
-briefs cover every must-have · visual count meets the dial · no narrative gaps.
+briefs cover every must-have · visual count meets the dial · no narrative gaps · on a
+motion deck, `motion-thesis.md` exists with a `Motif:`, a `Cut:` and at least one `Carry:`
+line (a pair, or `none —` with its reason).

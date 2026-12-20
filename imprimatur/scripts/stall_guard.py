@@ -161,13 +161,15 @@ if __name__ == "__main__":
     # never resolves). Both must exit 3 within the limit and name this file's line.
     if len(sys.argv) >= 3 and sys.argv[1] == "--selftest":
         g = arm(__file__, limit=float(sys.argv[3]) if len(sys.argv) > 3 else 2.0)
-        g.tick("the one before")
         if sys.argv[2] == "sleep":
+            g.tick("the one before")
             time.sleep(600)
         elif sys.argv[2] == "thenable":
             from playwright.sync_api import sync_playwright
+            g.tick(limit=120)                 # the launch is a bounded wait of its own, not the stall under test
             with sync_playwright() as pw:
                 page = pw.chromium.launch().new_page()
+                g.tick("the one before")      # after the launch: a slow launch under load is not the stall (2026-12-19)
                 page.evaluate("({then: function () {}})")      # a thenable that never resolves
         print("not stalled")
         sys.exit(0)

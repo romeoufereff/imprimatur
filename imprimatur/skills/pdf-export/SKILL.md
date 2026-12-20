@@ -68,9 +68,12 @@ It checks, with no viewer and no platform tool:
    `points = pixels / DPI × 72` with pixels = canvas × scale and DPI = 96 × scale, so
    canvas × 0.75 pt at any scale (3840×2160 @ 192 DPI → 1440×810 pt).
 3. **Not blank** — each page carries ink (the blind-crit evidence gate's rule).
-4. **Each page is its slide** — the page image against a fresh render of that slide by the
-   exporter's own `render_png()`, MAE ≤ 1.0 (the metric and bar of `verify_html_export.py`
-   and `check_motion.py`; the JPEG page costs about 0.2–0.7, a wrong or stale page 10+).
+4. **Each page is its slide** — the page image against the picture the export kept of that
+   slide (`<deck>/scratch/pdf-export/`, with its pages.json: the PDF's sha256 and every file the
+   render loaded), MAE ≤ 1.0 (the metric and bar of `verify_html_export.py` and
+   `check_motion.py`; the JPEG page costs about 0.2–0.7, a wrong or stale page 10+). A page
+   whose inputs changed since the export, or another PDF, is rendered fresh by the exporter's
+   own `render_png()`; `--fresh-render` renders every page fresh.
 
 `--no-render` runs 1–3 only (no browser); `--json` prints the report; `--scale` must match an
 export made with a non-default `--scale`.

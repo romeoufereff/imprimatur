@@ -207,6 +207,19 @@ def test_owner_claims(tmp):
             "Designer deviation on 01: title three lines; owner to decide.")}
         check("owner claims: a stated acceptance is a claim", all(said.values()), said)
         check("owner claims: an open, asked-for or denied decision is not", not any(open_.values()), open_)
+        # a pack's own term is not a decision: the house pack names its accent role the decision colour
+        house = json.load(open(os.path.join(PLUGIN, "design-system", "design-system.json"), encoding="utf-8"))
+        terms = owner_claims.pack_terms(data=house) if hasattr(owner_claims, "pack_terms") else []
+        term_ok = "decision colour" in terms and not owner_claims.is_claim("owner purple matches the locked decision colour", terms)
+        real = {t: owner_claims.is_claim(t, terms) if terms else False for t in (
+            "The owner accepted the decision colour on slide 4.",
+            "owner purple matches the locked decision colour; the owner approved it.",
+            "Cover title runs to three lines; already accepted by the owner.")}
+        check("owner claims: a pack's own role/term name (the house pack's decision colour) is not read as an owner decision",
+              term_ok, terms[:6])
+        check("owner claims: a real owner claim beside a pack term is still a claim", all(real.values()), real)
+        check("owner claims: with no pack term to blank, the decision-word sentence is still caught (blanking is the pack's, not a looser rule)",
+              owner_claims.is_claim("owner purple matches the locked decision colour"))
     deck = scratch_deck(tmp, "owner-claims", files=("01-cover.html", "02-x.html"))
     report = ("| # | Check | Verdict | Note |\n|---|---|---|---|\n"
               "| 01 | Title length | PASS | three lines; the designer's deviation, already accepted by the owner |\n")

@@ -67,7 +67,8 @@ gradient-text clipping, font substitution and wrap breakage). The slide list is 
 Output: one merged PDF, 20in × 11.25in pages at 192 DPI, matching the browser preview.
 Non-standard selector → pass it to `--slide-selector`. Verify: PASS from
 `verify_pdf_export.py` — page count against `deck-state.json`, page size, no blank page, each
-page against a fresh render of its slide (`pdf-export/SKILL.md` § Verify).
+page against the picture the export kept of its slide, rendered fresh when the slide changed
+(`pdf-export/SKILL.md` § Verify).
 
 ## PPTX (`pptx-export`)
 
@@ -103,6 +104,11 @@ One offline file that presents like `index.html`: transitions, motion scenes, ke
 `?static=1` fallback. A static deck (the plain viewer) exports too. Verify: PASS —
 no network, no console errors, navigation and transitions, per-slide MAE ≤ 1.0, static mode
 (`html-export/SKILL.md` § Verify).
+
+A video of the deck, only when the user asks for one: `export_video.py "<deck>/" --out
+"<deck>/<Title>-YYYY-MM-DD.mp4"` (or `imprimatur export mp4 --deck-dir "<deck>/"`), same door;
+its own check must PASS (`html-export/SKILL.md` § Video). Without ffmpeg it leaves a PNG
+sequence and the command to encode it: say so, never install it.
 
 ## Record the artifacts
 

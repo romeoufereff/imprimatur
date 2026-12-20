@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""imprimatur export pdf|pptx|html --deck-dir D [--output F] [--no-verify] [-- exporter args]
+"""imprimatur export pdf|pptx|html|mp4 --deck-dir D [--output F] [--no-verify] [-- exporter args]
 
 One command for an export: the exporter, then its verifier. It adds no gate of its own:
 every exporter runs the export door first (gates.require_export) and refuses a deck that
@@ -32,6 +32,8 @@ FORMATS = {
     "pdf": ("pdf-export/scripts/batch_convert.py", "pdf-export/scripts/verify_pdf_export.py", "--pdf"),
     "pptx": ("pptx-export/scripts/html2pptx.py", "pptx-export/scripts/ir_preview.py", "--pptx"),
     "html": ("html-export/scripts/export_html.py", "html-export/scripts/verify_html_export.py", "--html"),
+    # the video (H11): the exporter checks its own landings and cuts; `--verify` runs that check again on the file
+    "mp4": ("html-export/scripts/export_video.py", "html-export/scripts/export_video.py", "--verify"),
 }
 
 
@@ -105,6 +107,10 @@ def main(argv=None):
               f"{'refused at the export door' if r.returncode == 2 else 'see the output above'}",
               file=sys.stderr)
         return r.returncode
+    if not os.path.isfile(out):
+        # (the video without ffmpeg: the frames are there, the file is not — nothing to record)
+        print(f"imprimatur export: {args.format} export left no {out} (see the output above)", file=sys.stderr)
+        return 1
     if args.no_verify:
         record_export(deck, args.format, out, "not run")
         print(f"imprimatur export: {args.format} written to {out} (not verified)")

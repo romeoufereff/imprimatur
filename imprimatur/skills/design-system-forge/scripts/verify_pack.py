@@ -207,6 +207,22 @@ def check_links_and_copies(pack):
     return problems
 
 
+VIEWER_TRANSITIONS = ("crossfade", "push", "zoom-through", "zoom-blur", "whip-pan", "light-leak", "push-depth", "none")
+DIRECTED_CUTS = ("push", "push-depth", "whip-pan")      # the cuts that travel take a direction (choreograph.DIRECTED_CUTS)
+CUT_DIRS = ("left", "right", "up", "down")
+
+
+def viewer_transition_ok(value):
+    """A cut the viewer plays: one of VIEWER_TRANSITIONS, or a cut that travels with its direction
+    (`push:down`, `push-depth:up`, `whip-pan:left`, 2026-12). None (not set) is fine."""
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    kind, sep, d = value.partition(":")
+    return kind in VIEWER_TRANSITIONS and (not sep or (kind in DIRECTED_CUTS and d in CUT_DIRS))
+
+
 def check_contract(pack):
     """Returns (problems, warnings, manifest)."""
     problems, warnings = [], []
@@ -292,13 +308,13 @@ def check_contract(pack):
         if not rs.get("never"):
             warnings.append("motion.roleSelectors.never is empty — the logo and footer strip may animate")
         t = (mo.get("transition") or {}).get("type")
-        VIEWER_TRANSITIONS = ("crossfade", "push", "zoom-through", "zoom-blur", "whip-pan", "light-leak", "push-depth", "none")
-        if t not in (None,) + VIEWER_TRANSITIONS:
+        if not viewer_transition_ok(t):
             problems.append(f"motion.transition.type {t!r} is not one the viewer implements "
-                            f"({' | '.join(VIEWER_TRANSITIONS)})")
+                            f"({' | '.join(VIEWER_TRANSITIONS)}; a moving cut may take a direction, `push:down`)")
         for stem, o in (mo.get("templateOverrides") or {}).items():
-            if isinstance(o, dict) and o.get("transition_in") not in (None,) + VIEWER_TRANSITIONS:
-                problems.append(f"motion.templateOverrides.{stem}.transition_in {o.get('transition_in')!r} is not a viewer transition")
+            if isinstance(o, dict) and not viewer_transition_ok(o.get("transition_in")):
+                problems.append(f"motion.templateOverrides.{stem}.transition_in {o.get('transition_in')!r} is not a viewer transition "
+                                f"({' | '.join(VIEWER_TRANSITIONS)}; {' | '.join(DIRECTED_CUTS)} may take :{'|'.join(CUT_DIRS)})")
     fp, fw = check_fonts(pack, m)
     problems += fp
     warnings += fw

@@ -123,7 +123,10 @@ def good_export(d, pack):
             json.dump(meta, f, indent=2)
         lib.write_state(work, pack, review={"offered": True, "accepted": True})
         print("  — the --deck verifier on this finished deck:")
-        verify_deck(work)
+        # the kit's reference deck is seven ACME templates made before the art-direction step
+        # (4art, 2026-12-19): it stops there, and the kit says so rather than stand in for an art
+        # pass its bare slides would not earn (owner decision: the kit adopts the step later)
+        verify_deck(work, predates=("4art",))
 
 
 # ── 2. the reference QA result ───────────────────────────────────────────────────────────────
@@ -405,8 +408,9 @@ def table_line(row):
 
 
 def verify_deck(deck, record=None, adapter=None, interventions=None, model=None, subagent_model=None,
-                models=None, json_out=None):
-    """What CHECKLIST.md asks of a deck an agent built from sample/request.md."""
+                models=None, json_out=None, predates=()):
+    """What CHECKLIST.md asks of a deck an agent built from sample/request.md. `predates`: steps the
+    kit's own reference deck was made before (its self-test only; an agent's deck has none)."""
     import gates
     import process
     deck = os.path.abspath(deck)
@@ -420,8 +424,10 @@ def verify_deck(deck, record=None, adapter=None, interventions=None, model=None,
         check(name, ok, detail)
 
     item("runner", f"the runner is recorded ({state.get('runner')})", state.get("runner") in process.RUNNERS)
-    item("all_steps", "imprimatur next: every step done (DONE)", r.get("step") is None,
-         (r.get("step") or {}).get("id"))
+    sid = (r.get("step") or {}).get("id")
+    item("all_steps", "imprimatur next: every step done (DONE)" + (
+         f" — or stopped at {sid}, a step this reference deck was made before" if sid in predates else ""),
+         r.get("step") is None or sid in predates, sid)
     item("skeleton", "the skeleton approval is on record", (state.get("skeleton") or {}).get("approved"))
     item("accepted", "the acceptance is on record", (state.get("review") or {}).get("accepted"))
     g = state.get("gates") or {}
@@ -436,7 +442,8 @@ def verify_deck(deck, record=None, adapter=None, interventions=None, model=None,
     rc, door = lib.check("export", deck, pack or "")
     item("door", "the export door opens on the deck as it is", rc == 0, problems(door))
     slides = [s for s in state.get("slides", []) or [] if s.get("file")]
-    item("slides", f"seven slides, as asked ({len(slides)})", len(slides) == 7)
+    want = lib.requested_slides()
+    item("slides", f"{want} slides, as asked ({len(slides)})", len(slides) == want)
     try:
         meta = json.load(open(os.path.join(deck, "deck-metadata.json"), encoding="utf-8"))
     except (OSError, ValueError):

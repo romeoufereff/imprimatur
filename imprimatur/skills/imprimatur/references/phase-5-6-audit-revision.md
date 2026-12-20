@@ -10,7 +10,8 @@ whole-deck `qa.py --deck-dir D --json` at 4d, which is also where contrast hard-
 surface. Nothing is re-run per slide by anyone. Never hand a deck to the auditors with an
 open `qa.py` FAIL.
 
-**(b) Judgment — two read-only agents, spawned together.** Several rules have no script:
+**(b) Judgment — read-only agents** (brand-audit streamed per chunk during design, § Brand
+audit per chunk; design-crit and blind-crit together at §5). Several rules have no script:
 logo placement and sizing, eyebrow format, acronym expansion, contrast over gradient
 backgrounds (which `check_contrast.py` defers), traceability (`trace_check.py --deck-dir D`
 lists every figure, week marker and quote that `source-notes.md` and `source-tables.md` do not
@@ -35,6 +36,29 @@ Report once, in your definition's table format.
 in the background, both; neither modifies files, so they cannot step on each
 other. Do not restate the ten frameworks or the nine checks — they are in the agent
 definitions.
+
+## Brand audit per chunk (streamed during design)
+
+With the `subagents` runner, `brand-audit` does not wait for the whole deck. Its rows are
+per slide, so it runs on each design chunk the moment that chunk's `check chunk` passes, while
+the other chunks are still designing; design-crit and blind-crit still run once, on the whole
+deck, at §5 (they judge the deck as a sequence). Measured: audits only started after the whole
+design phase, and design-crit alone took 22 min; the brand audit now finishes in the shadow of
+the slowest chunk.
+
+1. `imprimatur check audits --deck-dir D --begin --slides A-B` (the chunk's window: only its
+   slides are hashed, so other chunks writing meanwhile are not its concern).
+2. Spawn `brand-audit` in the background with the prompt above plus `Chunk: slides A-B`
+   (its brief § Chunk mode: `qa.py --files` on the chunk, its slides' rows only).
+3. When it reports, save the report verbatim to `D/audits/brand-audit-A-B.md`, then
+   `imprimatur check audits --deck-dir D --slides A-B` (the window's end).
+
+At §5, `imprimatur next` leaves `brand-audit` out of the step once every plan chunk has a
+passed window and a saved report; otherwise it runs whole-deck as before (a sequential runner
+always does). The deck's own `check audits --begin` … end brackets design-crit and blind-crit,
+and its end check also fails while any chunk window is still running or failed: every audit
+that ran stayed read-only, which is what the gate has always meant. Merging at §6 reads the
+chunk reports from disk: every FAIL row, and per acronym only its first-use row.
 
 ## The blind pass
 
@@ -64,7 +88,8 @@ could not have.
    but not the claim, or another claim, is a mismatch. Re-run with `--mismatch 3,7`. "The
    designer meant it" is not a match: the reading is the evidence.
 4. **The verdict word is the script's**, by the rule in `blind_crit.py` (recapture > revise on
-   any major finding or mismatch > pass). Report it verbatim. Its `revise` slides enter the
+   any major finding or mismatch > pass; a slide whose `| ambition: N` is under 7, or missing,
+   is revise too, and the run prints the deck's mean). Report it verbatim. Its `revise` slides enter the
    merged fix list below as must-fix, each mismatch with SAYS and BRIEF quoted side by side;
    only the user can waive one (§ A blind finding the evidence contradicts). Every verdict is
    recorded (`gates.blind`): step 6 is done only when the last one is `pass`, so approving
@@ -78,7 +103,9 @@ could not have.
    own findings, no brief text), save to `D/blind/r2/report.md`, run
    `blind_crit.py verdict --deck-dir D --round 2 --recheck [--mismatch …]`. Each finding is
    scored resolved / partial / unresolved (unscored = unresolved), at most three regressions
-   count, and partial or unresolved never recomputes to pass. Round 3 follows the second
+   count, and partial or unresolved never recomputes to pass. A major regression carried into
+   the next round (`R<n>` in that round's `findings.md`) is scored the same way, and an ambition
+   finding from the slide's new `ambition:` number (7 or more: resolved). Round 3 follows the second
    revision; still `revise` there → escalate (the two-round cap below holds).
 
 Cost: one render per slide (~1 s) and about 1.5 K tokens per image inside the blind critic;
@@ -98,7 +125,8 @@ critic returned — the verdict script flags a report that names slide source. I
    id, what the source and the render show (a measured fact: the label's text, a pixel sample).
 3. **Only the user waives it.** On their word, a waiver goes in `{DECK}/waivers.json`:
    `{"check": "blind.major", "slide": "04", "target": "<a piece of the finding>", "reason": "…",
-   "by": "owner"}` (`blind.mismatch` targets a piece of the critic's "says:" reading). The
+   "by": "owner"}` (`blind.mismatch` targets a piece of the critic's "says:" reading;
+   `blind.ambition` waives a slide's ambition score under 7). The
    verdict prints it WAIVED and stops counting it; the review page and the export summary list
    it. With nobody at the keyboard and no such word on record, stop and escalate: never waive
    for the user.
@@ -111,14 +139,20 @@ per deck, floor checks never), never as a silent edit or an agent's own call.
 
 ## Merge into one revision batch
 
-When the reports land, build one numbered fix list per slide: brand-audit FAILs (always
-fix, exact line + token), blind-crit `revise` slides (always, per § The blind pass), design-crit `REVISE` rows you accept (judgment — accept the top
+When the reports land, build one numbered fix list per slide: brand-audit FAILs (`{DECK}/audits/brand-audit.md`, or the chunk reports `{DECK}/audits/brand-audit-*.md`; always
+fix, exact line + token), blind-crit `revise` slides (always, per § The blind pass), design-crit `REVISE` rows you accept (an `amb` score under 7 is a REVISE row, an ambition mean under 7 a deck-level one; judgment — accept the top
 finding unless it contradicts the brief; document a decline in `design-decisions.md`
 § Deviations), and any deck-level finding (template swap, re-inserted breather → re-lock the
 plan row and re-run `plan_check.py`). Route and re-check per **`fix-routing.md`** (the
 one table for audit findings and review comments) and `phase-4-design.md` § Revision
-routing — one designer pass carrying the whole numbered list, several spawns in parallel
-only if the fixes span chunks and are independent.
+routing, in this order:
+
+1. **Mechanical fixes by script**, one `apply_fix.py` call for all of them (`fix-routing.md`
+   § Script first). What it reverts joins step 2's list.
+2. **One fresh `deck-designer`** carrying every other fix of the round, numbered, each with
+   its slide, line and the finding's words. One spawn per round, never one per chunk or per
+   slide, and never a message to a chunk designer still alive from §4.
+3. No variants unless the owner asked for one.
 
 ## Re-check discipline
 
@@ -161,7 +195,10 @@ audits cost 20 min per deck for no additional coverage.
 - [ ] Both auditors spawned in the same turn with the header block; both reports in
 - [ ] Blind pass: evidence gate OK, `blind-crit` report saved, `blind_crit.py verdict` word
       reported verbatim; after a revision, a fresh re-check scored every finding
-- [ ] One merged fix list routed in one designer pass (≤ 2 rounds)
+- [ ] Mechanical fixes applied by `apply_fix.py` first; the rest of the merged list in one fresh designer per round (≤ 2 rounds); no variant the owner did not ask for
 - [ ] Touched slides re-checked by script (judgment re-check only where warranted)
 - [ ] Deck-level verdict PASS (from `plan_check.py` + design-crit's named tells) or resolved
 - [ ] `deck-state.json` shows every slide `approved`; no `pending`/`written`/`revised` left
+- [ ] Phase boundary: `{DECK}/handoff/session-7.md` written (`next --handoff`; declined findings are
+      already in `design-decisions.md` § Deviations, so a `--note` carries only what no file
+      does) and the user offered a fresh session (`state-tracking.md` § Phase boundaries)

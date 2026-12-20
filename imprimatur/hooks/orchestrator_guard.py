@@ -14,15 +14,20 @@ those rules into denials:
      → slides come into being only inside a deck-designer spawn (new_slide.py
        + Edit). Edit is deliberately NOT blocked: the doctrine allows the
        orchestrator text-only Edits on ≤ 3 slides in a review round.
-  2. Write of narrative-outline.md from the main session
-     → the deck-narrative agent writes it; a gap goes back to that agent.
+  2. Write of narrative-outline.md (or art-direction.md) from the main session
+     → the deck-narrative agent (the art-director agent) writes it; a gap goes back
+       to that agent.
   3. Read of an image file that sits in a deck folder, from the main session
      → the designer and design-crit already looked; the orchestrator consumes
        qa.py --json and slide_body.py, never pixels.
 
 One subagent has a lane too: the blind critic (`agent_type` ending in `blind-crit`) may
-Read images and `findings.md` only — nothing that carries the brief or the plan — and may not
-Write at all. Its blindness is this rule, not its prompt.
+Read images and `findings.md` only — nothing that carries the brief or the plan — and may
+Write one thing: its own report, a markdown file in a round folder of a deck
+(`<deck>/blind/r<N>/report.md`), when the orchestrator asks it to save it there (until
+2026-12 every Write was denied, so a stand-in critic with a Write tool could not save the
+report it was told to). Nothing else: no slide, no file elsewhere under blind/, no file
+outside a deck. Its blindness is this rule, not its prompt.
 
 "Main session" = the hook input carries no `agent_type` (the reference
 documents `agent_id`/`agent_type` as present only inside a subagent). Inside
@@ -52,6 +57,13 @@ import sys
 SLIDE_RE = re.compile(r"^\d{2}-[\w.-]*\.html$")
 IMAGE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp)$", re.I)
 BLIND_DIR_RE = re.compile(r"(^|/)blind(/r\d+)?$")
+# where a report-writing role saves its report, relative to the deck folder: the blind critic's
+# round folder (the only one open to it), the audit reports, the motion critique
+REPORT_RES = {
+    "blind": re.compile(r"^blind/r\d+/[\w.-]+\.md$"),
+    "audits": re.compile(r"^audits/[\w.-]+\.(?:md|json)$"),
+    "motion": re.compile(r"^motion/[\w.-]+\.md$"),
+}
 
 
 def deny(reason):
@@ -97,6 +109,30 @@ def deck_runner(path):
     return ""
 
 
+def deck_root(path):
+    """The deck folder holding `path` (the same 2-level search as is_deck_folder), or None."""
+    probe = os.path.dirname(os.path.abspath(path))
+    for _ in range(3):
+        if os.path.isfile(os.path.join(probe, "deck-state.json")):
+            return probe
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    return None
+
+
+def report_path(path, kinds=("blind", "audits", "motion")):
+    """True when `path` is a report file a role saves in its deck's report folders (`kinds`)."""
+    if not path or os.path.islink(path):
+        return False
+    root = deck_root(path)
+    if not root:
+        return False
+    rel = os.path.relpath(os.path.abspath(path), root).replace(os.sep, "/")
+    return any(REPORT_RES[k].match(rel) for k in kinds)
+
+
 def blind_lane(payload):
     """The blind critic (agents/blind-crit.md) sees renders and nothing else: a Read of
     anything but an image or the previous round's findings.md is denied, so it cannot open the
@@ -109,9 +145,13 @@ def blind_lane(payload):
     # listing its own round folder (an agent whose read tool lists a directory): names only
     if tool == "Read" and os.path.isdir(file_path) and BLIND_DIR_RE.search(file_path.rstrip("/")):
         return 0
+    # its own report, saved where the orchestrator asked: a .md in a round folder of a deck
+    if tool == "Write" and report_path(file_path, kinds=("blind",)):
+        return 0
     deny(f"BLOCKED (blind lane): {base or tool} — the blind critic judges the rendered PNGs "
          f"only (and, on a re-check, findings.md). No brief, plan, outline or slide HTML: what "
-         f"the slide says must come from the picture.")
+         f"the slide says must come from the picture. The one Write open to it is its report, "
+         f"a .md file in the round folder (<deck>/blind/r<N>/report.md).")
     return 0
 
 
@@ -152,6 +192,14 @@ def main():
                 "deck-narrative agent, which has Write and owns the briefs. Send the gap back "
                 "to it (SendMessage if alive, else a fresh spawn) instead of retyping the "
                 "outline — that cost 26 KB of output tokens in one real session."
+            )
+            return 0
+        if base == "art-direction.md" and is_deck_folder(folder):
+            deny(
+                "BLOCKED (orchestrator lane): art-direction.md is written by the art-director "
+                "role (step 4art), which reads the brief, the outline, the plan and the pack's "
+                "templates as pictures. Send a gap back to it instead of writing the art "
+                "direction here."
             )
             return 0
         return 0

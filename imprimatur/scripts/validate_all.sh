@@ -140,6 +140,8 @@ if [[ $FAST -eq 0 ]]; then
            "$PACK_ROOT"/charts/*.html \
            "$PACK_ROOT"/snippets/*.html )
   shopt -u nullglob
+  # Every render tool reads a page once it is ready (page_ready.py), not after networkidle + a sleep.
+  stage "page readiness: late styles, charts, images; no sleep" "$PY" "$HERE/test_page_ready.py"
   if [[ ${#SLIDES[@]} -eq 0 ]]; then
     echo "  ${red}✗${off} no slides found under $PACK_ROOT"
     fail=$((fail+1))
@@ -162,6 +164,9 @@ fi
 stage "copy lint: template sample copy" "$PY" "$HERE/check_copy.py" --templates
 # Text that ships unstyled: a pack token class that does not exist (FAIL), text nothing sizes (WARN).
 stage "unknown token classes, unsized text" "$PY" "$HERE/test_validate_classes.py"
+stage "qa cache: a check re-runs exactly when its input changed" "$PY" "$HERE/test_qa_cache.py"
+# motion_harness.py's cache (result_cache.py, no browser): only the changed slides and the cuts touching them
+stage "harness cache: changed slides and the cuts touching them" "$PY" "$HERE/test_harness_cache.py"
 stage "audit eval: recall + precision" "$PY" "$HERE/run_evals.py" audit
 # log_slide.py --deviation (1.6.5): a revision round's --append calls keep one line per slide
 stage "bookkeeping eval: one Deviations line per slide" "$PY" "$HERE/run_evals.py" bookkeeping
@@ -226,6 +231,7 @@ else
 fi
 stage "no symlinks tracked" bash -c '! git -C "$1" ls-files -s 2>/dev/null | grep "^120000"' _ "$REPO"
 stage "engine helper scripts smoke" "$PY" "$HERE/test_helpers.py"
+stage "telemetry: split messages once, cost by kind and phase" "$PY" "$HERE/telemetry/test_session_stats.py"
 stage "engine CLI: contracts the example decks broke" "$PY" "$HERE/test_engine_cli.py"
 # Forge layers: prose (named rules, brief budget), surface rhythm (plan_check), evidence tags,
 # DESIGN.md and site probes, fidelity diff. Local fixtures only; the site probe and the
@@ -249,20 +255,78 @@ stage "trace check: values against the sources" "$PY" "$HERE/test_trace_check.py
 # idea's anchor and swap test (plan_check.py) and the titles-only read (narrative_brief.py).
 stage "fact record: restyle keeps, changes named" "$PY" "$HERE/test_fact_record.py"
 stage "deck idea + titles-only read"     "$PY" "$HERE/test_deck_idea.py"
+stage "story scorecard: holds, order, carries, cuts" "$PY" "$HERE/test_story_score.py"
+stage "deck scorecard: before/after table, packs, history" "$PY" "$HERE/test_deck_scorecard.py"
+# The parts of a drawing (motion_parts.py, 2026-12-19): GROUP FADE, SERIES AT ONCE, AGAINST READING,
+# PART GRAMMAR, the fine split-exposure run and the overlay rule of EMPTY CONTAINER — the judges on
+# hand-made samples always; a six-slide fixture through motion_harness.py in the full run.
+if [[ $FAST -eq 0 ]]; then
+  stage "motion parts: group fade, series, reading, grammar" "$PY" "$HERE/test_motion_parts.py"
+else
+  stage "motion parts (no browser)" "$PY" "$HERE/test_motion_parts.py" --no-browser
+fi
 if [[ $FAST -eq 0 ]]; then
   stage "blind crit: evidence gate, verdict rule, render" "$PY" "$HERE/test_blind_crit.py"
 else
   stage "blind crit (no browser)"        "$PY" "$HERE/test_blind_crit.py" --no-browser
+fi
+# The art direction (check art) and the ambition measure (ambition_score.py, run by check deck):
+# the pack's own templates copied verbatim FAIL as bare templates, the same slides with a drawing
+# of their own PASS, a larger type treatment is a device, the owner's waiver counts.
+if [[ $FAST -eq 0 ]]; then
+  stage "ambition: art check, bare templates FAIL, drawn PASS" "$PY" "$HERE/test_ambition_score.py"
+else
+  stage "ambition: art check, verdict rules (no browser)" "$PY" "$HERE/test_ambition_score.py" --no-browser
 fi
 if [[ $FAST -eq 0 ]]; then
   stage "deck-motion: viewer, choreography, static equivalence" "$PY" "$HERE/test_motion.py"
 else
   stage "deck-motion (no browser)" "$PY" "$HERE/test_motion.py" --no-browser
 fi
+# A timeline is built from the spec alone: no Math.random / Date.now / performance.now in the runtime
+# (the readiness poll and the viewer's key press are allowed by name). The seek determinism gate itself
+# (forward, reverse, cold) is part of the timing tests below.
+stage "motion clock: no random or wall clock in a timeline" "$PY" "$HERE/check_motion_clock.py"
+# Motion timing (improvements wave 2a): director anchors and cues resolved to seconds, trend lines drawn
+# along x, counters that land, distance-scaled travel, holds flexed before moves, seek determinism.
+if [[ $FAST -eq 0 ]]; then
+  stage "motion timing: anchors, trace by x, counts, distance, flex, determinism" "$PY" "$HERE/test_motion_timing.py"
+else
+  stage "motion timing (no browser)" "$PY" "$HERE/test_motion_timing.py" --no-browser
+fi
+# Slides that join across their cuts (2026-12-19): a carried move capped to settle by 0.75 s, a pair
+# on different grounds refused (and named at chunk time by --carry-check), subject joins from data-join.
+if [[ $FAST -eq 0 ]]; then
+  stage "motion joins: carry cap, ground, svg, subject joins" "$PY" "$HERE/test_motion_join.py"
+else
+  stage "motion joins (no browser)" "$PY" "$HERE/test_motion_join.py" --no-browser
+fi
 # The motion vocabulary as data (scripts/motion/gestures.json) must match the runtime, the
 # choreographer and the personality tables, or the director and the critic read a fiction.
+# Morphs, the explain grammar and the drawn annotation mark (wave 2b, 2026-12-18): plan rules always;
+# frames, end state and the harness (slide and cut) in the full run.
+if [[ $FAST -eq 0 ]]; then
+  stage "motion: morphs, explain, drawn marks" "$PY" "$HERE/test_motion_morph.py"
+else
+  stage "motion: morphs, explain, drawn marks (no browser)" "$PY" "$HERE/test_motion_morph.py" --no-browser
+fi
+# Every scene example in the director's role and motion.md plans as written (no keyword read as a selector).
+if [[ $FAST -eq 0 ]]; then
+  stage "scene examples in the docs plan cleanly" "$PY" "$HERE/test_scene_examples.py"
+else
+  stage "scene examples in the docs plan cleanly (no browser)" "$PY" "$HERE/test_scene_examples.py" --no-browser
+fi
 stage "gesture catalogue matches the code" "$PY" "$HERE/check_gestures.py"
 stage "gesture lint: seeded drift FAILs" "$PY" "$HERE/test_check_gestures.py"
+# The cover's depth layers (H14): the forge split recomposes the still exactly, the idle drift
+# is the static frame at every rest. Filmstrips around the moment of most motion (H6).
+if [[ $FAST -eq 0 ]]; then
+  stage "cover depth: exact split, still at every rest" "$PY" "$HERE/test_depth_drift.py"
+  stage "motion strip: --around peak" "$PY" "$HERE/test_motion_strip.py"
+else
+  stage "cover depth (no browser)" "$PY" "$HERE/test_depth_drift.py" --no-browser
+  stage "motion strip --around peak (no browser)" "$PY" "$HERE/test_motion_strip.py" --no-browser
+fi
 if [[ $FAST -eq 0 ]]; then
   # motion_harness.py: dead stretch, text overlap during the build, frame-hash baseline
   stage "motion harness: pace, overlap, baseline" "$PY" "$HERE/test_motion_harness.py"
@@ -289,6 +353,7 @@ if [[ $FAST -eq 0 ]]; then
   # (a test deck has no review round), so it is never pointed at a deck.
   stage "html export: carried pairs, verified and walked" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_carry.py"
   stage "html export: a static deck, verified" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_static.py"
+  stage "video export: frame(t), chunks, resume, check" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_video.py"
 else
   stage "offline deck (no browser)"      "$PY" "$HERE/test_deck_offline.py" --no-browser
 fi
@@ -297,6 +362,7 @@ stage "pptx-export unit tests (svg2shapes, fonts, verify)" env -C "$PLUGIN/skill
 # a real batch_convert.py export, swapped pages and a slide edited after the export in the full run.
 if [[ $FAST -eq 0 ]]; then
   stage "pdf export verify: count, size, blank, page = slide" "$PY" "$PLUGIN/skills/pdf-export/scripts/test_verify_pdf_export.py"
+  stage "pptx export at a 1280x720 canvas; verify fonts fall back as the slide does" "$PY" "$PLUGIN/skills/pptx-export/scripts/test_pptx_canvas.py"
 else
   stage "pdf export verify (no browser)" "$PY" "$PLUGIN/skills/pdf-export/scripts/test_verify_pdf_export.py" --no-browser
 fi

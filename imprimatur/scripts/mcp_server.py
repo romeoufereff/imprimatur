@@ -32,7 +32,7 @@ try:
     import gates  # noqa: E402
     GATES = list(gates.GATES)
 except Exception:                       # the server must start even if the engine cannot load
-    GATES = ["plan", "slide", "chunk", "deck", "audits", "assembly", "motion", "review", "export"]
+    GATES = ["plan", "art", "slide", "chunk", "deck", "audits", "assembly", "motion", "review", "export"]
 
 
 def _plugin_version():

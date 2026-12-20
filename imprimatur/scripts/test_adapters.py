@@ -103,6 +103,16 @@ def main():
     check("source-extract writes both files (pipeline.json)",
           set(pipe["roles"]["source-extract"]["writes"]) == {"Input/source-notes.md", "Input/source-tables.md"})
 
+    # scratch files (2026-12): agents writing to one shared scratch folder overwrote each other's renders;
+    # every scratch path in a brief is the agent's own, scratch/<role>-<chunk or slide id>/
+    shared = []
+    for role, r in pipe["roles"].items():
+        for n, line in enumerate(open(os.path.join(PLUGIN, r["brief"]), encoding="utf-8"), 1):
+            for m in re.finditer(r"scratch/([\w.$<>-]+)/", line):
+                if not re.fullmatch(re.escape(role) + r"-[\w.$<>-]+", m.group(1)):
+                    shared.append(f"{r['brief']}:{n} {m.group(0)}")
+    check("every scratch path in a role brief is a per-agent folder, scratch/<role>-<chunk or slide id>/", not shared, shared)
+
     # a brief that says it updates a file "in place" needs the ability to edit one
     for role, r in pipe["roles"].items():
         text = open(os.path.join(PLUGIN, r["brief"]), encoding="utf-8").read()

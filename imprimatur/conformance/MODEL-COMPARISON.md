@@ -14,7 +14,8 @@ in a merge request with those tables in its description.
 | deck-narrative | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | **Opus 5.5** | Sonnet 5.5 |
 | deck-designer | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Sonnet 5.5 | **Haiku 5.5** |
 | brand-audit | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Haiku 5.5 | Haiku 5.5 |
-| design-crit, blind-crit | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Sonnet 5.5 | Sonnet 5.5 |
+| design-crit | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Sonnet 5.5 | Sonnet 5.5 |
+| blind-crit | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | **Opus 5.5** | Sonnet 5.5 |
 
 Effort is `high` for every mix, so the mixes differ by model only. `model-comparison.json`
 holds the exact model names, prices and the agent's command line; nothing else here names one.
@@ -29,6 +30,16 @@ runs the export scripts itself.
 `sample/request.md` and the ACME pack, both public: seven static slides for an operating
 committee, every intake answer and both user decisions given in advance, so a run needs nobody.
 It is the request the conformance runs already use, so there is a history to compare with.
+
+A second request measures a motion deck: `sample/request-motion.md`, ten animated slides for an
+investment committee, the same way (every answer and both decisions given in advance), with its
+sixteen facts in `request-motion.facts.json`. `prepare --request motion` puts it where the prompt
+points, swaps in its facts, and the kit then checks the ten slides it asks for; give such a run
+more time, `--timeout 240`, since the motion steps add the director, the harness and the cuts:
+
+```bash
+python3 imprimatur/conformance/compare.py prepare --root ~/imprimatur-scratch/motion-run --mix all-opus --runs 1 --request motion --timeout 240
+```
 
 ## How many runs
 
@@ -64,8 +75,8 @@ python3 imprimatur/conformance/compare.py prepare --root ~/imprimatur-scratch/mo
 | Minutes | first to last entry of the logs | wall time, machine and provider load included | model speed alone |
 | Tokens, cost | every request in the logs, priced per request at list prices | the relative cost of the mixes | your bill: a subscription or a gateway counts differently |
 
-Not scored: motion (the request is static, so there is no harness finding and neither motion
-role runs), source reading (the request has no sources, so `source-extract` does not run), and
+Not scored on the conformance request: motion (it is static, so there is no harness finding and
+neither motion role runs; the motion request scores the harness), source reading (the request has no sources, so `source-extract` does not run), and
 the review round with real comments (the request accepts the deck as it is).
 
 ## What it costs
@@ -136,6 +147,15 @@ python3 imprimatur/conformance/compare.py collect --root ~/imprimatur-scratch/mo
 It prints the tables and writes them to `results/results.md` in the run folder. If they back a
 change to the README's "Which model for which job" table, propose it in a merge request with
 those tables in the description.
+
+**A deck's own token line.** For one finished deck, outside a comparison, `collect --deck` with the
+session that built it prints the same numbers, and `--record` writes the tokens, list-price dollars,
+each role's share, the wall minutes and the session id into the deck's `deck-state.json` as
+`tokens`, the line `scripts/deck_scorecard.py` shows:
+
+```bash
+python3 imprimatur/conformance/compare.py collect --deck <DECK> --session <SESSION-ID> [<SESSION-ID> …] --record
+```
 
 ### Preflight
 

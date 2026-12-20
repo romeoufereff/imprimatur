@@ -28,6 +28,12 @@ Full procedure: `{PLUGIN}/skills/deck-review/SKILL.md`.
    This is what tells a resumed session — and `export_gate.py` — that the review round
    happened rather than being skipped.
 
+   **Motion deck: the contact sheet beside it.** `python3 "{PLUGIN}/scripts/motion_strip.py"
+   --deck "<deck>" --out "<deck>/scratch/contact.png"` puts every slide's filmstrip on one page,
+   so the owner judges the story at a glance (motif, one direction, the carries) before going
+   slide by slide. Hand over its path with the review page; never open it yourself
+   (`phase-7-8-assembly-preview.md` § The motion thesis).
+
 2. **Record the facts, then read `annotations.json`** when the user says they are done.
    First `python3 "{PLUGIN}/scripts/fact_record.py" --deck-dir "<deck>" --before` — every
    title, figure and name, per slide, before anything is changed (it refuses a new baseline
@@ -35,7 +41,7 @@ Full procedure: `{PLUGIN}/skills/deck-review/SKILL.md`.
    and `kind:"edit"` direct manipulations. **Run `apply_edits.py --deck-dir "<deck>"` first**
    so staged edits are materialised — until then the slide files show the pre-edit design.
    Then route the round — comments and staged edits together — as **one batch** by
-   **`fix-routing.md`**: up to 3 text-only comments are your own edits; every targeted or
+   **`fix-routing.md`**: mechanical fixes by `apply_fix.py` first; up to 3 text-only comments are your own edits; every targeted or
    structural ask, and every staged edit to promote into real source (deck-review §2), goes
    in one designer pass carrying the whole numbered list; re-checks are
    `qa.py --files <touched> --json`, with an auditor's judgment rows only where layout
@@ -82,3 +88,6 @@ Full procedure: `{PLUGIN}/skills/deck-review/SKILL.md`.
 - [ ] Touched slides re-checked per `fix-routing.md` (script; judgment rows only where layout changed)
 - [ ] Each re-checked slide back to `approved` (`log_slide.py --deck-dir "<deck>" --n <n> --status approved`), and a final whole-deck `qa.py --deck-dir "<deck>"` passes on the files as they now are — the export door refuses a slide not approved and a QA pass older than the last edit
 - [ ] User explicitly accepts; ready to ask PDF / PPTX / both
+- [ ] Phase boundary: `{DECK}/handoff/session-10.md` written (`next --handoff`; the format choice, if
+      the user already gave it, as a `--note`) and the user offered a fresh session for export
+      (`state-tracking.md` § Phase boundaries)

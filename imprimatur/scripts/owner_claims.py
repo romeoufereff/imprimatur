@@ -21,6 +21,13 @@ approved, or the deck / review with the deck accepted. Anything else is printed 
 the exit code is 1. A sentence that asks, offers or leaves the decision open ("the owner can
 waive", "ask the owner to accept", "not accepted by the owner", "until the owner decides") is
 not a claim. `imprimatur check audits` runs this on the reports saved in the deck folder.
+
+A pack's own vocabulary is not a decision: the house pack names its accent role the decision
+colour (`diagram.decisionRole`), so "owner purple matches the locked decision colour" (a risk
+owner's column) said nothing about the owner. The active pack's role and term names that
+hold a decision word (`decisionRole` -> decision colour / role / tint / card; any role key or
+token name; a `terms` list if the pack keeps one) are blanked before a sentence is read, so
+only the words outside them can make it a claim.
 """
 import argparse
 import glob
@@ -53,6 +60,61 @@ STRUCTURE_RE = re.compile(r"\b(?:skeleton|structure|outline|storyline|story ?lin
 DECK_RE = re.compile(r"\b(?:the deck|deck as a whole|review round|final review|the review)\b", re.I)
 
 
+# what a role prefix names in prose: "decisionRole" -> "decision colour", "decision card", ...
+TERM_NOUNS = ("colour", "color", "colours", "colors", "role", "tint", "card", "cards", "fill", "chip", "chips", "accent", "token")
+_ROLE_KEY = re.compile(r"^([a-z]+(?:[A-Z][a-z]+)*?)(?:Tint)?(?:Role|Roles|Meaning|Colou?r)$")
+
+
+def _words_of(key):
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(key)).replace("-", " ").replace("_", " ").lower().strip()
+
+
+def pack_terms(deck=None, data=None):
+    """The active pack's own names that hold a decision word (so they are never read as one):
+    every role key and token name, every `<x>Role` key as "<x> colour / role / tint / card …",
+    and a top-level `terms` list. `data` is a design-system.json already read (tests)."""
+    if data is None:
+        try:
+            import ds_config
+            root = ds_config.find_root(deck_dir=deck) if deck else ds_config.find_root()
+            data = json.load(open(os.path.join(root, ds_config.MANIFEST_NAME), encoding="utf-8")) if root else {}
+        except Exception:
+            data = {}
+    out = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if str(k).startswith("$"):
+                    continue
+                m = _ROLE_KEY.match(str(k))
+                if m and isinstance(v, str):
+                    stem = _words_of(m.group(1))
+                    out.update(f"{stem} {n}" for n in TERM_NOUNS)
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(data)
+    roles = data.get("roles") if isinstance(data, dict) else None
+    for k, v in (roles or {}).items():
+        if not str(k).startswith("$"):
+            out.add(_words_of(k))
+            if isinstance(v, str):
+                out.add(_words_of(v))
+    for t in (data.get("terms") or []) if isinstance(data, dict) and isinstance(data.get("terms"), list) else []:
+        if isinstance(t, str):
+            out.add(t.lower().strip())
+    return sorted((t for t in out if t and VERB_RE.search(t)), key=len, reverse=True)
+
+
+def mask_terms(sentence, terms):
+    """The sentence with each pack term blanked (same length, so offsets and clauses keep)."""
+    for t in terms or ():
+        sentence = re.sub(r"\b" + r"[\s-]+".join(map(re.escape, t.split())) + r"\b", lambda m: "_" * len(m.group(0)), sentence, flags=re.I)
+    return sentence
+
+
 def sentences(text):
     """(line number, sentence, the slides its line names) for every sentence of every line;
     table cells are split too, and a row whose first cell is a slide number names that slide."""
@@ -66,7 +128,8 @@ def sentences(text):
                     yield n, s.strip(), line_slides
 
 
-def is_claim(sentence):
+def is_claim(sentence, terms=()):
+    sentence = mask_terms(sentence, terms)
     for rx in CLAIM_RES:
         for m in rx.finditer(sentence):
             verbs = list(VERB_RE.finditer(sentence, m.start(), m.end()))
@@ -124,8 +187,8 @@ def backed(sentence, rec, line_slides=()):
 
 def unsupported(deck, text):
     """[(line, sentence)] of the claims of an owner decision the deck folder does not hold."""
-    rec = record(deck)
-    return [(n, s) for n, s, ls in sentences(text) if is_claim(s) and not backed(s, rec, ls)]
+    rec, terms = record(deck), pack_terms(deck)
+    return [(n, s) for n, s, ls in sentences(text) if is_claim(s, terms) and not backed(s, rec, ls)]
 
 
 def default_reports(deck):

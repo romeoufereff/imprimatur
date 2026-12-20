@@ -28,6 +28,14 @@ for decks. A write whose target is built from a variable that points into a deck
 elsewhere slips through here; the engine's own chunk check catches the slide that never
 got its per-slide record.
 
+A report is not a slide (2026-12): a role saving its report with a heredoc
+(`cat > <deck>/audits/design-crit.md <<'EOF' … EOF`, also blind/r<N>/ and motion/ —
+orchestrator_guard.report_path) wrote prose that names slides ("01-cover.html -> PASS",
+"for the deck in one line"), and the loop and redirection shapes read that prose as a
+batch of slide writes. The body of a heredoc that `cat` or `tee` pours into report files
+only is data: it is set aside before the shapes are looked for; the rest of the command is
+checked as before.
+
 Reads the tool call as JSON on stdin. Exit 0 = allow (silent). Exit 2 = block,
 stderr is surfaced to Claude as the reason.
 """
@@ -176,6 +184,54 @@ WRITE_PATTERNS = [
 ]
 
 
+HEREDOC_OPEN = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+
+
+def _report_targets_only(line, cwd):
+    """True when this heredoc's opener line is `cat` / `tee` writing to report files only."""
+    try:
+        from orchestrator_guard import report_path
+    except Exception:
+        return False
+    m = re.match(r"\s*(cat|tee)\b(.*)$", line)
+    if not m:
+        return False
+    rest = HEREDOC_OPEN.sub(" ", m.group(2))
+    if m.group(1) == "cat":
+        targets = re.findall(r">>?\s*['\"]?([^\s'\"|;&<>]+)", rest)
+        if re.search(r"[|;&]", re.sub(r">>?\s*['\"]?[^\s'\"|;&<>]+", " ", rest)):
+            return False
+    else:
+        if re.search(r"[|;&<>]", rest):
+            return False
+        targets = [t.strip("'\"") for t in rest.split() if not t.startswith("-")]
+    if not targets:
+        return False
+    def full(t):
+        t = os.path.expanduser(os.path.expandvars(t))
+        return t if os.path.isabs(t) else os.path.join(cwd or os.getcwd(), t)
+    return all(report_path(full(t)) for t in targets)
+
+
+def strip_report_heredocs(cmd, cwd):
+    """`cmd` with the body of every heredoc that cat/tee pours into report files only left out."""
+    lines, out, i = cmd.split("\n"), [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        m = HEREDOC_OPEN.search(line)
+        i += 1
+        if not m:
+            continue
+        tag, j = m.group(2), i
+        while j < len(lines) and lines[j].strip() != tag:
+            j += 1
+        if j < len(lines) and _report_targets_only(line, cwd):
+            out.append(tag)          # the body is the report's text, not a command
+            i = j + 1
+    return "\n".join(out)
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
@@ -216,6 +272,11 @@ def main():
     # Outside deck work the hook has nothing to say: an HTML file in another project is
     # not a slide, whatever its name or however many a loop writes.
     if not touches_deck(cmd, payload.get("cwd") or os.getcwd()):
+        return 0
+
+    # a report saved with a heredoc: its text names slides, but it is the report's text
+    cmd = strip_report_heredocs(cmd, payload.get("cwd") or os.getcwd())
+    if not re.search(r"\.html", cmd, re.IGNORECASE):
         return 0
 
     # Archiving stale/orphan slides out of the way is sanctioned regardless of

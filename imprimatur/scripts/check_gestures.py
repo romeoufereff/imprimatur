@@ -71,7 +71,10 @@ PAINTS = [   # (class, regex over a runtime case body)
 HIGH, MEDIUM = {"filter", "text", "dom"}, {"clip", "stroke", "scale", "top", "background", "text-stroke", "geometry", "fill"}
 # a case that hands its work to a helper is read through it (the chart gestures are one line each in addBeat)
 HELPERS = {"followThrough(": "followThrough", "nudge(": "nudge", "growBar(": "growBar", "strokeReveal(": "strokeReveal",
-           "tokenTravel(": "tokenTravel", "sweepRing(": "sweepRing", "solidify(": "solidify", "turnTween(": "turnWriter"}
+           "tokenTravel(": "tokenTravel", "sweepRing(": "sweepRing", "solidify(": "solidify", "turnTween(": "turnWriter",
+           # (2026-12, H8–H12) a helper that draws through helpers of its own is read with them (a list)
+           "morphBox(": ["morphBox", "shellFrame", "morphShell"], "keyMorph(": ["keyMorph", "pairOf", "prepareKeyMorph"],
+           "writeIn(": ["writeIn", "prepareWrite", "strokeReveal"], "copyTo(": ["copyTo", "prepareCopy"], "circumscribe(": ["circumscribe", "prepareCircle"]}
 SHAPE_ROLES = {"bar", "arc", "connector", "svg-card", "image", "chartBlock", "scene", "visit", "chart-mark", "chart-note", "chart-frame"}
 
 
@@ -108,7 +111,11 @@ def runtime_gestures(src=None):
     sw = add[add.index("switch (beat.effect)"):]
     beats = _cases(sw)
     idle = _cases(_func_body(src, "addIdle"))
-    helpers = {k: _func_body(src, v) for k, v in HELPERS.items()}
+    helpers = {k: "".join(_func_body(src, f) for f in (v if isinstance(v, list) else [v])) for k, v in HELPERS.items()}
+    # the cover's depth drift (H14): its helper's body and the runtime's travel cap
+    helpers["depthDrift("] = _func_body(src, "depthDrift")
+    m = re.search(r"var DEPTH_MAX_PX\s*=\s*(\d+(?:\.\d+)?)", src)
+    helpers["const:DEPTH_MAX_PX"] = m.group(1) if m else ""
     return beats, idle, helpers
 
 
@@ -181,12 +188,23 @@ def choreograph_tables():
             "links": set(choreograph.LINK_TRANSITIONS.values()), "schemes": set(choreograph.TRANSITION_SCHEMES),
             "hero": set(choreograph.HERO_GESTURES), "text_transform": set(choreograph.TEXT_TRANSFORM_GESTURES),
             "stage_scale": set(choreograph.STAGE_SCALE_TRANSITIONS),
+            "directed": {"cuts": set(choreograph.DIRECTED_CUTS), "dirs": list(choreograph.CUT_DIRS)},
             "steps": {"perSlide": [choreograph.STEP_MIN, choreograph.STEP_MAX], "share": choreograph.STEP_SHARE,
                       "pressesPerSlide": choreograph.PRESS_BUDGET},
             "carry": {"perCut": choreograph.CARRY_MAX},
             "travel": {k: ({"dir": "dir", "y": "up|down", "x": "left|right"}.get(v) if isinstance(v, str) else v[1]) for k, v in choreograph.TRAVEL.items()},
             "axis": {"streak": choreograph.AXIS_STREAK},
+            "recipes": set(getattr(choreograph, "SCENE_RECIPES", ())),
+            "annotation": annotation_table(),
+            "depth": {"maxPx": choreograph.DEPTH_MAX_PX, "templateRoles": list(choreograph.DEPTH_ROLES)},
             "roles": set(choreograph.TIER) | {"emphasis", "hero-title", "scene", "visit"}}
+
+
+def annotation_table():
+    """The drawn annotation mark's limits as annotate_marks.py enforces them (H12)."""
+    import annotate_marks as am
+    return {"kinds": list(am.MARK_KINDS), "perDeck": am.MARK_MAX, "revealS": am.MARK_S, "afterLineS": am.MARK_GAP_S,
+            "packKey": "motion." + am.PACK_KEY, "packValues": list(am.PACK_VALUES)}
 
 
 def viewer_transitions(src=None):
@@ -206,6 +224,35 @@ def ds_default_effects(src=None):
     src = src if src is not None else open(DS_CONFIG, encoding="utf-8").read()
     m = re.search(r'"allowedEffects"\s*:\s*\[([^\]]*)\]', src)
     return set(re.findall(r'"([\w-]+)"', m.group(1))) if m else set()
+
+
+def depth_lint(I, idle, helpers, tables):
+    """The cover's depth drift (H14): the catalogue's travel cap, slide roles and parameters
+    against the runtime (DEPTH_MAX_PX, what depthDrift reads) and choreograph (DEPTH_MAX_PX,
+    DEPTH_ROLES). A drift that could travel further than the catalogue says, or play on a slide
+    the catalogue does not name, is the drift this lint exists for."""
+    fails = []
+    g, body = I.get("depth-drift"), helpers.get("depthDrift(") or ""
+    if g is None:
+        return fails
+    d = tables.get("depth") or {}
+    try:
+        rt = float(helpers.get("const:DEPTH_MAX_PX") or "nan")
+    except ValueError:
+        rt = float("nan")
+    if g.get("maxPx") != d.get("maxPx") or g.get("maxPx") != rt:
+        fails.append(f"idle `depth-drift`: catalogue maxPx {g.get('maxPx')} ≠ choreograph.DEPTH_MAX_PX {d.get('maxPx')} / motion.js DEPTH_MAX_PX {helpers.get('const:DEPTH_MAX_PX') or 'missing'}")
+    if list(g.get("templateRoles") or []) != list(d.get("templateRoles") or []):
+        fails.append(f"idle `depth-drift`: catalogue templateRoles {g.get('templateRoles')} ≠ choreograph.DEPTH_ROLES {d.get('templateRoles')}")
+    if g.get("optIn") != "motion.coverDepth":
+        fails.append("idle `depth-drift`: must say it is opt-in per pack (optIn: motion.coverDepth)")
+    reads = sorted({p for p in re.findall(r"\bb\.(\w+)", body) if not p.startswith("_")})
+    declared = sorted((g.get("params") or {}).keys())
+    if reads != declared:
+        fails.append(f"idle `depth-drift`: the runtime reads b.{reads}, the catalogue declares params {declared}")
+    if "depth-drift" in idle and "depthDrift(" not in idle["depth-drift"]:
+        fails.append("idle `depth-drift`: the addIdle case no longer hands the stack to depthDrift()")
+    return fails
 
 
 def lint(cat, beats=None, idle=None, helpers=None, choreo=None, tables=None, viewer=None, radius=None, ds_defaults=None):
@@ -239,6 +286,23 @@ def lint(cat, beats=None, idle=None, helpers=None, choreo=None, tables=None, vie
     known = set(G) | set(I)
     for nm in sorted(choreo - known - {"last", "hold"}):
         fails.append(f"choreograph.py handles effect `{nm}` — the catalogue lacks it")
+    # 2a · the drawn annotation mark (H12): the limits an agent reads are the ones annotate_marks.py enforces
+    if "annotation" in tables:
+        have_m = {k: v for k, v in (cat.get("annotation") or {}).items() if not k.startswith("$") and k != "gesture"}
+        if have_m != tables["annotation"]:
+            fails.append(f"catalogue annotation {have_m} ≠ annotate_marks.py {tables['annotation']}")
+        if (cat.get("annotation") or {}).get("gesture") not in G:
+            fails.append(f"catalogue annotation: gesture `{(cat.get('annotation') or {}).get('gesture')}` is not in the catalogue")
+    # 2b · recipes (2026-12): scene beats choreograph expands into gestures — the same names on both sides, made of real gestures
+    R = {k: v for k, v in (cat.get("recipes") or {}).items() if not k.startswith("$")}
+    if "recipes" in tables and set(R) != tables["recipes"]:
+        fails.append(f"catalogue recipes {sorted(R)} ≠ choreograph.SCENE_RECIPES {sorted(tables['recipes'])}")
+    for nm, r in sorted(R.items()):
+        for g in r.get("expandsTo") or []:
+            if g not in G:
+                fails.append(f"recipe `{nm}` expands to `{g}` — no such gesture in the catalogue")
+        if nm in G or nm in I:
+            fails.append(f"recipe `{nm}` is also a gesture: a recipe is never played as such")
     for nm in sorted(ds_defaults - set(G)):
         fails.append(f"ds_config default allowedEffects names `{nm}` — the catalogue lacks it")
     for nm in sorted((tables["links"] | tables["schemes"]) - set(T)):
@@ -267,6 +331,14 @@ def lint(cat, beats=None, idle=None, helpers=None, choreo=None, tables=None, vie
         if always != (tables.get("stage_scale") or set()):
             fails.append(f"transitions with scalesStage \"always\" {sorted(always)} ≠ choreograph.STAGE_SCALE_TRANSITIONS {sorted(tables.get('stage_scale') or [])}")
     T = {k: v for k, v in T.items() if not k.startswith("$")}
+    # 3b' · directional cuts: the cuts that take a direction are the planner's (choreograph.DIRECTED_CUTS)
+    if "directed" in tables:
+        have_d = {n for n, t in T.items() if isinstance(t, dict) and t.get("directions")}
+        if have_d != tables["directed"]["cuts"]:
+            fails.append(f"transitions with directions {sorted(have_d)} ≠ choreograph.DIRECTED_CUTS {sorted(tables['directed']['cuts'])}")
+        for n in sorted(have_d):
+            if sorted(T[n]["directions"]) != sorted(tables["directed"]["dirs"]):
+                fails.append(f"transition `{n}`: directions {T[n]['directions']} ≠ choreograph.CUT_DIRS {tables['directed']['dirs']}")
     # 3c · presenter steps: the limits an agent reads are the limits the planner enforces
     if "steps" in tables:
         have_s = {k: v for k, v in (cat.get("steps") or {}).items() if not k.startswith("$")}
@@ -336,6 +408,7 @@ def lint(cat, beats=None, idle=None, helpers=None, choreo=None, tables=None, vie
         for other in g.get("notWith") or []:
             if nm not in ((G.get(other) or I.get(other) or {}).get("notWith") or []):
                 fails.append(f"idle `{nm}` excludes `{other}` but not the other way round")
+    fails += depth_lint(I, idle or {}, helpers or {}, tables)
     want = {n: g["blurPx"] for n, g in G.items() if g.get("blurPx")}
     if radius != want:
         fails.append(f"check_motion.py cost radius table {radius} ≠ catalogue blurPx {want}")
@@ -356,6 +429,9 @@ def pack_notes(cat, ds):
         used |= set(v if isinstance(v, list) else [v])
     for nm in sorted(used - set(G)):
         fails.append(f"pack {ds.name}: motion names `{nm}` — no such gesture in the catalogue (nothing would play it)")
+    ann = (cat.get("annotation") or {})
+    if m.get("annotation") is not None and m.get("annotation") not in (ann.get("packValues") or []):
+        fails.append(f"pack {ds.name}: motion.annotation {m.get('annotation')!r} — {' | '.join(ann.get('packValues') or [])} (a drawn mark is a pack's opt-in)")
     pers = str(m.get("personality") or "corporate")
     for role, v in sorted((m.get("roleEffects") or {}).items()):
         if role.startswith("$"):

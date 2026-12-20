@@ -5,6 +5,8 @@ Compare model mixes on the pipeline, with the conformance kit as the ruler.
     compare.py estimate                         tokens, cost and time per mix, before spending any
     compare.py prepare  [--root R]              one folder per run: engine copy with the roles'
                                                 models pinned, private pack, empty deck, prompt
+                        [--request motion]      another request of sample/ (request-<name>.md,
+                                                its facts in request-<name>.facts.json)
     compare.py preflight --root R RUN           CHECKLIST.md's checks for one run
     compare.py run      --root R [--only RUN]   preflight, start the agent, record, one run at a time
     compare.py judge    --root R                one fixed model reads every deck's renders blind
@@ -179,7 +181,7 @@ def env_for(config, run, base=None):
     return env
 
 
-def make_run(root, config, run_id, mix, k):
+def make_run(root, config, run_id, mix, k, request_path=None):
     d = os.path.join(root, "runs", run_id)
     os.makedirs(os.path.join(d, "deck"))
     plugin, pack, deck = os.path.join(d, "plugin"), os.path.join(d, "packs", "acme"), os.path.join(d, "deck")
@@ -190,6 +192,8 @@ def make_run(root, config, run_id, mix, k):
         if name != "sample":
             p = os.path.join(conf, name)
             shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+    if request_path:                     # the agent's prompt names sample/request.md: that is this request
+        shutil.copyfile(request_path, os.path.join(conf, "sample", "request.md"))
     shutil.copytree(os.path.join(root, "engine", "packs", "acme"), pack, ignore=SKIP)
     models = mix_models(config, mix)
     pin_models(plugin, models, config["agent"]["role_file"])
@@ -226,8 +230,25 @@ def git(*args):
     return p.stdout.strip() if p.returncode == 0 else ""
 
 
-def prepare(root, mixes, runs):
+def request_files(name):
+    """(request path, facts dict or None) for `--request <name>`: sample/request-<name>.md and,
+    when it exists, sample/request-<name>.facts.json (the facts the deck must carry)."""
+    base = os.path.join(HERE, "sample", f"request-{name}")
+    if not os.path.isfile(base + ".md"):
+        raise SystemExit(f"no request {base}.md")
+    facts = read_json(base + ".facts.json") if os.path.isfile(base + ".facts.json") else None
+    return base + ".md", facts
+
+
+def prepare(root, mixes, runs, request=None, timeout=None):
     config = load_config()
+    request_path = None
+    if request:
+        request_path, facts = request_files(request)
+        config["facts"] = facts or {}
+        config["request"] = request
+    if timeout:
+        config["timeout_minutes"] = timeout
     if os.path.exists(os.path.join(root, "plan.json")):
         raise SystemExit(f"{root} already holds a comparison. Use another --root, or `run` it.")
     pack = lib.acme_pack()
@@ -245,11 +266,11 @@ def prepare(root, mixes, runs):
     order = []
     for mix, k in order_of(mixes, runs):
         run_id = f"{mix}-{k}"
-        make_run(root, config, run_id, mix, k)
+        make_run(root, config, run_id, mix, k, request_path)
         order.append(run_id)
     write_json(os.path.join(root, "plan.json"), {
         "created": datetime.datetime.now().isoformat(timespec="seconds"), "order": order, "mixes": mixes,
-        "runs_per_mix": runs, "engine_commit": git("rev-parse", "--short", "HEAD"),
+        "runs_per_mix": runs, "request": request or "conformance", "engine_commit": git("rev-parse", "--short", "HEAD"),
         "engine_dirty": bool(git("status", "--porcelain", "--", lib.PLUGIN)), "engine_checked": False})
     sh = os.path.join(root, "launch.sh")
     tool = os.path.join(root, "engine", "imprimatur", "conformance", "compare.py")
@@ -558,7 +579,10 @@ def redo(root, run_id):
         if os.path.isfile(p):
             shutil.move(p, os.path.join(old, "result" + suffix))
     shutil.rmtree(judge_dir(root, run_id), ignore_errors=True)
-    make_run(root, config, run_id, run["mix"], run["k"])
+    # the same request the plan was prepared with, or the rerun builds another deck
+    request = (read_json(os.path.join(root, "plan.json")) or {}).get("request")
+    request_path = request_files(request)[0] if request and request != "conformance" else None
+    make_run(root, config, run_id, run["mix"], run["k"], request_path)
     print(f"{run_id} prepared again; the earlier attempt is in {old}")
 
 
@@ -697,7 +721,53 @@ def collect(root, rescore=False):
     return 0
 
 
-def collect_deck(deck, session):
+def merge_sessions(parts):
+    """One deck built over several sessions (a resume after an escalation, a fresh session per
+    phase): their numbers added up, role by role."""
+    if len(parts) == 1:
+        return parts[0]
+    out = {"tokens": {}, "tokens_total": 0, "cost_usd": 0.0, "unpriced_models": [], "roles": {},
+           "wall_minutes": 0.0, "interventions": 0}
+    for s in parts:
+        for k, v in s["tokens"].items():
+            out["tokens"][k] = out["tokens"].get(k, 0) + v
+        out["tokens_total"] += s["tokens_total"]
+        out["cost_usd"] = round(out["cost_usd"] + (s["cost_usd"] or 0), 4)
+        out["unpriced_models"] = sorted(set(out["unpriced_models"]) | set(s["unpriced_models"] or []))
+        out["wall_minutes"] = round(out["wall_minutes"] + (s["wall_minutes"] or 0), 1)
+        out["interventions"] += s["interventions"] or 0
+        for r, v in s["roles"].items():
+            acc = out["roles"].setdefault(r, {"tokens": 0, "cost_usd": 0.0, "models": []})
+            acc["tokens"] += v["tokens"]
+            acc["cost_usd"] = round(acc["cost_usd"] + (v["cost_usd"] or 0), 4)
+            acc["models"] = sorted(set(acc["models"]) | set(v["models"]))
+    return out
+
+
+def token_line(session, logs_used):
+    """deck-state `tokens`: what building the deck cost, from the sessions' logs and their roles' logs."""
+    if isinstance(logs_used, str):
+        logs_used = [logs_used]
+    return {"total": session["tokens_total"], "by_kind": session["tokens"],
+            "cost_usd": session["cost_usd"], "unpriced_models": session["unpriced_models"],
+            "by_role": {r: {"tokens": v["tokens"], "cost_usd": v["cost_usd"], "models": v["models"]}
+                        for r, v in session["roles"].items()},
+            "wall_minutes": session["wall_minutes"], "interventions": session["interventions"],
+            "sessions": [os.path.splitext(os.path.basename(p))[0] for p in logs_used],
+            "measured": datetime.date.today().isoformat(),
+            "prices_as_of": load_config().get("prices_as_of")}
+
+
+def record_tokens(deck, session, logs_used):
+    path = os.path.join(deck, "deck-state.json")
+    state = read_json(path)
+    state["tokens"] = token_line(session, logs_used)
+    write_json(path, state)
+    print(f"recorded: tokens {session['tokens_total'] / 1e6:.1f} M, ${session['cost_usd']} in {path}",
+          file=sys.stderr)
+
+
+def collect_deck(deck, session, record=False):
     """The numbers of any finished deck, outside a comparison."""
     import tempfile
     config = load_config()
@@ -707,10 +777,15 @@ def collect_deck(deck, session):
         out = {"deck": score.score_deck(os.path.abspath(deck), lib.PLUGIN, pack, os.path.realpath(tmp),
                                         config["facts"])}
     if session:
-        main = session if os.path.isfile(session) else logs.find_session(session, config["agent"]["log_dir"])
-        if not main:
-            raise SystemExit(f"no session log for {session}")
-        out["session"] = score.score_session(main, config)[0]
+        found = []
+        for one in ([session] if isinstance(session, str) else session):
+            main = one if os.path.isfile(one) else logs.find_session(one, config["agent"]["log_dir"])
+            if not main:
+                raise SystemExit(f"no session log for {one}")
+            found.append(main)
+        out["session"] = merge_sessions([score.score_session(m, config)[0] for m in found])
+        if record:
+            record_tokens(deck, out["session"], found)
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
@@ -723,6 +798,8 @@ def main(argv=None):
     p.add_argument("--root", default=DEFAULT_ROOT)
     p.add_argument("--mix", nargs="+")
     p.add_argument("--runs", type=int)
+    p.add_argument("--request", help="another request of sample/: `motion` is request-motion.md")
+    p.add_argument("--timeout", type=int, help="minutes before a run is stopped (config: timeout_minutes)")
     p = sub.add_parser("preflight")
     p.add_argument("--root", default=DEFAULT_ROOT)
     p.add_argument("run")
@@ -745,7 +822,10 @@ def main(argv=None):
     p.add_argument("--root", default=DEFAULT_ROOT)
     p.add_argument("--rescore", action="store_true", help="run the checks on every deck again")
     p.add_argument("--deck", help="one finished deck, outside a comparison")
-    p.add_argument("--session", help="with --deck: the session id or transcript that built it")
+    p.add_argument("--session", nargs="+", help="with --deck: the session id(s) or transcript(s) that built it; "
+                   "several are added up (a deck resumed in a fresh session)")
+    p.add_argument("--record", action="store_true",
+                   help="with --deck and --session: write the run's tokens into the deck's deck-state.json")
     a = ap.parse_args(argv)
     root = os.path.abspath(os.path.expanduser(a.root)) if hasattr(a, "root") else None
     if a.cmd == "estimate":
@@ -753,7 +833,7 @@ def main(argv=None):
         print_estimate(config, {m: config["runs_per_mix"] for m in config["mixes"]})
         return 0
     if a.cmd == "prepare":
-        prepare(root, a.mix, a.runs)
+        prepare(root, a.mix, a.runs, a.request, a.timeout)
         return 0
     if a.cmd == "preflight":
         config = load_config(root)
@@ -768,7 +848,9 @@ def main(argv=None):
     if a.cmd == "sheet":
         return sheet(root)
     if a.deck:
-        return collect_deck(a.deck, a.session)
+        if a.record and not a.session:
+            ap.error("--record needs --session: the tokens come from the session's log")
+        return collect_deck(a.deck, a.session, a.record)
     return collect(root, a.rescore)
 
 

@@ -272,26 +272,27 @@ def motion_settings(state, deck_dir, ds):
               file=sys.stderr)
         return None
     pack_m = ds.motion()
+    # a cut that moves the stages may carry a direction (`push:down`, choreograph.split_cut)
+    from choreograph import language_of, calm_transition, split_cut
     t = dict(pack_m.get("transition") or {})
     override = deck_m.get("transition")
-    if isinstance(override, str) and override in DECK_TRANSITION_TYPES:
+    if isinstance(override, str) and split_cut(override)[0] in DECK_TRANSITION_TYPES:
         t["type"] = override
     elif isinstance(override, dict):
         t.update(override)
-    if t.get("type") not in DECK_TRANSITION_TYPES:
+    if split_cut(t.get("type"))[0] not in DECK_TRANSITION_TYPES:
         t["type"] = "crossfade"
     ease_name = (pack_m.get("easing") or {}).get("transition", "power2.inOut")
     # A stage that carries text is scaled only where the deck's personality lets text scale: a
     # whole-stage zoom becomes a crossfade for corporate / premium, and the viewer drops the small
     # stage scales inside light-leak and push-depth (scaleStage false).
-    from choreograph import language_of, calm_transition
     lang = language_of(pack_m)
     t["type"] = calm_transition(t["type"], lang)
     # the per-slide cuts choreograph.py already planned for this deck (motion/motion.json), if any
     planned = load_json(os.path.join(deck_dir, "motion", "motion.json"), {}) or {}
     cuts = planned.get("transitions") if isinstance(planned.get("transitions"), dict) else {}
     return {
-        "transitions": {f: calm_transition(t_, lang) for f, t_ in cuts.items() if t_ in TRANSITION_TYPES},
+        "transitions": {f: calm_transition(t_, lang) for f, t_ in cuts.items() if split_cut(t_)[0] in TRANSITION_TYPES},
         "scaleStage": bool(lang.get("textScale")),
         "transition": {"type": t["type"], "durationMs": int(t.get("durationMs", 450))},
         "easing": EASING_CSS.get(ease_name, EASING_CSS["power1.inOut"]),

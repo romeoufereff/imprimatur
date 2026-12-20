@@ -51,6 +51,17 @@ def main():
     check("a new runtime case nobody catalogued", run(src=src), "runtime plays `tilt`")
     src = RUNTIME_SRC.replace('case "breathe":', 'case "sway": break;\n      case "breathe":', 1)
     check("a new idle case nobody catalogued", run(src=src), "runtime idle `sway`")
+    # the cover's depth drift (H14)
+    c = copy.deepcopy(base); del c["idle"]["depth-drift"]
+    check("depth-drift: the runtime plays it, the catalogue lacks it", run(c), "runtime idle `depth-drift`")
+    src = RUNTIME_SRC.replace("var DEPTH_MAX_PX = 6;", "var DEPTH_MAX_PX = 12;", 1)
+    check("depth-drift: the runtime's travel cap raised past the catalogue's", run(src=src), "idle `depth-drift`: catalogue maxPx 6")
+    c = copy.deepcopy(base); c["idle"]["depth-drift"]["templateRoles"] = ["cover", "breather", "closing"]
+    check("depth-drift: the catalogue lets it play on a breather", run(c), "templateRoles")
+    c = copy.deepcopy(base); c["idle"]["depth-drift"].pop("optIn")
+    check("depth-drift: not marked opt-in per pack", run(c), "optIn: motion.coverDepth")
+    src = RUNTIME_SRC.replace("Math.abs(+b.px || 4)", "Math.abs(+b.px || +b.amp || 4)", 1)
+    check("depth-drift: the runtime reads a parameter the catalogue does not declare", run(src=src), "the runtime reads b.['amp'")
     check("choreograph handles an effect the catalogue lacks",
           run(choreo=cg.choreograph_effects() | {"glitch"}), "choreograph.py handles effect `glitch`")
     check("ds_config's default allowedEffects names an unknown gesture",
@@ -65,6 +76,10 @@ def main():
     check("slam transforms text: it may not list a personality whose text only translates and fades", run(c), "`slam` transforms text")
     c = copy.deepcopy(base); c["gestures"]["rise-rotate"]["personalities"].append("premium")
     check("rise-rotate tilts text: not for premium", run(c), "`rise-rotate` transforms text")
+    c = copy.deepcopy(base); del c["transitions"]["whip-pan"]["directions"]
+    check("a cut the planner lets take a direction (choreograph.DIRECTED_CUTS) the catalogue says takes none", run(c), "transitions with directions")
+    c = copy.deepcopy(base); c["transitions"]["push"]["directions"] = ["left", "right"]
+    check("a directed cut whose directions differ from choreograph.CUT_DIRS", run(c), "transition `push`: directions")
     c = copy.deepcopy(base); c["heroBudget"]["corporate"] = 3
     check("the hero budget differs from choreograph.PERSONALITIES", run(c), "catalogue heroBudget")
     c = copy.deepcopy(base); c["heroGestures"].remove("snap")

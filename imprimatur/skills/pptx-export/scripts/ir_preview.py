@@ -4,7 +4,8 @@ pptx-export — IR preview + fidelity verify loop.
 
 Renders an IR JSON back into a minimal HTML approximation of what build_pptx.py will
 produce (absolute-positioned boxes / text / pictures using EXACTLY the properties the
-builder writes — nothing the builder drops may appear here), screenshots it at 1920x1080,
+builder writes — nothing the builder drops may appear here), screenshots it at the pack's canvas
+(the size extract_ir.py read the slide at),
 and pixel-diffs it against a render of the original slide. Output: per-slide MAE +
 diff heatmap PNG.
 
@@ -30,6 +31,7 @@ import argparse
 import glob as globmod
 import json
 import os
+import re
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -56,8 +58,10 @@ while not os.path.isfile(os.path.join(_probe, "scripts", "_paths.py")):
     _probe = _parent
 sys.path.insert(0, os.path.join(_probe, "scripts"))
 from ds_config import load as _load_ds  # noqa: E402
+from page_ready import goto_ready, fingerprint_holds  # noqa: E402  (load, then styles, fonts, images, charts: no networkidle, no sleep)
 
 _DS = _load_ds()
+CANVAS = _DS.canvas            # the slide px the IR is in (extract_ir.CANVAS)
 
 
 def _brand_gradient_css():
@@ -79,6 +83,32 @@ _FONT_BY_WEIGHT = sorted(
 _PREVIEW_FONT = _DS.get("typography.familyLabel", "sans-serif")
 
 
+_FAMILY_PATTERN = _DS.get("typography.familyRequiredPattern", "") or ""
+_GENERIC = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif",
+            "ui-monospace", "ui-rounded", "math", "emoji", "fangsong", "-apple-system", "blinkmacsystemfont"}
+
+
+def _preview_family(st):
+    """The CSS font-family of one run in the preview: the family the builder writes for it
+    (build_pptx.font_for: the first family of the run's own stack the pack knows), then the rest
+    of the slide's own stack as the fallback.
+
+    Until 2026-12 the preview named the pack's typography.familyLabel alone. Where that font is not
+    installed (the minimalist pack's Archivo on a machine without it: the slide itself renders its
+    stack's next family, system-ui), the preview fell to the browser's default serif and the verify
+    compared sans with serif: content-MAE 60–100 on six of the Ostwick Water slides, a FAIL that said
+    nothing about the export. A label that is not a font name at all ("Archivo / IBM Plex Sans") did
+    the same on every machine. PowerPoint, like the slide, falls back from a missing font; the
+    preview now falls back the way the slide does, and still names the builder's font first."""
+    stack = [f.strip().strip('"\'').strip() for f in ((st or {}).get('family') or '').split(',')]
+    stack = [f for f in stack if f]
+    known = lambda f: (any(name == f or name.startswith(f + ' ') for _, name in _FONT_BY_WEIGHT)
+                       or bool(_FAMILY_PATTERN and re.fullmatch(f'(?:{_FAMILY_PATTERN})', f, re.I)))
+    at = next((i for i, f in enumerate(stack) if known(f)), None)
+    fams = stack[at:] if at is not None else [_PREVIEW_FONT] + stack
+    return ", ".join(f if f.lower() in _GENERIC else "'" + f.replace("'", "") + "'" for f in fams)
+
+
 def _font_for_weight(w):
     for threshold, name in _FONT_BY_WEIGHT:
         if w >= threshold:
@@ -92,7 +122,7 @@ def ir_to_html(ir):
     meta = ir['slide']
     if meta.get('bgAsset'):
         parts.append(f'<img src="file://{meta["bgAsset"]}" style="position:absolute;left:0;top:0;'
-                     f'width:1920px;height:1080px">')
+                     f'width:{CANVAS[0]}px;height:{CANVAS[1]}px">')
     bg = meta.get('bg', '#FFFFFF')
     grad = meta.get('bgGradientCss')
     bg_css = f'background:{grad}' if grad else f'background:{bg}'
@@ -160,7 +190,7 @@ def ir_to_html(ir):
                     # single quotes: the style attribute itself is double-quoted —
                     # nested double quotes truncate it and EVERYTHING after silently
                     # falls back (this bug hid behind the diluted whole-canvas MAE)
-                    s = (f"font-family:'{_PREVIEW_FONT}';font-weight:{st['weight']};"
+                    s = (f"font-family:{_preview_family(st)};font-weight:{st['weight']};"
                          f"font-size:{st['size']}px;color:{st['color']};")
                     if st.get('accent'):
                         # The builder writes a real per-run brand-gradient fill (the
@@ -186,13 +216,13 @@ def ir_to_html(ir):
                 big = max((r_['st'] for r_ in para_runs if r_.get('st')),
                           key=lambda st_: st_.get('size', 0), default=None)
                 if big:
-                    lh_css += (f"font-family:'{_PREVIEW_FONT}';font-size:{big['size']}px;"
+                    lh_css += (f"font-family:{_preview_family(big)};font-size:{big['size']}px;"
                                f"font-weight:{big['weight']};")
                 para_html.append(f'<div style="{lh_css}">{"".join(spans)}</div>')
             parts.append(f'<div style="{wrap}">{"".join(para_html)}</div>')
     return ('<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
-            f'<body style="margin:0"><div id="slide" style="position:relative;width:1920px;'
-            f'height:1080px;{bg_css};overflow:hidden">' + '\n'.join(parts) + '</div></body></html>')
+            f'<body style="margin:0"><div id="slide" style="position:relative;width:{CANVAS[0]}px;'
+            f'height:{CANVAS[1]}px;{bg_css};overflow:hidden">' + '\n'.join(parts) + '</div></body></html>')
 
 
 def _esc(s):
@@ -227,7 +257,7 @@ def diff_images(a_path, b_path, heatmap_path):
     return mae, mae_content
 
 
-def preview_one(page, ir_path, original, out_dir):
+def preview_one(page, ir_path, original, out_dir, fresh=False):
     name = os.path.splitext(os.path.basename(ir_path))[0]
     os.makedirs(out_dir, exist_ok=True)
     ir = json.load(open(ir_path, encoding='utf-8'))
@@ -235,15 +265,20 @@ def preview_one(page, ir_path, original, out_dir):
     html_path = os.path.join(out_dir, f'{name}-preview.html')
     open(html_path, 'w', encoding='utf-8').write(ir_to_html(ir))
     prev_png = os.path.join(out_dir, f'{name}-preview.png')
-    page.goto('file://' + os.path.abspath(html_path))
-    page.wait_for_timeout(250)
+    goto_ready(page, 'file://' + os.path.abspath(html_path))
     page.locator('#slide').screenshot(path=prev_png)
 
     orig_png = os.path.join(out_dir, f'{name}-original.png')
-    page.goto('file://' + os.path.abspath(original), wait_until='networkidle')
-    page.evaluate("document.fonts.ready || Promise.resolve()")
-    page.wait_for_timeout(600)
-    page.locator('#slide').screenshot(path=orig_png)
+    # the slide as the export loaded it (html2pptx.py keeps it, `original` in the IR), while every
+    # local file that render loaded is unchanged; otherwise a render of the slide now
+    kept = ir.get('original') or {}
+    if (not fresh and kept.get('png') and os.path.isfile(kept['png'])
+            and os.path.abspath(original) == ir.get('source') and fingerprint_holds(kept.get('inputs') or {})):
+        import shutil
+        shutil.copyfile(kept['png'], orig_png)
+    else:
+        goto_ready(page, 'file://' + os.path.abspath(original))
+        page.locator('#slide').screenshot(path=orig_png)
 
     mae, mae_content = diff_images(orig_png, prev_png, os.path.join(out_dir, f'{name}-heatmap.png'))
     return name, mae, mae_content
@@ -258,6 +293,8 @@ def main():
                     help='deck mode: IR folder when the export used html2pptx --ir-dir '
                          '(default <deck>/.pptx-ir)')
     ap.add_argument('--out-dir', default=None)
+    ap.add_argument('--fresh-render', action='store_true',
+                    help='render every original slide again instead of using the picture the export kept')
     ap.add_argument('--pptx', default=None,
                     help='deck mode: the exported .pptx; its slide count must equal the deck\'s')
     args = ap.parse_args()
@@ -300,9 +337,9 @@ def main():
         sys.exit(0 if not fails else 1)
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+        page = browser.new_page(viewport={'width': CANVAS[0], 'height': CANVAS[1]})
         for irp, orig in jobs:
-            name, mae, mae_c = preview_one(page, irp, orig, out_dir)
+            name, mae, mae_c = preview_one(page, irp, orig, out_dir, fresh=args.fresh_render)
             worst = max(worst, mae_c)
             flag = 'PASS' if mae_c < CONTENT_MAE_PASS else 'FAIL'
             print(f'{flag}  {name}: content-MAE {mae_c:.1f} (canvas {mae:.2f})')

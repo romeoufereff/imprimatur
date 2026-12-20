@@ -414,7 +414,11 @@ comments made real, keep the deck on-brand, and hold the line on the export gate
 A deck choreographed at §7b (`deck-motion`) reviews **frozen in its end state**: `build_review.py`
 stamps every slide with the static flag, so comments and direct edits target the finished
 picture, not a frame of the entrance. The toolbar shows **▶ Play** on such slides for a one-off
-replay; the slide returns to its end state by itself. Direct edits that change the body make the
+replay; the slide returns to its end state by itself. **▶ Present** (P) plays the assembled
+deck itself (its `index.html` and `motion/viewer.js`, served under `/deck/`) inside the same
+page, motion and cuts included, from the slide under review: Esc returns to review on the slide
+that was on screen, C opens a whole-slide comment on it. One page for watching and commenting:
+never hand the owner the deck's `index.html` as a second link. Direct edits that change the body make the
 slide's motion spec STALE — after `apply_edits.py` promotes them, re-run
 `choreograph.py --deck-dir D --files <touched>` before `qa.py`; the orchestrator's §7b notes
 (`skills/imprimatur/references/motion.md`) have the rest.

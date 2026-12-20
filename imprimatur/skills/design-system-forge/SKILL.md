@@ -156,6 +156,18 @@ guidelines have one (durations, easing, "no bouncing"), put it in `decisions.jso
 `motion`; if the brand must never animate, `"motion": false`. `references/pack-contract.md`
 § Motion has the fields.
 
+**Cover depth (optional, owner approved).** When the owner wants the cover to breathe, split
+the approved cover still into depth layers and paste the stack into the cover and closing
+templates, then set `motion.coverDepth: true` (`references/pack-contract.md` § Cover depth
+layers — the weight is real: 0.2–0.6 MB per slide for two layers):
+
+```bash
+python3 "{PLUGIN}/skills/design-system-forge/scripts/depth_layers.py" "<cover-still>" --out "<packs>/<client>/depth/" [--mask mask.png]
+```
+
+It must print `EXACT`; it refuses a split that does not recompose the still or is over its
+byte cap.
+
 Then measure each template's surface (light / tint / dark / accent) so plans can be checked
 for surface rhythm, and set `surfaceRhythm.maxRun` (for example `{"dark": 1}` when dark
 grounds are punctuation):

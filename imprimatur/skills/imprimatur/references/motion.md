@@ -122,8 +122,10 @@ details 0.15–0.3 — slowest ≈ 3× fastest); a group's build window stays un
 slide, a row entering sideways in reading order); everything that travels on a slide shares one
 axis, which comes from the slide's layout and turns after three slides the same way (§ One axis
 per slide); titles are
-kinetic word waterfalls with binary opacity and shrinking gaps; the one counter of a slide runs
-0.9–1.6 s (growing as it counts only where text may scale); draws overlap ~75 %; nothing starts at t = 0 (0.15 s offset); the hero is on screen by 0.5 s; and ONE ambient motion per slide, varied across slides (camera push,
+kinetic word waterfalls with binary opacity and shrinking gaps; the one counter of a slide lands
+in 15–23 shrinking, uneven steps over 0.5–0.9 s (up to 1.2 s when the counted number is the slide's
+point: the beat carries `point: true`), in tabular figures while it counts where the face
+has them (growing as it counts only where text may scale); draws overlap ~75 %; nothing starts at t = 0 (0.15 s offset); the hero is on screen by 0.5 s; and ONE ambient motion per slide, varied across slides (camera push,
 drift, a slower push, stillness). Added in 1.6.0 from the review of iart-ai, LottieFiles and
 Motion: **a reading beat** — the emphasis starts `holdMs` after the last beat has LANDED, never
 over an arrival (the hold is added to the budget, not squeezed out of it); **the 1/3 rule** — at
@@ -284,6 +286,28 @@ instead, whatever the precedence says. They are written into
 `index.html`'s `window.__DECK.transitions` by `choreograph.py`; the summary shows
 `in=<cut>/<link>`.
 
+**One cut direction per deck (2026-12).** The cuts that travel take a direction suffix:
+`push:down`, `push-depth:up`, `whip-pan:left`, with `dir` ∈ `left | right | up | down`, named
+for the way the viewer travels — `down` sinks (the new slide comes up from below), `up`
+surfaces (it comes down from above), `left` / `right` move along the horizontal (the new slide
+comes from that side). A cut with no suffix keeps its old sideways move. A crossfade, a zoom
+and the leak have no direction and take none. The deck chooses ONE direction, from
+`motion-thesis.md` `Cut:` (a descent sinks, a build-up rises, a journey travels right), and
+states it once as deck-state `motion.cut_dir` (`"motion": {"cut_dir": "down"}`; a suffix on the deck's
+own cut, `"motion": {"transition": "push:down"}`, counts as `cut_dir` when `cut_dir` is not set; also read
+from and recorded in motion.json `cut_dir`): every moving cut a Link or a slide override chooses inherits it
+unless it names its own (`push:up`), while a template override and the deck's own cut keep theirs —
+every cut that moves, moves that way, and the `Link:` still picks each cut's type (`therefore` →
+`push:<dir>`, `but` → `whip-pan:<dir>`, `new-act` → `push-depth:<dir>`; `and-also` and `proof`
+stay directionless). The only exceptions are the bookends: the cover has no cut in, and the
+close may answer the deck (`Close cut:`, e.g. `push:up` surfacing after a descent). A cut
+against the deck's direction tells the viewer they went back; `story_score.py` reports the
+cuts that do (`cut-direction consistency`). The motion director writes each slide's cut as a
+`deck-state.json` slide override (`"motion": {"transition_in": "push:down"}`, § Overrides), so
+it outranks the Link's plain cut; the cut that moves sets the axis its slide's entrances follow
+(§ One axis per slide, rule 1). In `premium` the calm swaps (whip-pan and push-depth played as
+a crossfade and a push) still apply.
+
 **Continuity across the cut (2026-12).** Until then the incoming slide faded in with every
 element still held in its from-state and got `play` at 70 % of the cut: old slide → empty frame →
 construction, on every slide. Now the viewer sends `enter{from, cover}` with the key press and
@@ -362,8 +386,10 @@ title tier → FRAME (one fade, 0.4 s) → MARKS in story order (≤ 1 s) → ea
   names) lands last, after a breath of half the personality's hold. From the first mark setting
   off to the last one landing takes at most one second (`choreograph.CHART_MARKS_S`).
 - **What a mark does follows from what it is.** A `<rect>` grows from the edge it stands on
-  (`grow-bar`; a negative bar hanging from an axis line grows downward). An open stroke draws
-  along its path (`trace`). A stroked ring or arc sweeps (`sweep`). A dot lands as the line it
+  (`grow-bar`; a negative bar hanging from an axis line grows downward). A data line, and the
+  fill under it, is drawn along x, left to right in time (`trace` with `by: "x"`, the default for
+  an auto chart since 2026-12): a surge draws fast, a flat stretch slowly. Any other open stroke
+  draws along its path (`trace`). A stroked ring or arc sweeps (`sweep`). A dot lands as the line it
   sits on reaches it. A filled shape that is none of these fades in.
 - **A value label arrives as its mark lands**, by a fade and, over a bar, the last 8 px of the
   bar's own travel. It never counts: the one counting number of a slide stays the KPI rule's.
@@ -375,8 +401,13 @@ The chart runs on its own clock, and the slide's own point (an emphasis beat, or
 element arriving last) still comes after the chart is complete. **The budget rule for chart slides
 (2026-12):** the chart's clock is fitted into the slide's own budget (the pack's
 `entranceBudgetMs`, × `cinematicBudgetFactor` at the cinematic level, after any template override
-and the hold before the point) — shortened as a whole, frame, marks and labels together, down to
-75 % of itself (`choreograph.CHART_FIT_MIN`: a 0.3 s frame, 0.34 s bars, a 0.75 s marks window).
+and the hold before the point). Its holds give first (the stillness before the annotation and the
+focal mark, down to 0.3 s), then the gaps between the marks' starts (down to half, never past the
+1/3 rule); only then is it shortened as a whole, frame, marks and labels together, down to 75 % of
+itself (`choreograph.CHART_FIT_MIN`: a 0.3 s frame, 0.34 s bars, a 0.75 s marks window). Any auto
+slide is fitted the same way (2026-12, H5: `flex_fit`): the stillness between phrases shrinks
+first (the 0.3 s before the point is a floor), then the offsets and staggers inside a phrase, and
+only what still does not fit shortens the moves.
 Only what the shortest clock still cannot fit grows the budget, and the plan says so:
 `chart_over_ms` in `motion.json` and a `chart: N ms over the slide's budget …` line under the
 slide in `--summary`. Before, the budget simply grew to hold the chart. Chart beats are ordinary beats (`chart-frame`, `chart-mark`,
@@ -435,7 +466,7 @@ it. It is read for its parts instead, and then planned exactly like a marked cha
   speed, and each segment shows from its own start angle as the pen reaches it. Segments that
   each swept on their own clock overlapped, and two showed as detached wedges at 0.75 s on the
   house donut. A focal segment leaves its place in the ring and sweeps last, from its own start
-  angle, after a breath. A line is traced, its area comes up with it, its dots land as the pen
+  angle, after a breath. A line is traced along x, its area comes up with it the same way, its dots land as the pen
   reaches them. Labels fade (over a bar, the last 8 px of its travel). Nothing is scaled.
 - **The focal mark.** `data-chart-focus="<name>"` on the chart's container (a category, a data
   item or a series name; several with `|`) — the deck-designer writes it when the slide's point is
@@ -459,11 +490,50 @@ bars or lines outside a cartesian grid. `data-motion="none"` on the container an
 vendored under `scripts/testdata/` (`test_echarts_motion.py`), which also fails a pack whose chart
 file draws nothing.
 
+### Story recipes — the beat order that tells each shape's point
+
+A slide's point is told by the ORDER its parts arrive in, not by the gestures: setup, then
+contrast, then the point, last, after a hold. The auto plan reveals in hierarchy and DOM order,
+so a chart draws both lines at once and a table fades in whole; a recipe is the argument order
+for a content shape (the shapes of `content-shape-map.md`). The narrative names the recipe and
+the order per slide in `motion-thesis.md`; the motion director stages it as a scene and records
+`"recipe"` and `"point"` (the id of the beat that carries the point) on the scene, which
+`story_score.py` reads (the choreographer ignores both keys).
+
+| Recipe | Content shapes | Beat order (→ = later; the point last) |
+|---|---|---|
+| `comparison` | chart plus commentary with a benchmark; two states AS-IS / TO-BE | frame (axes, gridlines) → the benchmark traces alone and lands its label → hold → our line peels away from it (`trace`, its area with it) → the gap bracket or label draws last |
+| `kpi-row` | hero metric; stat grid; goals plus one metric callout | the who (the context figure or label) → hold → the hero number, the deck's one `count-up` here → its caption once the count settles → the supporting numbers together, in one quieter beat |
+| `split` | budget, use of funds, shares (bars, donut) | the point share alone (its bar grows or its segment sweeps, then its value) → hold → the other shares together, quieter; or one total bar that splits |
+| `table` | risk register; risks vs mitigations; RACI or matrix; threats with a consequence | row by row from the top, one steady rhythm: the stake → its answer → the owner (or the result) last in the row; nothing sideways |
+| `process` | process flow; architecture pipeline; swim lanes | stage by stage in flow order: the connector draws, then the node it leads to (`draw` holds the arrow tip); a token rides the flow when something travels; the outcome last |
+| `process-loop` | methodology loop; flywheel; hub with a ring | one lap of the loop (`travel`, `curve: "ring"`, about 2 s); when the point is compounding, the loop repeats once one level deeper (a lower or smaller ring) and the deeper level's label lands last |
+| `timeline` | roadmap, Gantt, milestones, maturity staircase | travel along the motif's axis (a marker rides the line, each gate appears as it is passed) → hold → the decisive milestone, the one the brief's `Emphasis:` names |
+| `quote` | client quote; pull-quote breather | the quote lands → a hold of about 0.5 s on the turn word (the `spotlight` frame travels there) → the attribution |
+| `stack` | pyramid, platform layers | from the foundation up, one tier a beat; the apex (or the tier the point names) last |
+| `diagram` | bespoke diagram, ecosystem, map | the world → the protagonist arrives → the journey → the consequence → the point (§ Director scenes, below) |
+| `cover` | cover | the motif's first image (`motion-thesis.md` `Opens:`); the title readable by 0.5 s |
+| `close` | closing slide: decisions, the ask | echoes the cover (the same motif image, the thesis's `Close cut:`) → the title → the ask comes up line by line → the figure the vote is about last; the slide ends still |
+
+**Every recipe:** a hold of 0.3–0.5 s of stillness before the point (`holdMs` of the
+personality is a floor, not the target; `story_score.py` does not let kept chrome or a kept
+wordless bar landing inside it shorten it); the entrance stays under about 4.5 s, and a story
+longer than that is split into presenter steps (§ Presenter steps), each step ≤ 4.5 s, never
+6 s of autoplay (the one rule the motion director follows too);
+everything that travels follows the thesis's axis unless the slide's data runs across it (a
+chart's time axis, a bar's growth); a multi-part SVG builds its parts (stripes wipe-right line by
+line, pills one by one, a stroke from its left end) by the deck's one part grammar — the thesis's
+`Parts:` line — and never fades in whole; a `draw` follows the path's own direction, so a line
+whose path runs right to left is wiped right instead (or reversed by the designer); a row of like
+parts that annotates a bar arrives after the bar. A chapter break, a one-line thesis or any title-only slide
+has no recipe: the auto plan is right for it.
+
 ### Director scenes — motion that tells the slide's story
 
-The auto plan reveals a slide; it cannot know what a diagram *means*. For slides whose visual is
-the argument (`Visual: bespoke | pipeline | chart` in the brief) the **motion-director** agent
-(`roles/motion-director.md`, spawned once per cinematic deck at §7b) writes
+The auto plan reveals a slide; it cannot know what a diagram *means*. For every slide whose
+point is told by a visual or an order — a chart, a diagram, a map, a timeline, a KPI row, a
+table, a process; not a title-only slide — the **motion-director** agent
+(`roles/motion-director.md`, spawned once per motion deck at §7b, at either level) writes
 `<deck>/motion/director.json`: per slide, a one-sentence story and a scene — the world appears,
 the protagonist arrives (`enter-from`), travels the diagram (`travel`: a token born behind its
 source visits each waypoint along arcs, leaving a trace, revealing what each stop means via
@@ -572,6 +642,48 @@ exports or reduced motion (the runtime does not start there). The single-file HT
 deck, so its loops run there as in the viewer; its static pass shows none. The harness holds every
 loop at its start, so a loop is never a finding — and never checked: route it where it can run.
 
+**The explain grammar (2026-12).** For a slide that derives something — a formula, a rule applied to a
+case — a scene may use the recipe `{"effect": "explain", "at": 0.2, "steps": [{"write": "#t1"},
+{"copyTo": ["#t1 .x", "#t2 .x"]}, {"write": "#t2 .rest"}, {"circumscribe": "#t2 .rest", "off": true}]}`
+(manim's Write, TransformFromCopy and Circumscribe, done the deck's way). `choreograph.py` expands it
+into one beat per stage, laid end to end with `gap` (0.3 s) between them; each stage may set `dur`
+(0.8 / 0.7 / 1.0 s). `write`: a stroke draws along its own path, a block of text is uncovered line by
+line, left to right, by a polygon clip (never a scale). `copy-to`: a copy of the first element, laid
+out where it is at its own size, travels by its layout position to the first line of the second (its
+counterpart in the next line, held back until then) and hands over in one frame; where the two set
+their type differently the copy fades out as the counterpart fades in on the way. `circumscribe`: a
+rounded outline in the pack's `accent` role is drawn round the element, held, and drawn off (`off`:
+true) or faded (`"fade"`); an outline that stays is refused by name — the static slide would not have
+it (draw it into the slide and `trace` it). Every stage after the first opens a presenter step (the
+title tier and the first stage are step 1), so a stepped deck tells the explanation one press at a
+time and an unstepped one plays it whole. A line built over several steps gives each term its own box
+(a flex row): the harness judges every settled step, and half a sentence in one text block reads as
+TEXT MID-FLIGHT. The catalogue lists the recipe under `recipes`, its gestures under `gestures`.
+
+**One thing becoming another (2026-12).** `morph-box` (`from`, `to`, `hold`, `dur`, `contentIn`): a
+box changes position, size and corner radius through a `clip-path: inset(… round r)` and a translate on
+a childless box — never a scale — its fill mixing the two elements' own colours, and `to`'s content is
+laid out at its own size and wiped (or faded) in. `morph` (`sel`, `to`, `phases`): two states whose
+parts carry `data-k`; matched SVG shapes interpolate their geometry attributes (a path whose commands
+match number for number), matched text translates only, a growing box without text opens by a clip,
+anything else cross-fades in place; A's unmatched parts fade out first and B's new ones fade in last
+(`phases`, default [0.35, 0.2, 0.8, 0.65]); the DOM ends as `to`. On one slide the state before is
+authored `visibility: hidden`, so the static slide, the export and QA show the state after. Across a
+cut, a carried pair marked `data-carry-morph` (or asked for by the arriving scene's `{"effect":
+"morph-box", "carry": "<id>"}`) is carried as a morph: the one size change the carry accepts; both
+sides must paint a box.
+
+**A drawn annotation mark (2026-12, a pack's opt-in).** Where the pack sets `motion.annotation:
+"drawn"`, one word may be underlined, ringed or bracketed the way a pen would: mark it `<span
+data-annotate="underline">twice</span>` (`underline` | `circle` | `bracket`) and run `python3
+"$PLUGIN/scripts/annotate_marks.py" --deck-dir "$DECK"` before choreographing. It writes the mark into
+the slide once — a tapered outline with a slight wobble fixed by a seed (the same slide gives the same
+mark byte for byte), in the pack's `accent` — so the static slide, the PDF and the PPTX show it, and
+`choreograph.py` traces it 0.1 s after the line that holds the word has landed, over 0.3 s. One word on
+one line, at most two marks a deck: anything else is refused by name. A pack without the opt-in keeps
+the clean stroke (the script draws nothing and says so). The game-studio pack opts in (2026-12); the
+house, acme and minimalist packs keep the clean stroke.
+
 **How a director reads a slide's story** (the question "how do we understand the storyline
 behind a slide?" has three answers, in order of reliability): (1) the narrative brief's `Motion:`
 line — deck-narrative writes the visual's storyline in one sentence for bespoke/pipeline/chart
@@ -593,16 +705,49 @@ element, two tweens on one element, a scale settle), LANDS AT THE END (hidden by
 from-state until the last frames), NEVER LANDS (a restore miss), SNAP AT RESTORE, BEFORE ITS
 CONNECTOR (a node visible before the draw that leads to it has finished), VISIBLE FROM FRAME 0
 (targeted but on stage at t = 0 — a target that is hidden at 0 and has no ink of its own, an empty
-spacer, is not reported), COUNT RUNS LATE (a count-up still changing after 2 s; counters are
+spacer, is not reported), PAINTS BEFORE ITS BEAT (a target its beat hides at t = 0 that still puts
+pixels on the screen: the frame is shot again with that element alone hidden and any changed pixel
+counts; a wipe's clip snapped to whole pixels once showed a bar's first column, 1 px, before the wipe
+began), COUNT RUNS LATE (a count-up still changing after 2 s; counters are
 visible to the harness since their digits became a function of time), DEAD STRETCH (inside the build nothing new reaches the screen for
 over 3 s — change over 0.5 s windows below max(0.05 % of the frame, ¼ of the slide's median); the
 hold before the point and the rest after it are exempt) and TEXT OVERLAP (two text blocks crossing
 mid-build for two consecutive samples although they are apart at rest; word-split and lines-mask
 spans belong to their sentence) — and, per slide, MIXED DIRECTION (its travelling elements do not
-share one axis and direction: § One axis per slide). `--baseline FILE` stores per-slide hashes of the frames at t = 0,
+share one axis and direction: § One axis per slide). **The parts of a drawing** (2026-12-19,
+`scripts/motion_parts.py`, after an owner left seven motion comments on a deck every check had
+passed): what is painted is read from the DOM at every sample — each SVG shape's (and each wordless
+HTML box's) opacity down its ancestors × the share of its box inside every clip-path inset × the
+share of its length its dash paints, against rest. GROUP FADE: a beat target holding 4+ drawn SVG
+parts, at least 3 of them alike and lined up in a row or a column (stripes, pills, dots — an
+object icon of unlike parts, a travel's token and an `enter-from` arrive whole on purpose), that
+all arrive by opacity alone and all land within 0.1 s of each other, on a directed slide or a
+diagram / process / table / comparison recipe. SERIES AT ONCE: 4+ like siblings (one parent, tag
+and class, the same height or width within 25 %, lined up in a row or a column; rules and
+gridlines under 4 px excluded) brought in by opacity that land within 0.1 s. AGAINST READING: a
+stroke drawn by its dash, or a box opened by a clip-path inset, whose painted part lies right of
+its unpainted part on a mostly horizontal or rising mark 60 px or longer, or above / below it on a
+single wordless mark 1.5× wider than tall or more (words, arrowed connectors, elbows, dashed rules,
+closed outlines, separate marks in one path and one leg of a route drawn leg after leg are not
+judged). PART GRAMMAR, on the run's last lines: one part signature (a rounded rect of one radius
+and height, a circle of one radius), brought by beats that bring only parts of its kind, arriving
+on two slides by different effects — the thesis's `Parts:` line is the grammar to follow (§ Story recipes). Not
+judged by these: a `trace` (its reveal is an SVG clipPath), a chart drawn at run time, and which of
+two series should come first (story_score.py ORDER, and the critic). `--baseline FILE` stores per-slide hashes of the frames at t = 0,
 mid-build and rest (the idle timeline held at its first frame, so a slide with drift hashes the
 same on every run) and, on a later run, names every slide whose frames changed — run it before
-and after an engine change to show which slides the change touched. Every run ends with the
+and after an engine change to show which slides the change touched. `--determinism` is the H7 gate (part of `check motion` at §7b since 2026-12-19, beside `--cuts`; each whole-deck run records its pass for the export door): per slide, seven moments seeked forward, then back, then each loaded cold (`?t=`), every frame equal to its forward twin (hash, else PSNR > 45 dB); exit 1 names the slide whose timeline reads a random, a clock or a late style. **The cache**
+(2026-12-19, `scripts/result_cache.py`): the slide run, `--cuts` and `--determinism` keep each
+result in `<deck>/.imprimatur-cache/`, keyed by the slide's HTML and every file it names (and its
+`director.json` entry), for a cut by both of its slides and its place, plus the runtime
+(`motion/*.js`), `index.html` for a cut, `vendor/`, `fonts/`, every file of the pack, the engine's
+sources and Playwright's version, and the flags that change a measurement. A one-slide fix
+measures that slide and the cuts on either side of it (four with the cuts going back); every run
+prints `cache: N … from .imprimatur-cache (…); M measured (…)` and marks each cached row
+`(cached)`. A result with an error is never stored; `--trace` and `--no-cache` measure everything.
+The slides, steps and cuts are measured across worker processes, one browser each (`--workers N`,
+default min(6, CPUs); `--workers 1` is the one-browser run); the report comes back in the serial order.
+The recorded passes (gates.py) still cover the files as they are. Every run ends with the
 hook as a number (`title readable after 0.5 s on N/M slides`) and the latest count. **`--cuts
 [A-B]` measures what a slide alone cannot: the cut.** It opens the viewer, holds each forward
 cut still through `__imprimaturViewer.hold / seek / release` (the same layers and the same
@@ -660,7 +805,7 @@ until the slide is left). Viewer transitions were verified at 60 fps: monotonic 
 blinks, no black frames.
 
 Look at a scene as a filmstrip, never as a still:
-`python3 {PLUGIN}/scripts/motion_strip.py <deck>/NN-slug.html --out <deck>/scratch/<agent>/NN.png` (8 frames,
+`python3 {PLUGIN}/scripts/motion_strip.py <deck>/NN-slug.html --out <deck>/scratch/<role>-<chunk or slide id>/NN.png` (8 frames,
 deterministic seeks, deterministic Chromium flags so a MAE means the same thing every run). One
 exact moment: `NN-slug.html?t=2.4` builds the timeline and holds it there (no autoplay). Re-run
 `choreograph.py --files` after editing a scene.
@@ -781,9 +926,12 @@ thing can stay on screen through the cut and move to its new place. The eye foll
 new slide is read as "that, in its context" without a word from the speaker.
 
 **Marking a pair.** The same `data-carry="<id>"` on the element on both slides, and nothing else
-in the markup. The narrative asks for it with a `Carry:` line in the brief; the designer adds
-the attribute to the thing itself (the number's own element, the icon tile), not to the card
-around it. A deck uses this once or twice. On every cut it stops meaning anything.
+in the markup. The narrative asks for it with a `Carry:` line in the brief and in
+`motion-thesis.md` (one to three pairs, or `Carry: none — <reason>`); the designer or, at §7b,
+the motion director adds the attribute to the thing itself (the number's own element, the icon
+tile), not to the card around it. A deck uses this once or twice, three times at most. On every
+cut it stops meaning anything. A deck that carries nothing says why in its thesis; the motion
+critic flags one that does not.
 
 **What may be carried.** `choreograph.py` measures both slides at rest and applies every rule
 below. A pair that breaks one is refused: its cut stays the deck's own, and the refusal is said
@@ -805,6 +953,15 @@ is a report, not an error.
 | `duplicate` | an id is marked once per slide |
 | `alone` | a mark with no partner on a neighbouring slide does nothing |
 | `off` | one of the two slides has motion off |
+| `ground` | the same ground behind it on both slides: what is painted in its box with the element hidden differs by less than MAE 0.5 (luminance). A label on a blue wash on one slide and on white on the next pops through the dissolve. Allowed when the element paints an opaque chip of its own over its whole box on both slides (then the harness compares the pixels inside the chip) |
+| `svg` | an HTML element: a `<text>` or shape inside an `<svg>` cannot be carried (its stand-in is laid out in HTML, where it does not paint). Set the label over the drawing, or mark the whole `<svg>` |
+
+**Checked while designing.** `choreograph.py --deck-dir D --carry-check [--files …]` measures
+the pairs that touch those slides exactly as above and exits 1 on a refusal; it writes nothing and
+needs no motion setting. The designer runs it once both slides of a pair exist, and `imprimatur
+check chunk` runs it on a chunk with a marked pair, so a different ground or a size change is
+named before design ends, not at §7b. A pair the thesis marks `stay` is built in the same place
+at the same size on both slides: a hold, always on time.
 
 **What plays.** The cut between the two slides becomes `carry`, in place of the Link's or the
 deck's, for that pair only, in both directions:
@@ -815,7 +972,9 @@ deck's, for that pair only, in both directions:
 2. The stages dissolve over the last 120 ms of the 200 ms cut. A hard swap pops whatever the two
    grounds do not share (measured: a side panel appearing in one frame, 451,942 pixels).
 3. The arriving slide holds its own stand-in at the old place, then moves it to rest in 0.55 s on
-   the deck's move ease, on a clock of its own. The rest of the slide starts to build a fifth of
+   the deck's move ease, on a clock of its own — whatever the distance: a carried move is capped so
+   it is at rest 0.75 s after the key press (`CARRY_MOVE_MAX_S`; the harness names a later one
+   CARRIED ELEMENT LATE). Distance scaling (H4) applies to travel inside a slide only. The rest of the slide starts to build a fifth of
    the way into the move. When the move is over and whatever contains the element has landed,
    the stand-in is exchanged for the element.
 4. Going back, the earlier slide is shown finished, its content fading in as one piece while the
@@ -905,10 +1064,12 @@ two or unmark the pair.
 - **Once, after assembly and after the audits are clear** — motion must never mask a static
   defect. Run the three §7b commands above; read only the `--summary` (§ Reading the summary)
   and override only when a line is wrong (§ Overrides). Never hand-write a motion spec.
-- **Director.** If the deck has slides with `Visual: bespoke | pipeline | chart`, spawn
-  `motion-director` once (header block + `DECK` + the list of those slides, ≤ 2 KB); it writes
-  `motion/director.json` and reports one line per scene; then re-run
-  `choreograph.py --deck-dir D` so the scenes merge in. Plain template slides keep the auto plan.
+- **Director, by default.** On every motion deck, spawn `motion-director` once (header block +
+  `DECK` + the slides whose point is told by a visual or an order — chart, diagram, map,
+  timeline, KPI row, table, process — and the bookends the thesis asks for, ≤ 2 KB); it serves
+  `motion-thesis.md`, writes `motion/director.json` and reports one line per scene; then re-run
+  `choreograph.py --deck-dir D` so the scenes merge in. Title-only slides (dividers, one-line
+  statements, agendas) keep the auto plan.
 - **The harness is the gate.** A finding names the element and the moment (MOVES AFTER
   LANDING, LANDS AT THE END, BEFORE ITS CONNECTOR …) and writes a contact sheet under
   `<deck>/motion/harness/`. A finding on an auto slide is an engine or override matter
@@ -918,8 +1079,14 @@ two or unmark the pair.
 - **§8's `qa.py`** also proves the end state equals the static slide pixel for pixel; a later
   body edit makes that slide's spec STALE (`qa.py` FAIL) → `choreograph.py --files <touched>`.
   PDF and PPTX are unaffected either way.
+- **The contact sheet.** `motion_strip.py --deck D --out D/scratch/contact.png` puts every
+  slide's filmstrip on one page (6 frames at scale 0.2 per slide, captured in parallel, about
+  20 s for 11 slides): the whole deck's story at a glance, for the owner at review and for the
+  motion critic's deck-level score.
 - **The motion critic at §8.** Spawn `motion-crit` once, read-only (header block + `DECK`,
-  ≤ 1 KB), in the background while you serve the preview. Apply its fixes the way you apply an
+  ≤ 1 KB), in the background while you serve the preview. It scores the deck's story first, from
+  the contact sheet against `motion-thesis.md` (motif, order, bookends, continuity), then five
+  sampled slides; a deck row under 8 is REVISE. Apply its fixes the way you apply an
   auditor's: an override, a `data-motion` attribute, or one message to the motion
   director for a failing scene — never a hand-written spec. A re-check after those fixes is a
   fresh `motion-crit` with `RECHECK` and its earlier FIX lines; it scores each resolved /
@@ -954,9 +1121,12 @@ busiest block); a role that is wrong for the slide (a decorative number counting
 | `deck-state.json` `slides[]` entry | `"motion": {"steps": true}` | step this slide first when the deck cannot afford every candidate (it still needs a layout with separable ideas, and the deck's limits hold) |
 | `choreograph.py --no-steps` | flag | plan no steps for this deck |
 | slide markup | `data-carry="<id>"` on the same thing on two neighbouring slides | it stays on screen through the cut and travels to its new place (the pair's rules: "An element that travels across the cut") |
+| slide markup | `data-join="<id>"` on the subject slide A ends on and slide B opens with (the brief's `Join:` line) | nothing moves: `choreograph.py` records where each mark is (`join` in the spec); on a slide with no director scene the auto plan opens the body on the mark it shares with the slide before (the beat that brings it plays first after the title tier, split out of its group when it is one member of one) and `story_score.py` counts the cut as a `subject` join when A's last subject and one of B's first subjects after the title tier bring the marked element; a planned join that is not marked or not played is named |
 | `deck-state.json` top level | `"motion": {"carry": false}` | no element is carried in this deck, whatever is marked |
 | `deck-state.json` `slides[]` entry | `"motion": {"dir": "up"}` (`up` · `down` · `left` · `right`) | this slide's content comes from there, whatever its layout or the run it sits in |
-| `deck-state.json` top level | `"motion": {"transition": "push"}` | viewer transition override (`crossfade` · `push` · `zoom-through` · `none`) |
+| `deck-state.json` top level | `"motion": {"transition": "push"}` | viewer transition override (`crossfade` · `push` · `zoom-through` · `none`; a moving cut may take a direction, `push:down`) |
+| `deck-state.json` top level | `"motion": {"cut_dir": "down"}` | the deck's one cut direction (`left` · `right` · `up` · `down`): every moving cut chosen by a Link or a slide override takes it unless it names its own (§ One cut direction per deck); without the key, a suffix on `motion.transition` (`push:down`) is the deck's direction |
+| `deck-state.json` `slides[]` entry | `"motion": {"transition_in": "push:down"}` | this slide's cut in, whatever its Link says — how the director gives every moving cut the thesis's direction (§ One cut direction per deck) |
 
 Runs on one deck take turns: a `choreograph.py` run that writes holds `motion/.lock` from
 before it reads the plan until it has written it, so a designer's one-slide re-run and the

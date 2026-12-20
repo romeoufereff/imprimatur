@@ -146,7 +146,7 @@ def compact_spec(spec):
         nb["sel"] = [sel_to_path(s) for s in b["sel"]] if isinstance(b["sel"], list) else sel_to_path(b["sel"])
         if isinstance(b.get("waypoints"), list):
             nb["waypoints"] = [sel_to_path(s) for s in b["waypoints"]]
-        for key in ("token", "start"):
+        for key in ("token", "start", "src"):
             if isinstance(b.get(key), str):
                 nb[key] = sel_to_path(b[key])
         if b.get("effect") == "travel" and b.get("token"):
@@ -220,6 +220,7 @@ TRAVEL = {"fade-up": "dir", "rise": "dir", "spring": "dir", "whip": "dir", "coun
 # A wipe's edge travels too: the wipe a slide plays is the one on its axis (none enters from the right).
 WIPES = {("x", "left"): "wipe-right", ("y", "up"): "wipe-up", ("y", "down"): "wipe-down"}
 STAGGER_FROM = ["start", "center", "edges", "start", "center"]     # a rising row of cards: reading order, centre-out, edges-in, per slide
+STAGGER_ORIGINS = ("start", "center", "edges", "end")     # motion.js orderIndex: where a stagger begins (a beat's `from`)
 AXIS_EXEMPT_ROLES = ("scene", "visit", "emphasis", "chart-frame", "chart-mark", "chart-label", "chart-note")
 # Motion personality (1.6.0): ONE arrival ease, ONE hero ease (title-card gestures, kinetic text)
 # and ONE move ease (on-screen travel) per deck — never per slide. A deck that rotated six curves
@@ -274,6 +275,8 @@ TITLE_BY_S = 0.5
 KINETIC_TITLES = ("words", "words-mask", "lines-mask")
 SNAP_S = 0.45            # a snap title: from 160 px away it is within a pixel of its place 0.31 s in
 COUNT_BY_S = 2.0         # a count is over within this long of the slide starting: the number a speaker points at is the number
+COUNT_S = 0.9            # how long a count's digits run (motion.js COUNT_S[1]) …
+COUNT_POINT_S = 1.2      # … and when the counted number is the slide's point: up to this long (motion.js COUNT_POINT_S)
 # Scale budget (Roman, 2026-10-10: "we use zoom in / zoom out too much, and at the end of the
 # motion the element looks like it flickers"): a scaled text element is re-rasterised every
 # frame and snaps to crisp pixels when the scale ends — that snap is the flicker. corporate and
@@ -287,6 +290,32 @@ TRANSITION_SCHEMES = {
     "push":         ("x", "right"),
     "whip-pan":     ("x", "right"),
 }
+# Directional cuts (2026-12, A11): a cut that moves the stages may name the way the deck travels,
+# `push:down`, `push-depth:up`, `whip-pan:left`. down = we sink: the slide being left rises out and
+# the new one comes up from below (its content then rises too: dir up); up is the reverse; right
+# is what a bare push does (the new slide comes in from the right) and left its mirror. A bare
+# value plays exactly as before. Going back the viewer mirrors the direction. A suffix on a cut
+# that does not move the stages (a crossfade, a zoom, the leak) means nothing and is dropped.
+DIRECTED_CUTS = ("push", "push-depth", "whip-pan")
+CUT_DIRS = ("left", "right", "up", "down")
+CUT_CONTENT_DIR = {"right": "right", "left": "left", "down": "up", "up": "down"}   # where the incoming content enters from
+
+
+def split_cut(t):
+    """`push:down` → ("push", "down"); a bare or unknown value → (value, None)."""
+    if not isinstance(t, str):
+        return t, None
+    base, _, d = t.partition(":")
+    return (base, d) if d in CUT_DIRS and base in DIRECTED_CUTS else (base if d else t, None)
+
+
+def cut_scheme(t):
+    """(axis, dir) the cut `t` gives the slide it brings in, or None (a cut with no axis)."""
+    base, d = split_cut(t)
+    if d:
+        cd = CUT_CONTENT_DIR[d]
+        return (AXIS_OF[cd], cd)
+    return TRANSITION_SCHEMES.get(base or "")
 # The narrative's logical connective between a slide and the one before (the brief's `Link:`
 # line) → the cut that marks it. A cut that does not mark a logical step is decoration.
 LINK_TRANSITIONS = {"and-also": "crossfade", "therefore": "push", "but": "whip-pan", "proof": "zoom-blur", "new-act": "push-depth"}
@@ -311,9 +340,11 @@ def calm_transition(transition, lang):
     """The cut a deck may actually play: a whole-stage zoom becomes a crossfade where the
     personality does not let text scale, and a calm personality (CALM_CUTS) swaps the cuts that
     blur or dim text for the plain ones."""
-    if transition in STAGE_SCALE_TRANSITIONS and not lang.get("textScale"):
+    base, d = split_cut(transition)
+    if base in STAGE_SCALE_TRANSITIONS and not lang.get("textScale"):
         return "crossfade"
-    return CALM_CUTS.get(lang.get("name"), {}).get(transition, transition)
+    calm = CALM_CUTS.get(lang.get("name"), {}).get(base, base)
+    return f"{calm}:{d}" if d and calm in DIRECTED_CUTS else calm
 
 
 def hero_slides(slides):
@@ -562,7 +593,7 @@ STEP_DATA_ROLES = ("kpi", "bar", "arc", "chartBlock", "row") + STEP_CHART_ROLES
 STEP_SCORE = {"process": 4, "columns": 3, "rows": 2, "proof": 2, "process-bands": 2}
 # gestures that own more than their own elements (a travelling token, a frame that walks a
 # sentence, a defocus of everything else): a slide that plays one is told in one piece
-STEP_WHOLE_EFFECTS = {"travel", "spotlight", "focus-pull", "enter-from", "pulse"}
+STEP_WHOLE_EFFECTS = {"travel", "spotlight", "focus-pull", "enter-from", "pulse", "morph-box", "morph"}
 
 
 def step_atoms(beats, boxes, mboxes, figs=None):
@@ -1567,14 +1598,15 @@ def _ease_inv(ease, y):
     return y
 
 
-def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True, ease="power3.out"):
+def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True, ease="power3.out", gap_k=1.0):
     """One marked chart → (beats, end), on the chart's own clock: its frame starts at 0.
     `k` scales every duration (the personality's base unit), `hold` is the stillness before the
     annotation, `focus` names selectors the deck calls the point (the brief's Emphasis) on top of
     the slide's own data-chart-focus marks; `rise` False keeps a bar's label to a plain fade (a
     pack that does not allow `fade-up`). The chart gestures themselves are not asked of the pack's
     `allowedEffects`: the marks in the slide are the opt-in (`motion.charts: false` switches the
-    reading off for a whole pack)."""
+    reading off for a whole pack). `gap_k` scales the gaps between the marks' starts on their own,
+    durations untouched (H5: the fitter takes time from the gaps before it shortens a move)."""
     S = {key: v * k for key, v in CHART_S.items()}
     ci = int(chart.get("chart") or 0)
     members = [dict(m) for m in chart.get("members") or [] if m.get("sel") and m.get("box")]
@@ -1680,8 +1712,8 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True, ease="power3.out"):
                 lb["of"] = last_sel
         units = []                                        # (planned: nothing left for the generic clock below)
     n_bars = sum(1 for u in units if u["kind"] == "bar")
-    bar_step = min(0.18 * k, 0.7 * k / max(1, n_bars - 1))
-    gaps = [bar_step if (a["kind"] == "bar" and b["kind"] == "bar") else S[a["kind"]] * 0.65 for a, b in zip(units, units[1:])]
+    bar_step = min(0.18 * k, 0.7 * k / max(1, n_bars - 1)) * gap_k
+    gaps = [bar_step if (a["kind"] == "bar" and b["kind"] == "bar") else S[a["kind"]] * 0.65 * gap_k for a, b in zip(units, units[1:])]
     if units:
         first_focus = next((i for i, u in enumerate(units) if u["focus"]), None)
         pause = hold * CHART_FOCUS_PAUSE if first_focus else 0.0      # a breath before the point (not before a chart's only mark)
@@ -1708,8 +1740,10 @@ def plan_chart(chart, k=1.0, hold=0.3, focus=(), rise=True, ease="power3.out"):
     for kind, group in timed.items():
         if not group:
             continue
-        effect = "grow-bar" if kind == "bar" else ("trace" if kind == "line" else ("sweep" if kind == "segment" else "fade"))
-        for b in _chart_beats(ci, "chart-mark", effect, group, S["line"] if kind == "area" else S[kind]):
+        # a line, and the fill under it, is drawn along x, left to right in time (`by: "x"`, the runtime's
+        # traceAlongX), not along its path length: a surge draws fast, a flat stretch slowly (2026-12 default)
+        effect = "grow-bar" if kind == "bar" else ("trace" if kind in ("line", "area") else ("sweep" if kind == "segment" else "fade"))
+        for b in _chart_beats(ci, "chart-mark", effect, group, S["line"] if kind == "area" else S[kind], **({"by": "x"} if kind in ("line", "area") else {})):
             if kind == "bar":                             # the edge each bar stands on, when it is not the bottom
                 edges = [origins.get(s_, "bottom") for s_ in _sels(b)]
                 if set(edges) != {"bottom"}:
@@ -1772,7 +1806,8 @@ def place_charts(beats, charts, lang, t0, budget_ms, emph_sel=None, emphasis=Non
     chart then runs on its own clock. The slide's point (an emphasis beat, or the focal element
     arriving last) still comes after everything else has landed.
     The budget rule for chart slides (2026-12): the chart's clock is fitted into the slide's own
-    budget — shortened as a whole, down to CHART_FIT_MIN of itself — and only what the shortest clock
+    budget — its holds first, then the gaps between its marks (H5), then shortened as a whole, down
+    to CHART_FIT_MIN of itself — and only what the shortest clock
     still cannot fit grows the budget; that excess is returned (`over_ms`, written to the plan as
     `chart_over_ms` and shown in the summary), never added in silence."""
     k, hold = lang["baseMs"] / 400.0, lang["holdMs"] / 1000.0
@@ -1784,13 +1819,31 @@ def place_charts(beats, charts, lang, t0, budget_ms, emph_sel=None, emphasis=Non
     room_end = budget_ms / 1000.0 - after
     out, end, n = list(beats), 0.0, 0
     for c in sorted(charts, key=lambda c: (round((c.get("box") or {}).get("y", 0) / 24.0), (c.get("box") or {}).get("x", 0))):
-        f = 1.0
-        cb, c_end = plan_chart(c, k, hold, focus=(emph_sel,), rise=rise, ease=lang["ease"])
+        f, g, h = 1.0, 1.0, hold
+        pc = lambda f_, g_, h_: plan_chart(c, k * f_, h_, focus=(emph_sel,), rise=rise, ease=lang["ease"], gap_k=g_)
+        over = lambda e_: start + e_ > room_end + 1e-6
+        cb, c_end = pc(f, g, h)
+        # (H5) over the budget: the holds give first (the stillness before the annotation and the focal
+        # mark, down to the 0.3 s floor), then the gaps between the marks' starts (down to half); the
+        # moves themselves are shortened only after that, as a whole, down to CHART_FIT_MIN
+        if over(c_end) and h > HOLD_POINT_S[0]:
+            h = max(HOLD_POINT_S[0], h - (start + c_end - room_end))
+            cb, c_end = pc(f, g, h)
+        if over(c_end):
+            lo, hi = FLEX_GAP_MIN, 1.0
+            if over(pc(f, lo, h)[1]):
+                g = lo
+            else:
+                for _ in range(20):
+                    mid = (lo + hi) / 2
+                    lo, hi = (lo, mid) if over(pc(f, mid, h)[1]) else (mid, hi)
+                g = lo
+            cb, c_end = pc(f, g, h)
         for _ in range(3):                                # (the hold before an annotation is not scaled: settle in a few rounds)
             if start + c_end <= room_end + 1e-6 or f <= CHART_FIT_MIN + 1e-6 or c_end <= 0:
                 break
             f = max(CHART_FIT_MIN, f * max(0.0, room_end - start) / c_end)
-            cb, c_end = plan_chart(c, k * f, hold, focus=(emph_sel,), rise=rise, ease=lang["ease"])
+            cb, c_end = pc(f, g, h)
         for b in cb:
             n += 1
             b["id"] = f"c{n}"
@@ -1858,12 +1911,51 @@ CARRY_REASONS = {
     "box-size": "the box is not the same size on both slides",
     "transform": "a rotated or scaled ancestor",
     "hidden": "not visible on the resting slide",
-    "still": "it rests in the same place on both slides: nothing to move",
+    "still": "it rests in the same place on both slides: nothing to move (no longer raised: such a pair is a hold, 2026-12)",
     "cap": "more than one carried element in one cut",
     "alone": "no partner on a neighbouring slide",
     "off": "motion is off on one of the two slides",
+    "morph": "a morph-box needs a box that paints (a fill, a border) on both slides: text alone is never resized",
+    "ground": "it sits on a different ground on the two slides (what is painted behind it differs): the dissolve shows the "
+              "ground change through it — put it on the same ground on both, or give it an opaque chip of its own",
+    "svg": "a part of an SVG drawing: its stand-in is laid out in HTML, where an SVG <text> or shape does not paint — "
+           "mark an HTML element (a label set over the drawing, or the whole <svg>)",
 }
-CARRY_LAND_S = 0.55      # motion.js MOVE_S: the stand-in is at rest this long after the build starts
+CARRY_LAND_S = 0.55      # motion.js MOVE_S: the stand-in is at rest this long after the build starts (a move of ≤ 100 px; H4 scales it)
+# Duration scales with distance (2026-12, H4; LottieFiles' motion rule): a move of 100 px takes its
+# base time, 200 px 1.3×, 400 px 1.6×, linear between, clamped outside. A long trip no longer looks
+# rushed beside a short one at the same duration. For travel legs and carried elements (a carried
+# element capped by CARRY_MOVE_MAX_S, below), never for an entrance (an arrival's distance is a
+# gesture's, not a trip's). The plan writes the scaled times (`legS`, `moveS`); motion.js reads them.
+DIST_SCALE = ((100.0, 1.0), (200.0, 1.3), (400.0, 1.6))
+
+
+def distance_scale(px):
+    """The duration factor for a move of `px` slide pixels (H4)."""
+    px = abs(float(px or 0))
+    if px <= DIST_SCALE[0][0]:
+        return DIST_SCALE[0][1]
+    for (a, fa), (b, fb) in zip(DIST_SCALE, DIST_SCALE[1:]):
+        if px <= b:
+            return fa + (fb - fa) * (px - a) / (b - a)
+    return DIST_SCALE[-1][1]
+
+
+# A carried element is at rest by CARRY_SETTLE_S after the key press (2026-12-19): the motion
+# critic's rubric and the harness (CARRIED ELEMENT LATE) hold it there. Scaled by H4 a 686 px trip
+# took 0.88 s and settled at 1.05 s (a house-pack deck: the pair was dropped, no setting could
+# shorten it). The cut runs CARRY_CUT_S first (viewer.js DEFAULT_MS.carry), so a carried move never
+# takes longer than CARRY_SETTLE_S - CARRY_CUT_S: a long trip is faster, never later. H4 keeps
+# scaling travel legs inside a slide, which have no cut to fit.
+CARRY_SETTLE_S = 0.75
+CARRY_CUT_S = 0.2
+CARRY_MOVE_MAX_S = round(CARRY_SETTLE_S - CARRY_CUT_S, 3)
+
+
+def carry_move_s(dx, dy):
+    """How long a carried element travels across the cut: MOVE_S scaled by its distance (H4),
+    capped at CARRY_MOVE_MAX_S so that it is at rest by CARRY_SETTLE_S after the key press."""
+    return round(min(CARRY_LAND_S * distance_scale(math.hypot(dx, dy)), CARRY_MOVE_MAX_S), 3)
 CARRY_MAX = 1            # carried elements per cut: one thing travels, the eye follows one thing
 CARRY_STILL_PX = 4       # a pair closer than this is `same` (it never leaves the screen), not a move
 CARRY_SIZE_PX = 1.0      # box / line-box sizes must agree within this
@@ -1875,6 +1967,13 @@ CARRY_JS = r"""
   const path = el => { const p = []; let n = el; while (n && n !== root) { p.unshift([].indexOf.call(n.parentElement.children, n) + 1); n = n.parentElement; } return p; };
   const rel = q => ({ x: (q.left - rb.left) / k, y: (q.top - rb.top) / k, w: q.width / k, h: q.height / k });
   const alpha = c => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return 0; const p = m[1].split(',').map(parseFloat); return p.length > 3 ? p[3] : 1; };
+  // its own ground (2026-12-19): an opaque fill of the element or of a part of it (a CSS background, an SVG
+  // rect / path) that covers its whole border box — a chip. Then what lies behind it never shows through it.
+  const ownGround = el => { const b = el.getBoundingClientRect();
+    return [el, ...el.querySelectorAll('*')].some(n => { const c = getComputedStyle(n); if (parseFloat(c.opacity) < 0.98) return false;
+      if (n instanceof SVGElement) { if (!/^(rect|path|circle|ellipse|polygon)$/i.test(n.tagName) || alpha(c.fill) < 0.98 || parseFloat(c.fillOpacity) < 0.98) return false; }
+      else if (alpha(c.backgroundColor) < 0.98) return false;
+      const r = n.getBoundingClientRect(); return r.left <= b.left + 0.5 && r.top <= b.top + 0.5 && r.right >= b.right - 0.5 && r.bottom >= b.bottom - 0.5; }); };
   return [...root.querySelectorAll('[data-carry]')].map(el => {
     const tn = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t;
     while ((t = w.nextNode())) if (t.textContent.trim() && !/^(SCRIPT|STYLE)$/.test(t.parentNode.tagName)) tn.push(t);
@@ -1893,7 +1992,9 @@ CARRY_JS = r"""
              text: el.textContent.replace(/\s+/g, ' ').trim().slice(0, 400), box: rel(el.getBoundingClientRect()), textBox: tb,
              fontPx: parseFloat(cs.fontSize) || 0, font: [cs.fontFamily, cs.fontWeight, cs.fontStyle, cs.letterSpacing].join('|'),
              lineHeight: cs.lineHeight, color: cs.color, paints: !!paints, inline: cs.display === 'inline',
-             scale: [Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)], rot: Math.atan2(m.b, m.a), shown: shown && op >= 0.05 };
+             morph: el.hasAttribute('data-carry-morph'), bg: cs.backgroundColor, radius: (v => /%/.test(v) ? parseFloat(v) / 100 * Math.min(el.getBoundingClientRect().width / k, el.getBoundingClientRect().height / k) : parseFloat(v) || 0)(cs.borderTopLeftRadius || '0'),
+             scale: [Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)], rot: Math.atan2(m.b, m.a), shown: shown && op >= 0.05, own: ownGround(el),
+             svg: el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg' };
   });
 }
 """
@@ -1903,8 +2004,108 @@ def _carry_path_sel(path):
     return "#slide" + "".join(f" > :nth-child({int(i)})" for i in path)
 
 
-def carry_moves(prev_els, cur_els):
+# The ground of a carried element (2026-12-19): what the slide paints behind it, read with the
+# element (and everything inside it) hidden, inside its border box padded by GROUND_PAD px — the
+# region motion_harness.py compares at the swap. A house-pack deck's "Cutover gate" label sat on a
+# blue wash on one slide and on white on the next: the harness found CARRIED ELEMENT POPS (MAE 9.7)
+# at motion time, after the slides were built. A pair whose grounds differ by GROUND_MAE (0–255,
+# luminance) or more is refused as `ground` — unless both sides paint an opaque chip of their own
+# over the whole box (CARRY_JS `own`): then nothing behind it shows. `choreograph.py --carry-check`
+# runs the same measurement while the slides are designed, so a mismatch is named before design ends.
+GROUND_PAD = 2
+GROUND_MAE = 0.5          # motion_harness.SWAP_MAE: the pixels at the swap may differ by less than this
+GROUND_HIDE_JS = r"""
+(id) => { const root = document.getElementById('slide'); if (!root) return null;
+  const el = [...root.querySelectorAll('[data-carry]')].find(e => e.getAttribute('data-carry') === id); if (!el) return null;
+  let st = document.getElementById('__carry_ground');
+  if (!st) { st = document.createElement('style'); st.id = '__carry_ground'; document.head.appendChild(st); }
+  el.setAttribute('data-carry-ground', '');
+  st.textContent = '[data-carry-ground], [data-carry-ground] * { visibility: hidden !important; }';
+  const b = el.getBoundingClientRect(); let t = null;
+  const tn = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let x;
+  while ((x = w.nextNode())) if (x.textContent.trim()) tn.push(x);
+  if (tn.length) { const rg = document.createRange(); rg.setStartBefore(tn[0]); rg.setEndAfter(tn[tn.length - 1]);
+    const rs = [...rg.getClientRects()].filter(q => q.width > 1 && q.height > 1); if (rs.length) t = [rs[0].left, rs[0].top, rs[0].width, rs[0].height]; }
+  return { box: [b.left, b.top, b.width, b.height], text: t }; }
+"""
+GROUND_SHOW_JS = r"""
+() => { const st = document.getElementById('__carry_ground'); if (st) st.remove();
+  document.querySelectorAll('[data-carry-ground]').forEach(e => e.removeAttribute('data-carry-ground')); }
+"""
+
+
+def carry_grounds(page, els):
+    """Add each carried element's ground to its CARRY_JS record: {"img" (PIL RGB, the border box
+    padded by GROUND_PAD, the element hidden), "origin" (the crop's corner), "box" / "text"
+    (viewport px: the border box, the first line box)}. Best effort: an element that cannot be
+    shot keeps no ground, and its pair skips the check."""
+    import io
+    try:
+        from PIL import Image
+    except ImportError:
+        return els
+    vs = page.viewport_size or {}
+    vw, vh = vs.get("width", 1920), vs.get("height", 1080)
+    for e in els or []:
+        try:
+            r = page.evaluate(GROUND_HIDE_JS, e["id"])
+            if not r:
+                continue
+            x, y, w, h = r["box"]
+            x0, y0 = max(0, math.floor(x) - GROUND_PAD), max(0, math.floor(y) - GROUND_PAD)
+            x1, y1 = min(vw, math.ceil(x + w) + GROUND_PAD), min(vh, math.ceil(y + h) + GROUND_PAD)
+            if x1 - x0 < 1 or y1 - y0 < 1:
+                continue
+            png = page.screenshot(clip={"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+            e["ground"] = {"img": Image.open(io.BytesIO(png)).convert("RGB"), "origin": [x0, y0], "box": r["box"], "text": r.get("text")}
+        except Exception:
+            continue
+        finally:
+            try:
+                page.evaluate(GROUND_SHOW_JS)
+            except Exception:
+                pass
+    return els
+
+
+def ground_diff(a, c):
+    """(MAE 0–255 in luminance, mean colour on the slide before, mean colour here) of the two grounds
+    of a pair, or None when either was not measured. The whole padded border boxes when the two are
+    the same size; else (a text pair laid in boxes of other widths) the first line boxes, padded."""
+    ga, gc = (a or {}).get("ground"), (c or {}).get("ground")
+    if not ga or not gc or ga.get("img") is None or gc.get("img") is None:
+        return None
+    from PIL import ImageChops, ImageStat
+    ia, ic = ga["img"], gc["img"]
+    same = abs(ga["box"][2] - gc["box"][2]) <= CARRY_SIZE_PX and abs(ga["box"][3] - gc["box"][3]) <= CARRY_SIZE_PX
+    if not same and ga.get("text") and gc.get("text"):
+        def cut(g):
+            t, o = g["text"], g["origin"]
+            x0, y0 = max(0, math.floor(t[0]) - GROUND_PAD - o[0]), max(0, math.floor(t[1]) - GROUND_PAD - o[1])
+            return g["img"].crop((x0, y0, min(g["img"].width, x0 + math.ceil(t[2]) + 2 * GROUND_PAD),
+                                  min(g["img"].height, y0 + math.ceil(t[3]) + 2 * GROUND_PAD)))
+        ia, ic = cut(ga), cut(gc)
+    w, h = min(ia.width, ic.width), min(ia.height, ic.height)
+    if w < 1 or h < 1:
+        return None
+    ia, ic = ia.crop((0, 0, w, h)), ic.crop((0, 0, w, h))
+    hist = ImageChops.difference(ia.convert("L"), ic.convert("L")).histogram()
+    n = float(sum(hist)) or 1.0
+    mae = round(sum(i * v for i, v in enumerate(hist)) / n, 3)
+    rgb = lambda im: "rgb(" + ", ".join(str(round(v)) for v in ImageStat.Stat(im).mean[:3]) + ")"
+    return mae, rgb(ia), rgb(ic)
+
+
+def carry_moves(prev_els, cur_els, morph=()):
     """Pairs of [data-carry] elements across two adjacent slides.
+
+    A pair marked `data-carry-morph` (on either side), or whose id is in `morph` (a director scene
+    asked `morph-box` with `carry`), is a MORPH (2026-12, H8): its box may change size — it is the
+    only way a size change is carried. Both sides must paint a box (CARRY_REASONS["morph"]); the
+    words, the type and the wrap may differ (the content of each side is laid out at its own size
+    and wiped in, never resized). Its move aligns the border boxes and carries "morph": {"a", "b"
+    ([x, y, w, h] on the slide left and here), "r" (corner radii), "bg" (the two fills, read from
+    the elements — the pack's own colours)}.
 
     → (here, there, refused, notes). `here` is the move table of the incoming slide, `there` its
     mirror for the outgoing one (what it keeps on stage when it is left, and how the element
@@ -1926,6 +2127,26 @@ def carry_moves(prev_els, cur_els):
         a, c = pa[0], ca[0]
         if not (a.get("shown", True) and c.get("shown", True)):
             no(i, "hidden"); continue
+        if a.get("svg") or c.get("svg"):
+            no(i, "svg", f"<{'text' if (a.get('hasText') or c.get('hasText')) else 'shape'}> inside an <svg> on {'both slides' if a.get('svg') and c.get('svg') else ('the slide before' if a.get('svg') else 'this slide')}"); continue
+        if a.get("morph") or c.get("morph") or i in (morph or ()):
+            if len(here) >= CARRY_MAX:
+                no(i, "cap", f"`{here[0]['id']}` travels in this cut"); continue
+            if any(abs(s - 1) > 0.002 for e in (a, c) for s in e.get("scale") or (1, 1)) or any(abs(e.get("rot") or 0) > 0.002 for e in (a, c)):
+                no(i, "transform"); continue
+            if not (a.get("paints") and c.get("paints")):
+                no(i, "morph", f"paints: {bool(a.get('paints'))} on the slide before, {bool(c.get('paints'))} here"); continue
+            ba, bc = a["box"], c["box"]
+            px = lambda v: math.floor(v + 0.5)
+            dx, dy = float(px(ba["x"]) - px(bc["x"])), float(px(ba["y"]) - px(bc["y"]))
+            box = lambda b: [round(b["x"], 3), round(b["y"], 3), round(b["w"], 3), round(b["h"], 3)]
+            mo = {"a": box(ba), "b": box(bc), "r": [round(float(a.get("radius") or 0), 3), round(float(c.get("radius") or 0), 3)], "bg": [a.get("bg") or "", c.get("bg") or ""]}
+            mi = {"a": mo["b"], "b": mo["a"], "r": mo["r"][::-1], "bg": mo["bg"][::-1]}
+            here.append({"id": i, "sel": list(c["path"]), "text": False, "dx": dx, "dy": dy, "from": mo["a"][:2], "rest": mo["b"][:2], "morph": mo})
+            there.append({"id": i, "sel": list(a["path"]), "text": False, "dx": -dx, "dy": -dy, "from": mo["b"][:2], "rest": mo["a"][:2], "morph": mi})
+            notes.append(f"`{i}` morphs {ba['w']:.0f}×{ba['h']:.0f} → {bc['w']:.0f}×{bc['h']:.0f} and travels {math.hypot(dx, dy):.0f} px "
+                         f"(Δ {dx:g}, {dy:g}; border box; the box resizes by clip, its content is wiped in at its own size)")
+            continue
         if bool(a["hasText"]) != bool(c["hasText"]):
             no(i, "kind"); continue
         text = bool(a["hasText"])
@@ -1956,13 +2177,28 @@ def carry_moves(prev_els, cur_els):
         # stand-in started 629.656 px off its rest is resampled (measured: MAE 3.9 inside its box at the swap)
         px = lambda v: math.floor(v + 0.5)          # (the browser's rounding, not Python's round-half-to-even)
         dx, dy = float(px(ra["x"]) - px(rc["x"])), float(px(ra["y"]) - px(rc["y"]))
-        if abs(dx) <= CARRY_STILL_PX and abs(dy) <= CARRY_STILL_PX:
-            no(i, "still", f"Δ {dx:g}, {dy:g} px"); continue
+        # A pair in the same place at the same size (2026-12, A12) is a HOLD: the element stays on
+        # screen, unmoved, through the cut while the rest of the slide changes underneath it — the
+        # same carry cut with a move of (at most CARRY_STILL_PX, in whole pixels) nothing. Until then
+        # it was refused as `still` ("nothing to move"): the redirect's accent bar 7 → 8 could not
+        # stay. A size change is still refused above (box-size, font-size, wrap).
+        hold = abs(dx) <= CARRY_STILL_PX and abs(dy) <= CARRY_STILL_PX
+        gd = None if (a.get("own") and c.get("own")) else ground_diff(a, c)
+        if gd and gd[0] >= GROUND_MAE:
+            no(i, "ground", f"{gd[1]} behind it on the slide before, {gd[2]} here (MAE {gd[0]:g})"); continue
         if len(here) >= CARRY_MAX:
             no(i, "cap", f"`{here[0]['id']}` travels in this cut"); continue
         pa_, pc_ = [round(ra["x"], 3), round(ra["y"], 3)], [round(rc["x"], 3), round(rc["y"], 3)]
-        here.append({"id": i, "sel": list(c["path"]), "text": text, "dx": dx, "dy": dy, "from": pa_, "rest": pc_})
-        there.append({"id": i, "sel": list(a["path"]), "text": text, "dx": -dx, "dy": -dy, "from": pc_, "rest": pa_})
+        hk = {"hold": True} if hold else {}
+        # the element's painted size, for the join test on the cut (story_score.py: at least ⅙ of the frame)
+        hk["size"] = [round(c["box"]["w"], 1), round(c["box"]["h"], 1)]
+        ms_ = {"moveS": carry_move_s(dx, dy)}      # (H4, capped 2026-12-19) at rest by CARRY_SETTLE_S whatever the distance
+        here.append(dict({"id": i, "sel": list(c["path"]), "text": text, "dx": dx, "dy": dy, "from": pa_, "rest": pc_}, **hk, **ms_))
+        there.append(dict({"id": i, "sel": list(a["path"]), "text": text, "dx": -dx, "dy": -dy, "from": pc_, "rest": pa_}, **hk, **ms_))
+        if hold:
+            notes.append(f"`{i}` holds its place through the cut (Δ {dx:g}, {dy:g} px; {'first line box' if text else 'border box'}"
+                         + (f", {a['fontPx']:g} px type)" if text else f", {a['box']['w']:.0f}×{a['box']['h']:.0f})"))
+            continue
         notes.append(f"`{i}` travels {math.hypot(dx, dy):.0f} px (Δ {dx:g}, {dy:g}; {'first line box' if text else 'border box'}"
                      + (f", {a['fontPx']:g} px type" if text else f", {a['box']['w']:.0f}×{a['box']['h']:.0f}")
                      + (f"; colour {a.get('color')} → {c.get('color')}: it dissolves on the way" if text and a.get("color") != c.get("color") else "") + ")")
@@ -2035,6 +2271,17 @@ def apply_carry(spec, moves, prev_file, prev_hash, allowed=None, fast_s=0.3):
 
 
 CARRY_MARK_RE = re.compile(r"""\bdata-carry\s*=\s*["']([^"']+)["']""")
+# A subject join (2026-12-19): the narrative names, per cut, the subject that ends slide A and opens
+# slide B (the brief's `Join:` line); the designer marks that element on both slides with the same
+# `data-join="<id>"`. Nothing moves across the cut: the plan only records where each mark is
+# (spec["join"]: [{"id", "sel"}]), so story_score.py can tell whether A's last subject and B's first
+# subject are that element. A slide without a mark is planned byte for byte as before.
+JOIN_MARK_RE = re.compile(r"""\bdata-join\s*=\s*["']([^"']+)["']""")
+JOIN_JS = r"""
+() => { const root = document.getElementById('slide'); if (!root) return [];
+  const path = el => { const p = []; let n = el; while (n && n !== root) { p.unshift([].indexOf.call(n.parentElement.children, n) + 1); n = n.parentElement; } return p; };
+  return [...root.querySelectorAll('[data-join]')].map(el => ({ id: el.getAttribute('data-join'), path: path(el) })); }
+"""
 
 
 def carry_marks(path):
@@ -2068,7 +2315,7 @@ def carry_neighbours(files, order, old_slides):
     return files, pulled
 
 
-def plan_carries(order, specs, carry_els, regions_of, hash_of, off_files=(), allowed=None, fast_s=0.3):
+def plan_carries(order, specs, carry_els, regions_of, hash_of, off_files=(), allowed=None, fast_s=0.3, morph=None):
     """Every pair of neighbours of the deck that carries a mark on both sides: measure, apply the
     rules, write both sides. `specs` is {file: spec} of the slides planned in this run (changed
     in place); `carry_els` / `regions_of` / `hash_of` what was measured ({file: …}). → report
@@ -2088,7 +2335,7 @@ def plan_carries(order, specs, carry_els, regions_of, hash_of, off_files=(), all
             for f_ in (a, b):
                 paired.setdefault(f_, set()).update(shared)
             continue
-        here, there, refused, notes = carry_moves(ea, eb)
+        here, there, refused, notes = carry_moves(ea, eb, (morph or {}).get(b) or ())
         for f_ in (a, b):
             paired.setdefault(f_, set()).update(shared)
         lines += [f"{b}: carry {n_} from {a}" for n_ in notes]
@@ -2125,6 +2372,48 @@ def plan_carries(order, specs, carry_els, regions_of, hash_of, off_files=(), all
                 specs[f_].setdefault("carry_refused", []).append({"id": i, "reason": "alone", "detail": ""})
             lines.append(f"{f_}: carry `{i}` refused (alone) — {CARRY_REASONS['alone']}")
     return lines
+
+
+def carry_check(order, only=None, canvas=(1920, 1080)):
+    """The designer's check at chunk time (2026-12-19): every pair of neighbours in `order` (slide
+    paths, deck order) that share a data-carry id — only the pairs touching `only` when given — is
+    measured as choreograph would measure it (CARRY_JS, the grounds) and judged by carry_moves. A
+    refusal (a size, a wrap, a different ground …) is named now, while the slide can still change,
+    instead of at motion time. → (ok, lines). Writes nothing; motion need not be on."""
+    names = [os.path.basename(p) for p in order]
+    path_of = dict(zip(names, order))
+    marks = {n: set(CARRY_MARK_RE.findall(strip_block(open(p, encoding="utf-8").read()))) if os.path.isfile(p) else set()
+             for n, p in path_of.items()}
+    want = {os.path.basename(p) for p in only} if only else set(names)
+    pairs = [(a, b) for a, b in zip(names, names[1:]) if marks[a] & marks[b] and (a in want or b in want)]
+    lines = []
+    for n in sorted(want):
+        k = names.index(n) if n in names else -1
+        nbs = [names[j] for j in (k - 1, k + 1) if 0 <= j < len(names) and k >= 0]
+        for i in sorted(marks.get(n, set()) - set().union(*[marks[x] for x in nbs] or [set()])):
+            lines.append(f"{n}: carry `{i}` has no partner on a neighbouring slide yet (mark the same id on the slide before or after)")
+    if not pairs:
+        return True, lines + ["carry check: no marked pair to measure"]
+    from playwright.sync_api import sync_playwright
+    els = {}
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": canvas[0], "height": canvas[1]})
+        still_charts(page)
+        failed = watch_requests(page)
+        for n in sorted({x for pr in pairs for x in pr}):
+            open_ready(page, path_of[n], failed)
+            els[n] = carry_grounds(page, page.evaluate(CARRY_JS))
+        browser.close()
+    ok = True
+    for a, b in pairs:
+        here, _there, refused, notes = carry_moves(els[a], els[b])
+        lines += [f"{a} → {b}: carry {n_}" for n_ in notes]
+        for r in refused:
+            ok = False
+            lines.append(f"{a} → {b}: carry `{r['id']}` REFUSED ({r['reason']}) — {CARRY_REASONS[r['reason']]}{': ' + r['detail'] if r['detail'] else ''}")
+    lines.append(f"carry check: {len(pairs)} pair(s), {'all carried' if ok else 'a pair would be refused — fix the slide now'}")
+    return ok, lines
 
 
 def carry_marks_in(els):
@@ -2185,9 +2474,9 @@ def carry_findings(spec):
         target = _carry_path_sel(mv.get("sel")) if isinstance(mv.get("sel"), list) else None
         for b in spec.get("beats") or []:
             if target and b.get("effect") == "travel" and isinstance(b.get("token"), str) and _carry_related(b["token"], target) \
-                    and float(b.get("at") or 0) < first + CARRY_LAND_S - 1e-6:
+                    and float(b.get("at") or 0) < first + float(mv.get("moveS") or CARRY_LAND_S) - 1e-6:
                 out.append(f"travel {b.get('id')} moves the carried element `{mv.get('id')}` from {float(b.get('at') or 0):.2f} s, before the carry has landed it "
-                           f"({first + CARRY_LAND_S:.2f} s) — start the travel later")
+                           f"({first + float(mv.get('moveS') or CARRY_LAND_S):.2f} s) — start the travel later")
             if target and b.get("effect") == "travel" and isinstance(b.get("token"), str) and _carry_related(b["token"], target) and b.get("start"):
                 out.append(f"travel {b.get('id')} starts the carried element `{mv.get('id')}` away from where it rests (`start`), but the carry hands it over at rest "
                            f"— drop `start` (it leaves from its rest) or do not carry it")
@@ -2318,6 +2607,86 @@ HOLDS_TEXT_JS = r"""
   return sels.filter(s => { try { return Array.from(root.querySelectorAll(s)).some(texty); } catch (e) { return false; } });
 }
 """
+# ── a drawn annotation mark (2026-12, H12) ───────────────────────────────────────────────────────
+# annotate_marks.py writes a pen's mark into the slide (a pack's opt-in, `motion.annotation: "drawn"`):
+# an <svg data-mark> whose ink is revealed by a `trace` (the runtime draws its mask's spine). Here: the
+# mark's ink, the mark itself and the word it marks (the data-mark-for-th [data-annotate] of the slide).
+MARKS_JS = r"""
+() => { const root = document.getElementById('slide'); if (!root) return [];
+  const path = el => { const parts = [];
+    while (el && el !== root) { const p = el.parentElement; if (!p) return null;
+      parts.unshift(':nth-child(' + (Array.prototype.indexOf.call(p.children, el) + 1) + ')'); el = p; }
+    return el === root ? '#slide > ' + parts.join(' > ') : null; };
+  const words = [...root.querySelectorAll('[data-annotate]')];
+  return [...root.querySelectorAll('svg[data-mark]')].map(svg => { const ink = svg.querySelector('[data-mark-ink]'), k = parseInt(svg.getAttribute('data-mark-for'), 10);
+    return { id: svg.getAttribute('data-mark'), svg: path(svg), ink: ink ? path(ink) : null, word: isNaN(k) || !words[k] ? null : path(words[k]) }; });
+}
+"""
+
+
+def plan_marks(spec, marks):
+    """The arrival of every drawn mark on a slide: a `trace` on its ink, MARK_GAP_S after the line that
+    holds its word has landed (every beat whose element is, or holds, the word), over MARK_S — a pen
+    underlines a word once it has been read, never before. A beat the classifier gave the mark itself is
+    dropped (its trace is its only arrival). The beat joins the presenter step of the line it marks."""
+    from annotate_marks import MARK_S, MARK_GAP_S
+    beats = list(spec.get("beats") or [])
+    added = []
+    for mk in marks or []:
+        if not mk.get("ink") or not mk.get("svg"):
+            continue
+        mine = lambda x: isinstance(x, str) and (x == mk["svg"] or x.startswith(mk["svg"] + " > "))
+        kept = []
+        for b in beats:
+            sels = b["sel"] if isinstance(b.get("sel"), list) else [b.get("sel")]
+            hit = [mine(x) for x in sels]
+            if not any(hit):
+                kept.append(b)
+            elif isinstance(b.get("sel"), list) and not all(hit):
+                nb = dict(b, sel=[x for x, h in zip(sels, hit) if not h])
+                nb["n"] = len(nb["sel"])
+                nb.pop("order", None)
+                kept.append(nb)
+        beats = kept
+        landed, owner = 0.0, None
+        w = mk.get("word")
+        for b in beats:
+            if b.get("role") == "emphasis" or not isinstance(w, str):
+                continue
+            sels = b["sel"] if isinstance(b.get("sel"), list) else [b.get("sel")]
+            for k, x in enumerate(sels):
+                if isinstance(x, str) and (x == w or w.startswith(x + " > ")):
+                    lag = ((b["order"][k] if b.get("order") and k < len(b["order"]) else k) * float(b.get("stagger", 0))) if len(sels) > 1 else 0.0
+                    end = float(b.get("at", 0)) + lag + float(b.get("dur", 0))
+                    if end >= landed:
+                        landed, owner = end, b["id"]
+        nb = {"id": f"mark-{mk.get('id')}", "role": "scene", "effect": "trace", "sel": mk["ink"], "at": round(landed + MARK_GAP_S, 3), "dur": MARK_S}
+        added.append((nb, owner))
+    if not added:
+        return spec
+    tail = [b for b in beats if b.get("role") == "emphasis"]
+    beats = [b for b in beats if b.get("role") != "emphasis"] + [nb for nb, _o in added] + tail
+    spec["beats"] = beats
+    end = max(float(b.get("at", 0)) + _span(b) for b in beats)
+    spec["total_ms"] = max(int(spec.get("total_ms") or 0), int(round(end * 1000)))
+    spec["budget_ms"] = max(int(spec.get("budget_ms") or 0), spec["total_ms"])
+    plan = spec.get("_steps")
+    if plan and plan.get("steps"):
+        for nb, owner in added:
+            g = next((i for i, st in enumerate(plan["steps"]) if any(_atom(a)[0] == owner for a in st)), len(plan["steps"]) - 1)
+            plan["steps"][g] = list(plan["steps"][g]) + [nb["id"]]
+    spec["marks"] = [nb["id"] for nb, _o in added]
+    return spec
+
+
+# Which of these selectors are authored hidden at rest (visibility: hidden): the state before of a morph.
+HIDDEN_AT_REST_JS = r"""
+(sels) => {
+  const root = document.getElementById('slide'); if (!root) return [];
+  return sels.filter(s => { try { const el = root.querySelector(s); return !!el && getComputedStyle(el).visibility === 'hidden'; } catch (e) { return false; } });
+}
+"""
+SPOT_LEG_S = 0.3                  # a spotlight with named stops: the shortest leg from one word to the next
 TURN_EFFECTS = ("turn",)          # scene beats that rotate an element
 TURN_MAX_DEG = 180
 
@@ -2340,6 +2709,15 @@ def turn_refusal(b, texty):
             return "no `fromDeg`: give the angle it turns from, in degrees (its rest is 0)"
         if not deg or abs(deg) > TURN_MAX_DEG:
             return f"`fromDeg` {b.get('fromDeg')} is not a turn: a non-zero angle within ±{TURN_MAX_DEG}°"
+        if b.get("via") is not None:
+            # (2026-12, A14) the sweep past rest: via lies on the other side of 0 from fromDeg
+            try:
+                via = float(b.get("via"))
+            except (TypeError, ValueError):
+                return f"`via` {b.get('via')!r} is not an angle: give the degrees it sweeps past rest to"
+            if not via or abs(via) > TURN_MAX_DEG or (via > 0) == (deg > 0):
+                return (f"`via` {b.get('via')} is not past rest: it lies on the other side of 0 from `fromDeg` {b.get('fromDeg')}, "
+                        f"non-zero, within ±{TURN_MAX_DEG}°")
     if b.get("origin") is not None and not isinstance(b.get("origin"), str):
         return "`origin` is a CSS transform-origin string (\"1412px 414px\", in the SVG's own units for an SVG element)"
     return None
@@ -2374,10 +2752,13 @@ def split_edge(sel):
 
 
 def scene_selectors(scene):
+    scene = expand_recipes(scene)[0]
     out = []
     for b in scene.get("beats", []):
-        for key in ("sel", "waypoints", "token", "start", "along", "passable"):
+        for key in ("sel", "waypoints", "token", "start", "along", "passable", "from", "to", "src"):
             v = b.get(key)
+            if key == "from" and b.get("effect") != "morph-box" and v in STAGGER_ORIGINS:
+                continue            # a stagger's origin (`"from": "center"`), not an element: only morph-box names one
             if isinstance(v, str):
                 out.append(split_edge(v)[0])
             elif isinstance(v, list):
@@ -2387,6 +2768,9 @@ def scene_selectors(scene):
                 out.append(v)
             elif isinstance(v, list):
                 out += [x for x in v if isinstance(x, str)]
+        for ev in b.get("events") or []:           # (H2: a trace's event annotations)
+            if isinstance(ev, dict) and isinstance(ev.get("sel"), str):
+                out.append(ev["sel"])
     for b in scene.get("idle") or []:
         for key in ("sel", "to"):
             v = b.get(key) if isinstance(b, dict) else None
@@ -2409,6 +2793,54 @@ def scene_selectors(scene):
 # (a lamp's beam searching), a sine of the loop's own time, at rest at every period boundary; never
 # on anything that holds text.
 SCENE_IDLE = ("shuttle", "search")
+
+# Cover depth layers (H14, 2026-12; owner approved 2026-12-18). A pack that opts in
+# (`motion.coverDepth: true`) and whose cover / closing template holds the forge's layer stack
+# (`[data-depth-stack]` with `<img data-depth-layer hidden>` children, design-system-forge
+# depth_layers.py) gets the idle `depth-drift` on those slides only: the layers move a few px by
+# their weight on a finite yoyo and are gone (the static still) at every rest. Any other slide,
+# or a pack that has not opted in, gets nothing. The runtime caps the travel at DEPTH_MAX_PX
+# (motion.js); check_gestures.py holds these numbers to the catalogue and the runtime.
+DEPTH_ROLES = ("cover", "closing")
+DEPTH_MAX_PX = 6
+DEPTH_DEFAULT = {"px": 4, "dur": 9000, "cycles": 2}
+DEPTH_STACK_RE = re.compile(r"<[^>]+\sdata-depth-stack[\s=>/]")
+DEPTH_LAYER_RE = re.compile(r"<img\b[^>]*\sdata-depth-layer[\s=>/]")
+# The weight budget (wave 2, 2026-12): the layers of one slide, decoded from their data: URIs, warn
+# past this (the forge's depth_layers.py refuses past the same number by default; a stack pasted by
+# hand or split with a raised --max-bytes is caught here). Two layers is the default, three on request.
+DEPTH_BUDGET_B = 600000
+DEPTH_URI_RE = re.compile(r"<img\b[^>]*\sdata-depth-layer[^>]*?\ssrc=[\"']data:[^;,\"']*;base64,([A-Za-z0-9+/=\s]+)[\"']")
+
+
+def depth_weight(html):
+    """(decoded bytes of the slide's depth layers held as data: URIs, how many layers)."""
+    uris = DEPTH_URI_RE.findall(html or "")
+    total = 0
+    for u in uris:
+        u = re.sub(r"\s+", "", u)
+        total += len(u) * 3 // 4 - u[-2:].count("=")
+    return total, len(DEPTH_LAYER_RE.findall(html or ""))
+
+
+def depth_idle(pack_motion, role_ok, html):
+    """→ (the idle entry or None, a note for the run's report or None). `motion.coverDepth` is
+    true, or an object overriding px / dur (ms, one period) / cycles."""
+    want = (pack_motion or {}).get("coverDepth")
+    has = bool(DEPTH_STACK_RE.search(html or "")) and bool(DEPTH_LAYER_RE.search(html or ""))
+    if want is not True and not isinstance(want, dict):
+        return None, ("cover depth: the slide has a layer stack but the pack has not opted in (motion.coverDepth) — it stays still" if has else None)
+    if not has:
+        return None, None
+    if not role_ok:
+        return None, "cover depth: refused — only the cover and the closing slide drift (templateRoles cover / closing)"
+    cfg = dict(DEPTH_DEFAULT, **(want if isinstance(want, dict) else {}))
+    weight, n = depth_weight(html)
+    note = (f"cover depth: WARNING the {n} depth layers weigh {weight / 1000:.0f} KB on this slide, over the {DEPTH_BUDGET_B // 1000} KB "
+            f"budget: re-split with depth_layers.py (2 layers, the default; a smaller still; a mask with less foreground)"
+            if weight > DEPTH_BUDGET_B else None)
+    return {"effect": "depth-drift", "sel": "[data-depth-stack]", "px": min(DEPTH_MAX_PX, abs(float(cfg["px"]))),
+            "dur": int(cfg["dur"]), "cycles": max(1, min(4, int(cfg["cycles"])))}, note
 
 
 def scene_idle(scene, conv, texty=None):
@@ -2448,7 +2880,443 @@ def scene_idle(scene, conv, texty=None):
     return out, refused
 
 
-def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
+# ── relative anchors and named cues (2026-12, H1) ─────────────────────────────────────────────
+# A director writes WHEN a beat plays the way a story is told: "the arrow draws after the newcomer
+# has landed", "the label comes with the arrow, 0.2 s in", "the pull happens at the point". These
+# are resolved here, once, to the absolute `at` the runtime has always read — motion.js never sees
+# an anchor. A beat gives exactly one of:
+#   "at": 1.2                       seconds after the scene starts (as before)
+#   "at": "@point"                  a named cue of the scene (+ `offset`)
+#   "after": "<beat id>"            when that beat (or group) has landed (+ `gap`, default 0)
+#   "with": "<beat id>"             when that beat (or group) sets off (+ `offset`, default 0)
+# A scene's `cues` name moments: {"point": {"after": "journey", "hold": 0.6}} is 0.6 s after the
+# journey has landed; a cue takes `after` / `with` / `at` (a number or another "@cue") and `hold`.
+# A `group` entry in `beats` times beats as one phrase, with manim's lag maths:
+#   {"id": "row", "group": {"beats": ["a", "b", "c"], "lag": 0.25, "fit": 1.2}, "after": "title"}
+# member i sets off at Σ span[<i] · lag after the group starts (lag 1: one after another, 0: all at
+# once); `fit` rescales the members' `dur` and their offsets so the group lasts that long. A member
+# takes its time from its group and gives none of its own. Refused, with the slide, the scene and
+# the beat named: a cycle, an unknown id or cue, `at` with `after` / `with` on one beat, a member
+# in two groups or with a time of its own.
+GROUP_LAG = 1.0
+TRACE_EVENT_S = 0.3      # motion.js EVENT_S: an event annotation of a `trace` `by: "x"` fades in this long (H2)
+
+
+class SceneError(ValueError):
+    """A director scene whose timing cannot be resolved (H1); the message names the scene and the beat."""
+
+
+def _anchor_of(b, what, where):
+    """→ ('at', number) | ('cue', name, offset) | ('after', id, gap) | ('with', id, offset) | None."""
+    at, after, with_ = b.get("at"), b.get("after"), b.get("with")
+    given = [k for k, v in (("at", at), ("after", after), ("with", with_)) if v is not None]
+    if len(given) > 1:
+        raise SceneError(f"{where}: {what} gives {' and '.join('`' + g + '`' for g in given)} — one anchor per beat "
+                         "(`at` a time or \"@cue\", `after` a beat id, or `with` a beat id)")
+    if isinstance(at, str):
+        if not at.startswith("@") or len(at) < 2:
+            raise SceneError(f"{where}: {what} `at` {at!r} is neither seconds nor a cue (\"@name\")")
+        return ("cue", at[1:], float(b.get("offset") or 0))
+    if at is not None:
+        try:
+            return ("at", float(at))
+        except (TypeError, ValueError):
+            raise SceneError(f"{where}: {what} `at` {at!r} is neither seconds nor a cue (\"@name\")")
+    if after is not None:
+        return ("after", str(after), float(b.get("gap") or 0))
+    if with_ is not None:
+        return ("with", str(with_), float(b.get("offset") or 0))
+    return None
+
+
+def resolve_scene_times(nbs, scene, span, t0=0.0, where="scene"):
+    """Give every directed beat (`nbs`, the scene's own beats as apply_scene built them, ids set) an
+    absolute `at` = t0 + its time in the scene, from `at` / `after` / `with` / "@cue" and the scene's
+    `group` entries and `cues` (H1). `span(b)` is how long a beat occupies the stage. Raises SceneError.
+    The anchor keys are taken off the beats: the runtime reads `at` alone."""
+    by_id = {}
+    for b in nbs:
+        if b["id"] in by_id:
+            raise SceneError(f"{where}: beat id {b['id']!r} is used twice")
+        by_id[b["id"]] = b
+    groups, member_of = {}, {}
+    for i, g in enumerate(scene.get("beats") or []):
+        if not (isinstance(g, dict) and isinstance(g.get("group"), (dict, list))):
+            continue
+        gid = str(g.get("id") or f"d{i + 1}")
+        spec_ = g["group"] if isinstance(g["group"], dict) else {"beats": g["group"]}
+        members = [str(x) for x in spec_.get("beats") or []]
+        if gid in by_id or gid in groups:
+            raise SceneError(f"{where}: group id {gid!r} is used twice")
+        if not members:
+            raise SceneError(f"{where}: group {gid!r} has no `beats`")
+        for m in members:
+            if m not in by_id:
+                raise SceneError(f"{where}: group {gid!r} names beat {m!r}, which is not a beat of this scene")
+            if m in member_of:
+                raise SceneError(f"{where}: beat {m!r} is in two groups ({member_of[m]!r} and {gid!r})")
+            if _anchor_of(by_id[m], f"beat {m!r}", where) is not None:
+                raise SceneError(f"{where}: beat {m!r} is in group {gid!r} and gives a time of its own — a member takes its time from its group")
+            member_of[m] = gid
+        lag = spec_.get("lag", g.get("lag", GROUP_LAG))
+        fit = spec_.get("fit", g.get("fit"))
+        try:
+            lag = max(0.0, float(lag))
+            fit = None if fit is None else float(fit)
+        except (TypeError, ValueError):
+            raise SceneError(f"{where}: group {gid!r}: `lag` and `fit` are seconds / ratios")
+        if fit is not None and fit <= 0:
+            raise SceneError(f"{where}: group {gid!r}: `fit` {fit} is not a duration")
+        groups[gid] = {"members": members, "lag": lag, "fit": fit, "anchor": _anchor_of(g, f"group {gid!r}", where)}
+    cues = scene.get("cues") if isinstance(scene.get("cues"), dict) else {}
+    # a group's members: offsets from the group's start, manim's lag maths, rescaled by `fit`
+    for gid, g in groups.items():
+        offs, acc = [], 0.0
+        for m in g["members"]:
+            offs.append(acc)
+            acc += span(by_id[m]) * g["lag"]
+        natural = max(o + span(by_id[m]) for o, m in zip(offs, g["members"]))
+        if g["fit"] is not None and natural > 0:
+            f = g["fit"] / natural
+            for m in g["members"]:
+                b = by_id[m]
+                b["dur"] = round(max(0.05, float(b.get("dur", 0.4)) * f), 3)
+                if b.get("stagger"):
+                    b["stagger"] = round(float(b["stagger"]) * f, 3)
+            offs = [o * f for o in offs]
+        g["offs"] = dict(zip(g["members"], offs))
+
+    memo, stack = {}, []
+
+    def node_time(key):
+        """key: ('beat', id) | ('group', id) | ('cue', name) → its start (cue: its moment), scene-relative."""
+        if key in memo:
+            return memo[key]
+        if key in stack:
+            chain = " → ".join(f"{k[0]} {k[1]!r}" for k in stack[stack.index(key):] + [key])
+            raise SceneError(f"{where}: the timing is a cycle: {chain}")
+        stack.append(key)
+        kind, name = key
+        if kind == "beat" and name in member_of:
+            t = node_time(("group", member_of[name])) + groups[member_of[name]]["offs"][name]
+        elif kind == "cue":
+            c = cues.get(name)
+            if not isinstance(c, dict):
+                raise SceneError(f"{where}: cue \"@{name}\" is not one of the scene's `cues` ({', '.join(sorted(cues)) or 'none declared'})")
+            t = resolve(_anchor_of(c, f"cue \"@{name}\"", where), f"cue \"@{name}\"") + float(c.get("hold") or 0)
+        else:
+            src = by_id[name] if kind == "beat" else None
+            anc = _anchor_of(src, f"beat {name!r}", where) if src is not None else groups[name]["anchor"]
+            t = resolve(anc, f"{kind} {name!r}")
+        stack.pop()
+        memo[key] = t
+        return t
+
+    def ref(name, who):
+        if name in groups:
+            return ("group", name)
+        if name in by_id:
+            return ("beat", name)
+        raise SceneError(f"{where}: {who} is timed from {name!r}, which is not a beat or group of this scene "
+                         f"({', '.join(sorted(list(by_id) + list(groups)))})")
+
+    def end_of(key):
+        if key[0] == "group":
+            return max(node_time(("beat", m)) + span(by_id[m]) for m in groups[key[1]]["members"])
+        return node_time(key) + span(by_id[key[1]])
+
+    def resolve(anc, who):
+        if anc is None:
+            return 0.0
+        if anc[0] == "at":
+            return anc[1]
+        if anc[0] == "cue":
+            if not isinstance(cues.get(anc[1]), dict):
+                raise SceneError(f"{where}: {who} is timed at \"@{anc[1]}\", which is not one of the scene's `cues` "
+                                 f"({', '.join(sorted(cues)) or 'none declared'})")
+            return node_time(("cue", anc[1])) + anc[2]
+        if anc[0] == "after":
+            return end_of(ref(anc[1], who)) + anc[2]
+        return node_time(ref(anc[1], who)) + anc[2]
+
+    for name in list(cues):
+        node_time(("cue", name))            # (a cue nobody uses is still checked)
+    rel = {b["id"]: node_time(("beat", b["id"])) for b in nbs}
+    for b in nbs:
+        if rel[b["id"]] < -1e-9:
+            raise SceneError(f"{where}: beat {b['id']!r} resolves to {rel[b['id']]:.2f} s, before the scene starts")
+        b["at"] = round(t0 + rel[b["id"]], 3)
+        for k in ("after", "with", "gap", "offset"):
+            b.pop(k, None)
+    return {"groups": {g: [round(t0 + rel[m], 3) for m in v["members"]] for g, v in groups.items()},
+            "cues": {c: round(t0 + memo[("cue", c)], 3) for c in cues}}
+
+
+# ── travel that takes the time its distance asks (2026-12, H4 + H5) ──────────────────────────────
+# Where every element a travel names rests, in slide px (its centre), measured on the resting slide.
+CENTRES_JS = r"""
+(sels) => {
+  const root = document.getElementById('slide'); if (!root) return {};
+  const sr = root.getBoundingClientRect(), k = (root.offsetWidth ? sr.width / root.offsetWidth : 1) || 1, out = {};
+  sels.forEach(s => { try { const el = root.querySelector(s); if (!el) return; const r = el.getBoundingClientRect();
+    out[s] = [(r.left + r.width / 2 - sr.left) / k, (r.top + r.height / 2 - sr.top) / k]; } catch (e) {} });
+  return out;
+}
+"""
+DWELL_FLOOR = 0.12       # a travel's dwell at a stop is a hold: the fitter takes it down to this before it shortens a move (H5)
+
+
+def travel_selectors(scene):
+    """The selectors whose rests a scene's hopping travels are measured from (H4)."""
+    out = []
+    for b in scene.get("beats") or []:
+        if not (isinstance(b, dict) and b.get("effect") == "travel") or b.get("along") or (b.get("straight") and not b.get("token")):
+            continue
+        for v in [b.get("token"), b.get("start"), b.get("sel")] + list(b.get("waypoints") or []):
+            v = v[0] if isinstance(v, list) and v else v
+            if isinstance(v, str):
+                out.append(split_edge(v)[0])
+    return sorted(set(out))
+
+
+def travel_hops(b, geo):
+    """A hopping travel (waypoints, bowed legs — not `straight`, not `along`, which run at a speed) →
+    [(the fixed hop time, the hop's length in slide px)], one per hop the runtime makes: stops joined by
+    `via` are one hop, a token's run home is the last. None when a rest is not measured."""
+    if not (isinstance(b, dict) and b.get("effect") == "travel") or b.get("straight") or b.get("along"):
+        return None
+    wps = b.get("waypoints") if isinstance(b.get("waypoints"), list) else []
+    def pt(s):
+        s = s[0] if isinstance(s, list) and s else s
+        return geo.get(split_edge(s)[0]) if isinstance(s, str) else None
+    rest = pt(b["token"]) if b.get("token") else None
+    begin = (pt(b["start"]) if b.get("start") else rest) if b.get("token") else pt(b.get("sel"))
+    if not wps or not begin:
+        return None
+    leg, via = max(0.25, float(b.get("leg") or 0.55)), {int(x) for x in b.get("via") or []}
+    out, cur, segs, dist = [], begin, 0, 0.0
+    for k, w in enumerate(wps):
+        p = pt(w)
+        if not p:
+            return None
+        dist += math.hypot(p[0] - cur[0], p[1] - cur[1])
+        cur, segs = p, segs + 1
+        if k in via and k < len(wps) - 1:
+            continue
+        out.append((leg * (1 + 0.6 * (segs - 1)), dist))
+        segs, dist = 0, 0.0
+    if rest and math.hypot(cur[0] - rest[0], cur[1] - rest[1]) > 2:
+        out.append((leg, math.hypot(cur[0] - rest[0], cur[1] - rest[1])))
+    return out
+
+
+def straight_runs(b, geo):
+    """A straight token travel (`straight: true`, a vehicle at `speed`) -> the seconds of each run the
+    runtime drives (motion.js tokenTravel `drive`: the distance at the cruise plus one ramp of
+    <= 0.3 s), one per stop that is not `via`, the run home last. A travel from `start` with no stops
+    is one run, start -> rest: it used to be counted as one fixed hop and a dwell (1.4 s) whatever the
+    distance, so the beats after it overlapped a long drive. None when a rest is not measured."""
+    if not (isinstance(b, dict) and b.get("effect") == "travel" and b.get("token") and b.get("straight")) or b.get("along"):
+        return None
+    def pt(s):
+        s = s[0] if isinstance(s, list) and s else s
+        return geo.get(split_edge(s)[0]) if isinstance(s, str) else None
+    rest = pt(b["token"])
+    begin = pt(b["start"]) if b.get("start") else rest
+    if not rest or not begin:
+        return None
+    wps = b.get("waypoints") if isinstance(b.get("waypoints"), list) else []
+    via = {int(x) for x in b.get("via") or []}
+    spd = max(50.0, float(b.get("speed") or 700))
+    def run(L):
+        return 0.0 if L < 0.5 else L / spd + min(0.3, 0.5 * L / spd)
+    out, cur, dist = [], begin, 0.0
+    for k, w in enumerate(wps):
+        p = pt(w)
+        if not p:
+            return None
+        dist += math.hypot(p[0] - cur[0], p[1] - cur[1])
+        cur = p
+        if k in via:
+            continue
+        out.append(run(dist))
+        dist = 0.0
+    if math.hypot(cur[0] - rest[0], cur[1] - rest[1]) > 2:
+        dist += math.hypot(cur[0] - rest[0], cur[1] - rest[1])
+    if dist > 0:
+        out.append(run(dist))
+    return [round(x, 3) for x in out]
+
+
+def scale_travel(directed, kept, scene, span, t0, budget_s, where="scene"):
+    """Give each measured travel its distance-scaled hops (`legS`, H4) and keep the scene inside its
+    budget — the pack's, or the time the scene took before the scaling, whichever is longer (H5): the
+    dwells at the stops (holds) are taken down toward DWELL_FLOOR first; only when they are all there
+    do the hops lose their scaling, toward their fixed time. → {"total0", "total", "dwell", "legs"}."""
+    def total():
+        trial = [dict(b) for b in directed]
+        resolve_scene_times(trial, scene, span, t0, where)
+        return max([b["at"] + span(b) for b in kept + trial] or [0.0])
+    movers = [b for b in directed if b.get("_hops")]
+    total0 = total()
+    dwell0 = {id(b): float(b.get("dwell", 0.3)) for b in movers}
+
+    def put(fd, fl):
+        for b in movers:
+            b["legS"] = [round(base * (1 + (distance_scale(d) - 1) * fl), 3) for base, d in b["_hops"]]
+            if "dwell" in b or fd < 1:
+                b["dwell"] = round(max(min(DWELL_FLOOR, dwell0[id(b)]), dwell0[id(b)] * fd), 3)
+    limit = max(budget_s, total0)
+    put(1.0, 1.0)
+    fd, fl = 1.0, 1.0
+    if total() > limit + 1e-3:
+        lo, hi = 0.0, 1.0                    # holds first: the largest dwell factor that fits
+        put(0.0, 1.0)
+        if total() <= limit + 1e-3:
+            for _ in range(24):
+                mid = (lo + hi) / 2
+                put(mid, 1.0)
+                lo, hi = (mid, hi) if total() <= limit + 1e-3 else (lo, mid)
+            fd = lo
+        else:                                # dwells at their floor: then the moves give back their scaling
+            fd, lo, hi = 0.0, 0.0, 1.0
+            for _ in range(24):
+                mid = (lo + hi) / 2
+                put(0.0, mid)
+                lo, hi = (mid, hi) if total() <= limit + 1e-3 else (lo, mid)
+            fl = lo
+        put(fd, fl)
+    for b in movers:
+        b.pop("_hops", None)
+    return {"total0": round(total0, 3), "total": round(total(), 3), "dwell": round(fd, 3), "legs": round(fl, 3)}
+
+
+# The morph gestures (2026-12, H8–H9). On one slide the state BEFORE is an element authored hidden
+# (visibility: hidden): the static slide, the export and QA show the state after; only motion shows
+# the change. A morph-box with `carry` instead of `from` asks the carried pair of that id to morph
+# across the cut (carry_moves), and is no beat of this slide.
+MORPH_SHOW_S = 0.3                # motion.js MORPH_SHOW_S: the state before comes in over this long
+MORPH_HOLD_S = 0.6                # … and rests this long before it changes (a beat's `hold`)
+
+
+def morph_sources(scene):
+    """The selectors a scene morphs FROM on its own slide (morph-box `from`, morph `sel`)."""
+    out = []
+    for b in scene.get("beats") or []:
+        if isinstance(b, dict) and b.get("effect") == "morph-box" and isinstance(b.get("from"), str) and not b.get("carry"):
+            out.append(b["from"])
+        elif isinstance(b, dict) and b.get("effect") == "morph" and isinstance(b.get("sel"), str):
+            out.append(b["sel"])
+    return sorted(set(out))
+
+
+def morph_carries(scene):
+    """The carry ids a scene asks to morph across the cut into its slide (morph-box with `carry`)."""
+    return sorted({str(b["carry"]) for b in scene.get("beats") or []
+                   if isinstance(b, dict) and b.get("effect") == "morph-box" and b.get("carry")})
+
+
+def morph_refusal(b, before):
+    """Why a morph-box beat cannot play on its slide, or None."""
+    if b.get("effect") == "morph-box" and not b.get("carry"):
+        if not isinstance(b.get("from"), str) or not isinstance(b.get("to"), str):
+            return "give `from` (the state before) and `to` (the box it becomes), or `carry` (a carried pair's id) to morph across the cut"
+        if b["from"] not in (before or ()):
+            return (f"`{b['from']}` is on show at rest: on one slide the state before is authored hidden (visibility: hidden), "
+                    "so the static slide shows `to` — or morph across the cut with `carry`")
+        if b.get("contentIn") not in (None, "wipe", "fade"):
+            return f"`contentIn` {b.get('contentIn')!r}: \"wipe\" (default) or \"fade\""
+    if b.get("effect") == "morph":
+        if not isinstance(b.get("sel"), str) or not isinstance(b.get("to"), str):
+            return "give `sel` (the state before, its parts keyed with data-k) and `to` (the state after, keyed the same way)"
+        if b["sel"] not in (before or ()):
+            return (f"`{b['sel']}` is on show at rest: the state before is authored hidden (visibility: hidden), so the static slide — "
+                    "and the DOM at the end — is `to`")
+        ph = b.get("phases")
+        if ph is not None and not (isinstance(ph, list) and len(ph) == 4 and all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in ph)
+                                   and ph[0] > 0 and ph[1] < ph[2] and ph[3] < 1):
+            return (f"`phases` {ph!r}: four shares of the change, [out end, move start, move end, in start] — "
+                    "e.g. [0.35, 0.2, 0.8, 0.65]: out ends after 0, the move starts before it ends, in starts before 1")
+    return None
+
+
+# ── the explain grammar (2026-12, H10) ─────────────────────────────────────────────────────────
+# A RECIPE is a scene beat that stands for several (choreograph expands it before anything else):
+#   {"effect": "explain", "at": 0.2, "steps": [{"write": "#t1"}, {"copyTo": ["#t1 .x", "#t2 .x"]},
+#                                              {"circumscribe": "#t2 .result", "off": true}]}
+# Each stage becomes one beat — `write` (lines or strokes draw), `copy-to` (a translate-only copy of
+# the first element flies to the second and hands over), `circumscribe` (an outline in the pack's
+# accent drawn round the element and taken off) — laid end to end with `gap` (0.3 s) between them,
+# and every stage after the first opens a presenter step (the title tier and the first stage are
+# step 1): one stage per key press when the deck steps, the whole explanation in one piece when it
+# does not. An outline that stays (`off: false`) is refused: the static slide would not have it —
+# draw it into the slide and `trace` it.
+SCENE_RECIPES = ("explain",)
+EXPLAIN_DUR = {"write": 0.8, "copyTo": 0.7, "circumscribe": 1.0}
+EXPLAIN_GAP_S = 0.3
+
+
+def expand_recipes(scene):
+    """→ (the scene with every recipe beat replaced by the beats it stands for, refusals [(id, recipe, why)])."""
+    beats, refused = [], []
+    for i, b in enumerate(scene.get("beats") or []):
+        if not (isinstance(b, dict) and b.get("effect") in SCENE_RECIPES):
+            beats.append(b)
+            continue
+        rid, steps = b.get("id") or f"d{i + 1}", b.get("steps")
+        if not isinstance(steps, list) or not steps:
+            refused.append((rid, b["effect"], "give `steps`: stages in order, each {\"write\": sel}, {\"copyTo\": [from, to]} or {\"circumscribe\": sel}"))
+            continue
+        # (H1) a recipe timed by an anchor (`after` / `with` / "@cue"): its first stage takes the anchor,
+        # each later stage comes `after` the one before by the recipe's gap — resolved with the scene
+        anchored = b.get("after") is not None or b.get("with") is not None or isinstance(b.get("at"), str)
+        t, gap, out, bad = (0.0 if anchored else float(b.get("at", 0) or 0)), float(b.get("gap", EXPLAIN_GAP_S)), [], None
+        for k, st in enumerate(steps):
+            kinds = [x for x in ("write", "copyTo", "circumscribe") if isinstance(st, dict) and x in st]
+            if len(kinds) != 1:
+                bad = f"stage {k + 1}: exactly one of `write`, `copyTo`, `circumscribe`"
+                break
+            kind = kinds[0]
+            dur = float(st.get("dur", EXPLAIN_DUR[kind]))
+            nb = {"id": f"{rid}-{k + 1}", "role": b.get("role", "scene"), "at": round(t, 3), "dur": round(dur, 3)}
+            if kind == "write":
+                if not isinstance(st["write"], (str, list)):
+                    bad = f"stage {k + 1}: `write` takes a selector (or a list of them)"
+                    break
+                nb.update(effect="write", sel=st["write"])
+                if isinstance(st.get("stagger"), (int, float)):
+                    nb["stagger"] = st["stagger"]
+            elif kind == "copyTo":
+                pair = st["copyTo"]
+                if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair)):
+                    bad = f"stage {k + 1}: `copyTo` takes [from, to], two selectors"
+                    break
+                nb.update(effect="copy-to", src=pair[0], sel=pair[1])
+            else:
+                off = st.get("off", True)
+                if off not in (True, "fade"):
+                    bad = (f"stage {k + 1}: `circumscribe` is always taken off (`off`: true draws it off, \"fade\" fades it) — "
+                           "an outline that stays must be in the slide itself: draw it there and `trace` it")
+                    break
+                nb.update(effect="circumscribe", sel=st["circumscribe"], off=off)
+            if k:
+                nb["step"] = True
+            if anchored:
+                nb.pop("at")
+                if k:
+                    nb.update({"after": out[-1]["id"], "gap": round(gap, 3)})
+                else:
+                    nb.update({key: b[key] for key in ("after", "with", "at", "offset") if b.get(key) is not None})
+            out.append(nb)
+            t += dur + gap
+        if bad:
+            refused.append((rid, b["effect"], bad))
+            continue
+        beats += out
+    return dict(scene, beats=beats), refused
+
+
+def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None, before=None, geo=None):
     """Merge a director scene into an auto spec. `keep` roles stay as the opening (eyebrow, title,
     the side panel…); every other auto beat is replaced by the scene's beats, which start when
     the kept beats are done and run on their own clock (a story takes the time it takes).
@@ -2458,6 +3326,9 @@ def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
     (then the director owns it). Without it, a carried element no scene beat names had no beat
     at all: entered by a jump, or with reduced motion, it sat on stage from frame 0 while the
     scene built (1.9.1). It does not move the scene's start: that is still set by the kept roles."""
+    scene, rec_refused = expand_recipes(scene)          # (a recipe — explain — is the beats it stands for)
+    for rid_, eff_, why_ in rec_refused:
+        spec.setdefault("_beat_refused", []).append((rid_, eff_, why_))
     # `keep` names the auto roles that stay; an empty list keeps none (until 2026-12-14 `[]` read as
     # "not given" and kept the default roles, so a director asked for `["title"]` to get less)
     keep = set(scene["keep"]) if isinstance(scene.get("keep"), list) else {"eyebrow", "title", "subtitle"}
@@ -2490,12 +3361,29 @@ def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
     dropped = [b for b in spec["beats"] if b not in kept]
 
     beats = list(kept)
+    directed = []                       # the scene's own beats (H1: their anchors are resolved below)
     for i, b in enumerate(scene.get("beats", [])):
+        if isinstance(b, dict) and isinstance(b.get("group"), (dict, list)):
+            continue                    # a group times its members; it is no beat of its own (H1)
         if b.get("effect") in TURN_EFFECTS:
             why = turn_refusal(b, texty)
             if why:
                 spec.setdefault("_beat_refused", []).append((b.get("id") or f"d{i + 1}", b.get("effect"), why))
                 continue
+        if b.get("effect") == "morph-box":
+            if b.get("carry"):
+                continue                    # the carried pair of that id morphs across the cut (plan_carries): no beat here
+            why = morph_refusal(b, before)
+            if why:
+                spec.setdefault("_beat_refused", []).append((b.get("id") or f"d{i + 1}", b.get("effect"), why))
+                continue
+            b = dict({k: v for k, v in b.items() if k not in ("from", "to")}, sel=b["to"], src=b["from"])
+        if b.get("effect") == "morph":
+            why = morph_refusal(b, before)
+            if why:
+                spec.setdefault("_beat_refused", []).append((b.get("id") or f"d{i + 1}", b.get("effect"), why))
+                continue
+            b = dict({k: v for k, v in b.items() if k != "to"}, sel=b["to"], src=b["sel"])     # the DOM ends as `to`: the beat's element
         nb = dict(b)
         nb["id"] = b.get("id") or f"d{i + 1}"
         nb["role"] = b.get("role", "scene")
@@ -2528,6 +3416,9 @@ def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
                         flat += r if isinstance(r, list) else [r]
                 nb["passable"] = flat
         nb["sel"] = conv(b.get("sel")) if b.get("sel") is not None else nb.get("token")
+        if isinstance(b.get("src"), str):
+            src_ = conv(b["src"])
+            nb["src"] = src_[0] if isinstance(src_, list) and src_ else src_
         if isinstance(nb["sel"], list) and len(nb["sel"]) > 1:
             nb["n"] = len(nb["sel"])
         if "waypoints_one" in nb:
@@ -2536,12 +3427,35 @@ def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
             nb["waypoints"] = conv(b["waypoints"])
         if "onVisit" in b:
             nb["onVisit"] = [conv(x) for x in b["onVisit"]]
-        nb["at"] = round(t0 + float(b.get("at", 0)), 3)
+        if isinstance(b.get("events"), list):     # (H2) a trace's annotations, fired as the line's head passes their x
+            nb["events"] = [dict(ev, sel=conv(ev["sel"])) for ev in b["events"] if isinstance(ev, dict) and isinstance(ev.get("sel"), str)]
+        nb["at"] = b.get("at")          # (seconds, "@cue", or none beside `after` / `with`: resolved below, H1)
         nb["dur"] = round(float(b.get("dur", 0.4)), 3)
+        if b.get("effect") == "spotlight" and isinstance(b.get("stops"), list):
+            # named stops with their own holds (2026-12, A13): the beat lasts long enough for every
+            # hold plus a leg of at least SPOT_LEG_S per stop and one to the emphasised word
+            nb["stops"] = [x if isinstance(x, str) else {"word": str(x.get("word") or ""), "hold": round(max(0.0, float(x.get("hold") or 0)), 3)}
+                           for x in b["stops"] if isinstance(x, str) or (isinstance(x, dict) and x.get("word"))]
+            need = 0.2 + sum(x["hold"] for x in nb["stops"] if isinstance(x, dict)) + SPOT_LEG_S * (len(nb["stops"]) + 1)
+            nb["dur"] = round(max(nb["dur"], need), 3)
+        hops = travel_hops(b, geo) if geo else None
+        if hops:
+            nb["_hops"] = hops                   # (H4) [(the fixed hop time, its distance in slide px)]: scaled below
+        runs = straight_runs(b, geo) if geo else None
+        if runs is not None:
+            nb["_runS"] = runs                   # a straight token travel's runs at its speed: its span below
         beats.append(nb)
+        directed.append(nb)
     # the end of the scene: a travel beat lasts 0.4 + legs + dwells + 0.4
     def span(b):
         if b.get("effect") == "travel":
+            if b.get("_runS") is not None:  # a straight token travel: its measured runs, a dwell at every stop that is not `via`
+                via = {int(x) for x in b.get("via") or []}
+                return sum(b["_runS"]) + float(b.get("dwell", 0.3)) * sum(1 for k in range(len(b.get("waypoints") or [])) if k not in via)
+            if b.get("legS"):           # (H4) measured hops: exactly the runtime's clock (a dwell after every stop that is not `via`)
+                via = {int(x) for x in b.get("via") or []}
+                core = sum(b["legS"]) + float(b.get("dwell", 0.3)) * sum(1 for k in range(len(b.get("waypoints") or [])) if k not in via)
+                return core if b.get("token") else 0.4 + core + 0.4
             if b.get("along") and not b.get("token"):
                 return 0.25 + float(b.get("dur", 0.8)) + 0.5
             n = len(b.get("waypoints") or []) if isinstance(b.get("waypoints"), list) else 1
@@ -2552,7 +3466,14 @@ def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
             return 0.4 + n * (float(b.get("leg", 0.55)) + float(b.get("dwell", 0.3))) + 0.4
         if b.get("effect") == "focus-pull":
             return 0.45 + max(0.5, float(b.get("dur", 0.6))) + 0.6
+        if b.get("effect") == "trace" and b.get("events"):
+            return b["dur"] + TRACE_EVENT_S        # (H2) an event the head reaches last fades in after the line has landed
+        if b.get("effect") in ("morph-box", "morph"):
+            return MORPH_SHOW_S + max(0.0, float(b.get("hold", MORPH_HOLD_S))) + max(0.2, float(b.get("dur", 0.6)))
         return b["dur"] + b.get("stagger", 0) * max(0, b.get("n", 1) - 1)
+    if any(b.get("_hops") for b in directed):
+        scale_travel(directed, kept, scene, span, t0, spec.get("budget_ms", 0) / 1000.0, where=f"scene {scene.get('name') or 'director'!r}")
+    resolve_scene_times(directed, scene, span, t0, where=f"scene {scene.get('name') or 'director'!r}")
     total = max((b["at"] + span(b) for b in beats), default=0.0)
     e = scene.get("emphasis")
     if isinstance(e, dict) and e.get("sel"):
@@ -2564,6 +3485,8 @@ def apply_scene(spec, scene, resolved, d_base, carried=None, texty=None):
                       "effect": e.get("effect", "focus-pull"), "at": round(total + float(scene.get("emphasisGap", 0.35)), 3), "dur": float(e.get("dur", d_base))})
         spec["emphasis"] = {"sel": sel if isinstance(sel, str) else sel[0], "from": "director"}
         total = max(total, beats[-1]["at"] + span(beats[-1]))
+    for b in beats:
+        b.pop("_runS", None)
     spec["beats"] = beats
     loops, refused = scene_idle(scene, conv, texty)
     if loops:
@@ -2597,11 +3520,30 @@ def token_legs(b):
 
 def scene_steps(scene, beats):
     """Presenter steps a scene asks for (2026-12): its own `steps` (lists of beat ids and `id#k` atoms — a
-    token travel's legs are its members, `loop#2` is its second leg), or `perStep: true` on a token travel:
+    token travel's legs are its members, `loop#2` is its second leg), step boundaries (`step: true` on a
+    beat, or a flat `steps` list of the beat ids that open a step), or `perStep: true` on a token travel:
     step 1 is every other beat, then one leg per key press, the scene's emphasis with the last. None when it
     asks for none, or for more than STEP_MAX (then the scene plays in one piece)."""
     if isinstance(scene.get("steps"), list) and scene["steps"] and all(isinstance(x, list) for x in scene["steps"]):
         return [[str(a) for a in st] for st in scene["steps"]]
+    # Step boundaries (2026-12, A16): a beat that opens a step — `step: true` on the beat, or its id in a
+    # flat `steps` list ("steps": ["d3", "d5"]). Step 1 is every beat before the first boundary (the kept
+    # title tier with it), each boundary takes the beats after it up to the next, the scene's emphasis
+    # comes with the last step. Fewer than two steps, or more than STEP_MAX: none (the scene plays whole).
+    flat = scene.get("steps") if isinstance(scene.get("steps"), list) and all(isinstance(x, str) for x in scene["steps"]) else []
+    opens = {b["id"] for b in beats if b.get("role") != "emphasis" and (b.get("step") is True or b["id"] in flat)}
+    if opens:
+        out, cur = [], []
+        for b in beats:
+            if b.get("role") == "emphasis":
+                continue
+            if b["id"] in opens and cur:
+                out.append(cur)
+                cur = []
+            cur.append(b["id"])
+        out.append(cur)
+        out[-1] += [b["id"] for b in beats if b.get("role") == "emphasis"]
+        return out if STEP_MIN <= len(out) <= STEP_MAX else None
     per = [b for b in beats if b.get("perStep") and token_legs(b)]
     if not per:
         return None
@@ -2688,6 +3630,139 @@ def _span(b):
     order = b.get("order")
     spread = (max(order) if order else max(0, n - 1)) * b.get("stagger", 0)
     return b["dur"] + spread
+
+
+HOLD_POINT_S = (0.3, 0.5)     # the stillness before the point on an auto-planned slide (A6): the personality's holdMs, clamped here
+
+
+def hold_before_point(beats, point, want, budget_s, keep=("title", "eyebrow", "subtitle")):
+    """Leave `want` seconds of stillness between the end of everything else on the slide and the
+    point itself, inside the slide's budget (2026-12, A6). The fitter scaled the
+    hold the planner left with every other time (0.3 s became 0.15–0.20 on Brinewright 07, 09, 10)
+    and could slide the point back over the build. First the point moves later, if the budget
+    has room; else the build before it is compressed toward 0 (titles, eyebrows and counts keep
+    their times: the title is on stage by 0.5 s, a count reads as one), durations floored at
+    0.2 s. → the hold achieved (s), in place. A point that cannot have it all gets what fits."""
+    if not point or point not in beats:
+        return None
+    before = [b for b in beats if b is not point]      # everything else lands first: the point is last
+    if not before:
+        return None
+    end = lambda bs: max([b["at"] + _span(b) for b in bs] or [0.0])
+    prev_end = end(before)
+    if point["at"] - prev_end >= want - 1e-3:
+        return round(point["at"] - prev_end, 3)
+    latest = budget_s - _span(point)               # the latest the point may start
+    if latest - prev_end < want:
+        fixed = [b for b in before if b["role"] in keep or b.get("effect") == "count-up"]
+        free = [b for b in before if b not in fixed]
+        fixed_end, free_end = end(fixed), end(free)
+        if fixed_end > latest - want + 1e-6:
+            # (H5) the hold is a floor and the fitter keeps every move's length: a title still arriving
+            # where the hold must be is shortened (never below 0.3 s; it keeps its start)
+            for b in fixed:
+                if b.get("effect") != "count-up" and b["at"] + _span(b) > latest - want + 1e-6:
+                    b["dur"] = round(max(min(b["dur"], 0.3), latest - want - b["at"] - (_span(b) - b["dur"])), 3)
+            fixed_end = end(fixed)
+        target = max(fixed_end, latest - want)
+        if free and free_end > target > 0:
+            f = target / free_end
+            for _ in range(4):
+                for b in free:
+                    b["at"] = round(b["at"] * f, 3)
+                    b["dur"] = round(max(0.2, b["dur"] * f), 3)
+                    if "stagger" in b:
+                        b["stagger"] = round(b["stagger"] * f, 3)
+                free_end = end(free)
+                if free_end <= target + 1e-3:
+                    break
+                f = target / free_end
+            for b in free:                  # (a duration at its floor can still end past the target: it starts earlier)
+                if b["at"] + _span(b) > target + 1e-3:
+                    b["at"] = round(max(0.0, target - _span(b)), 3)
+        prev_end = end(before)
+    point["at"] = round(max(point["at"], min(prev_end + want, max(prev_end, latest))), 3)
+    return round(point["at"] - prev_end, 3)
+
+
+FLEX_GAP_MIN = 0.5       # the offsets between beat starts inside a phrase (and staggers) compress to half before a move shortens (H5)
+
+
+def _phrases(beats):
+    """Beats whose times overlap in a chain form one phrase → [[beat…]] in time order."""
+    out, end = [], None
+    for b in sorted(beats, key=lambda x: x["at"]):
+        if out and b["at"] < end - 1e-6:
+            out[-1].append(b)
+            end = max(end, b["at"] + _span(b))
+        else:
+            out.append([b])
+            end = b["at"] + _span(b)
+    return out
+
+
+def flex_fit(beats, budget, point=None, hold_floor=None):
+    """Fit an auto plan into `budget` seconds by taking time from holds and gaps first (2026-12, H5;
+    anatomy-reveal's retiming: "a longer film breathes instead of slow motion"):
+      1. the stillness between phrases (a hold) shrinks toward 0 — the one before the point only to
+         `hold_floor` (HOLD_POINT_S[0]: the 0.3 s before the point is a floor);
+      2. then the offsets between beat starts inside a phrase, and the staggers between members,
+         shrink toward FLEX_GAP_MIN of themselves.
+    No duration changes here: the caller shortens moves only if the plan is still over. In place;
+    → the total (s)."""
+    if not beats:
+        return 0.0
+    hold_floor = HOLD_POINT_S[0] if hold_floor is None else hold_floor
+    end = lambda bs: max(b["at"] + _span(b) for b in bs)
+    tot = end(beats)
+    if tot <= budget + 1e-6:
+        return tot
+    ph = _phrases(beats)
+    first = ph[0][0]["at"]
+    holds = [max(0.0, p[0]["at"] - end(q)) for q, p in zip(ph, ph[1:])]
+    floors = [min(h, hold_floor) if point is not None and any(b is point for b in p) else 0.0 for h, p in zip(holds, ph[1:])]
+    offs = [[(b, b["at"] - p[0]["at"]) for b in p] for p in ph]
+    stag = {id(b): b.get("stagger") for p in ph for b in p if b.get("stagger")}
+
+    def lay(fh, fg):
+        t = first
+        for k, p in enumerate(offs):
+            if k:
+                t += floors[k - 1] + (holds[k - 1] - floors[k - 1]) * fh
+            for b, o in p:
+                b["at"] = round(t + o * fg, 3)
+                if id(b) in stag:
+                    b["stagger"] = round(stag[id(b)] * fg, 3)
+            t = end([b for b, _ in p])
+        return end(beats)
+    if lay(0.0, 1.0) <= budget + 1e-6:            # holds alone can pay: the largest share of them kept
+        lo, hi = 0.0, 1.0
+        for _ in range(24):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if lay(mid, 1.0) <= budget + 1e-6 else (lo, mid)
+        return lay(lo, 1.0)
+    # the gaps: never past the 1/3 rule (no more than a third of the elements in motion at once,
+    # at least 4 — or what the plan already had), which the retiming above has just bought
+    peak0, moving = concurrency(beats)
+    cap = max(peak0, 4, -(-moving // 3))
+    floor = FLEX_GAP_MIN
+    lay(0.0, floor)
+    if concurrency(beats)[0] > cap:
+        lo, hi = FLEX_GAP_MIN, 1.0                # the tightest gaps that keep the rule
+        for _ in range(16):
+            mid = (lo + hi) / 2
+            lay(0.0, mid)
+            lo, hi = (lo, mid) if concurrency(beats)[0] <= cap else (mid, hi)
+        floor = hi
+    if lay(0.0, floor) > budget + 1e-6:
+        # holds and gaps together cannot pay: the gaps stay as they were and the caller scales the
+        # moves with their gaps (one ratio, so the 1/3 rule the retiming bought still holds)
+        return lay(0.0, 1.0)
+    lo, hi = floor, 1.0
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if lay(0.0, mid) <= budget + 1e-6 else (lo, mid)
+    return lay(0.0, lo)
 
 
 def enclosing_beat(beats, sel):
@@ -2829,6 +3904,27 @@ def _below(k, b):
     return k["y"] + k["h"] - 12 <= b["y"] <= k["y"] + k["h"] + 90
 
 
+TITLE_TIER_ROLES = ("eyebrow", "title", "subtitle")
+
+
+def _path_related(a, b):
+    """Two positional paths name the same element or one holds the other."""
+    return a == b or a.startswith(b + " >") or b.startswith(a + " >")
+
+
+def order_join_first(beats, join_sels):
+    """`beats` with every body beat that brings a joined element (`join_sels`, positional paths)
+    moved to the front of the body, after the title tier; the rest keep their order."""
+    def joined(b):
+        return b.get("role") not in TITLE_TIER_ROLES and any(_path_related(x, j) for x in _sels(b) for j in join_sels)
+    hit = [b for b in beats if joined(b)]
+    if not hit:
+        return list(beats)
+    head = [b for b in beats if b.get("role") in TITLE_TIER_ROLES]
+    rest = [b for b in beats if b not in head and b not in hit]
+    return head + hit + rest
+
+
 def retime(beats, overlap, t0):
     """Waterfall timing: each beat starts inside the previous one (a new tier waits a little
     longer). Counters run one after another — the eye reads one moving number at a time."""
@@ -2874,7 +3970,7 @@ def concurrency(beats, slot=0.05):
 
 def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text=None,
                slide_override=None, want_steps=None, slide_n=0, prev_choices=None, variety=None, hero=False,
-               link=None, deck=None, prev=None, canvas=None, chart_notes=None):
+               link=None, deck=None, prev=None, canvas=None, chart_notes=None, join_first=None):
     """Order, time and name the beats. Returns the per-slide spec dict.
     `prev_choices` ({role: effect} from the previous slide) is updated in place so the
     rotation remembers what the deck just did. `link` is the narrative's connective to the
@@ -2915,12 +4011,21 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
     # The cut in carries the argument (iart presentation-video): slide override > the narrative's
     # connective to the previous slide > the template's override > the deck default. The first
     # slide has nothing before it, so a Link there is ignored.
-    link_key = re.sub(r"[\s_]+", "-", str(link or "").strip().lower())
+    # A Link may carry the deck's direction for a cut that moves (`therefore:down` → push:down).
+    link_key, _, link_dir = re.sub(r"[\s_]+", "-", str(link or "").strip().lower()).partition(":")
     link_used = link_key if link_key in LINK_TRANSITIONS and int(slide_n or 0) > 1 else None
     if link_used:
         transition_in = LINK_TRANSITIONS[link_used]
+        if link_dir in CUT_DIRS and transition_in in DIRECTED_CUTS:
+            transition_in = f"{transition_in}:{link_dir}"
     if slide_override.get("transition_in"):
         transition_in = slide_override["transition_in"]
+    # The deck's one direction (deck-state `motion.cut_dir`, A11): a moving cut chosen by the Link or
+    # by a slide override inherits it, unless it names its own (`push:up`). A template override and
+    # the deck's own cut keep theirs; without the key nothing changes.
+    deck_dir_ = (deck or {}).get("cut_dir")
+    if deck_dir_ in CUT_DIRS and (link_used or slide_override.get("transition_in")) and transition_in in DIRECTED_CUTS:
+        transition_in = f"{transition_in}:{deck_dir_}"
     transition_in = calm_transition(transition_in, lang)
     deck = deck if deck is not None else {}
     hero_map = deck.setdefault("hero", {})
@@ -3081,7 +4186,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
     # already travel the same way (pick_axis).
     deck_axis = deck.setdefault("axis", {})
     deck_axis.pop(file, None)
-    cut_axis = TRANSITION_SCHEMES.get(transition_in or "")
+    cut_axis = cut_scheme(transition_in)
     forced = None
     t_r = next((x for x in regions if x["role"] == "title"), None)
     if t_r is not None:      # will the title play a hero gesture? (the same pick the loop below makes)
@@ -3193,7 +4298,8 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         else:
             dur = d[ROLE_DUR.get(role, "base")]
         if counts:
-            dur = max(0.9, dur)               # long enough to read as a number, not a flash
+            # long enough to read as a number, not a flash; the slide's point may land over longer
+            dur = max(COUNT_POINT_S if r["sel"] == emph_sel else COUNT_S, dur)
         elif quiet:
             dur = (CINEMATIC_DUR["subtitle"] * k_base) if cinematic else d["fast"]
         stagger = 0.0
@@ -3216,6 +4322,8 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
                 beat["order"] = order
         if quiet:
             beat["dist"] = 10                 # the short rise a counted number makes, without the count
+        if counts and r["sel"] == emph_sel:
+            beat["point"] = True              # the runtime lets the point's digits run up to COUNT_POINT_S
         # the slide's direction, on every beat that travels along one (a fixed gesture carries its own)
         how = TRAVEL.get(effect)
         if how == "dir" or how == axis_a or (effect == "blur-in" and blur_none):
@@ -3266,6 +4374,42 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         figs[beat["id"]] = r.get("fig")
         beats.append(beat)
 
+    # (2026-12-19) a subject join into this slide (`data-join` shared with the slide before): the
+    # beat that brings the marked element opens the body, right after the title tier, so the slide
+    # opens on the subject the last one ended on. Only the order changes; the waterfall times it.
+    if join_first:
+        # a joined element that is one member of a group beat is split out into a beat of its own
+        # (the rest of the group keeps its place), as the emphasis split does below
+        for host in [b_ for b_ in beats if isinstance(b_.get("sel"), list) and len(b_["sel"]) > 1
+                     and b_.get("role") not in TITLE_TIER_ROLES]:
+            ks = [k for k, x in enumerate(host["sel"]) if any(_path_related(x, j) for j in join_first)]
+            if not ks or len(ks) == len(host["sel"]):
+                continue
+            nid = 1 + max([int(b_["id"][1:]) for b_ in beats if str(b_.get("id", "")).startswith("b") and b_["id"][1:].isdigit()] or [0])
+            mine = [host["sel"][k] for k in ks]
+            own = {kk: vv for kk, vv in host.items() if kk not in ("n", "order", "from", "id", "text", "boxes")}
+            own.update({"id": f"b{nid}", "sel": mine[0] if len(mine) == 1 else mine})
+            if len(mine) > 1:
+                own["n"] = len(mine)
+            else:
+                own.pop("stagger", None)
+            hb = mboxes.get(host["id"])
+            if hb and len(hb) == len(host["sel"]):
+                mboxes[own["id"]] = [hb[k] for k in ks]
+                boxes[own["id"]] = _union_box(mboxes[own["id"]])
+                mboxes[host["id"]] = [bx for k, bx in enumerate(hb) if k not in ks]
+            if host.get("order") and len(host["order"]) == len(host["sel"]):
+                host["order"] = [o for k, o in enumerate(host["order"]) if k not in ks]
+            host["sel"] = [x for k, x in enumerate(host["sel"]) if k not in ks]
+            host["n"] = len(host["sel"])
+            if host["n"] == 1:
+                host["sel"] = host["sel"][0]
+                host.pop("order", None)
+            if host["id"] in nest_of:
+                nest_of[own["id"]] = nest_of[host["id"]]
+            figs[own["id"]] = figs.get(host["id"])
+            beats.append(own)
+        beats[:] = order_join_first(beats, join_first)
     t0 = 0.15 if cinematic else 0.0
     overlap = (0.5, 0.35) if cinematic else (0.7, 0.5)
     retime(beats, overlap, t0)
@@ -3318,6 +4462,8 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
                 tb["at"] = round(kb["at"] + kb["dur"] * 0.85, 3)
 
     # the point: where the focal element (chosen above) sits in time
+    point_id = None                           # the beat that makes the point, when one is placed last (A6 keeps the hold before it)
+    count_point = None                        # a counted focal number that had to start before the build ended
     if emph_sel and beats and not lang["textScale"]:
         # The point is made by ORDER and STILLNESS, never by a gesture on a landed element (corporate /
         # premium): the focal element's own arrival is moved to the end, after a hold of stillness.
@@ -3341,6 +4487,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             beats.append(own_beat)
             budget_ms += int(lang["holdMs"])
             chosen["emphasis"] = "last"
+            point_id = own_beat["id"]
         elif host and host.get("n", 0) > 2 and host["role"] in ("card", "list-item", "text", "kpi", "svg-card"):
             emph_sel_ = emph_sel
             emph_sel = member                 # (the member that holds the target, when the target is inside one)
@@ -3359,6 +4506,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             beats.append(last)
             budget_ms += int(lang["holdMs"])
             chosen["emphasis"] = "last"
+            point_id = last["id"]
             emph_sel = emph_sel_
         elif inside and info and info.get("text"):
             # the beat that brings it keeps its place (a title is on screen by 0.5 s; a pair of cards is
@@ -3379,6 +4527,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             beats.append(last)
             budget_ms += int(lang["holdMs"])
             chosen["emphasis"] = "last"
+            point_id = last["id"]
             emph_via = None                    # the target has a beat of its own now
         elif inside:
             chosen["emphasis"] = "with-parent"    # not text and its beat may not move: it lands with what holds it (said, not silent)
@@ -3397,6 +4546,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
             budget_ms += int(lang["holdMs"])
             beats.append({"id": f"b{len(beats) + 1}", "role": "emphasis", "sel": emph_sel, "effect": eff,
                           "at": round(at, 3), "dur": round((CINEMATIC_DUR["emphasis"] * k_base) if cinematic else d["base"], 3)})
+            point_id = beats[-1]["id"]
     prev_choices.update(chosen)
 
     # fit the budget: scale start times (durations keep a floor) until total ≤ budget; the
@@ -3405,6 +4555,9 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         return max((b["at"] + _span(b)) for b in bs) if bs else 0.0
     tot = total(beats)
     budget = budget_ms / 1000.0
+    if tot > budget and beats:
+        # (H5) the holds between phrases and the gaps inside them give their time first; the moves keep theirs
+        tot = flex_fit(beats, budget, next((b for b in beats if b.get("id") == point_id), None) if point_id else None)
     rounds = 0
     while tot > budget and beats and rounds < 4:
         k = budget / tot
@@ -3456,6 +4609,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         if cb["sel"] == emph_sel and chosen.get("emphasis") == "last" and \
                 cb["at"] < max([x["at"] + _span(x) for x in beats if x is not cb] or [0.0]) - 0.001:
             chosen["emphasis"] = "hold"     # the focal number could not wait for the whole build: its point is the stillness after it
+            count_point = cb                # (A6 tries to give it its hold back below, the build before it compressed)
     for qb in beats:
         if qb["role"] != "title" or isinstance(qb["sel"], list):
             continue
@@ -3491,6 +4645,50 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         for cb in beats:                 # for the step plan every beat of a chart sits where the chart sits: it is one figure
             if cb["role"] in CHART_ROLES:
                 boxes[cb["id"]] = chart_box.get(int(cb.get("chart") or 0))
+    # A hold before the point (2026-12, A6): the planner left holdMs of stillness before the focal
+    # beat, then the fitter scaled it with everything else and could slide the point back over the
+    # build — 1 of 10 Brinewright slides kept 0.3 s. Restored here, inside the budget.
+    hold_point = None
+    if point_id and chosen.get("emphasis") not in ("hold", "with-parent"):
+        pb = next((b for b in beats if b.get("id") == point_id), None)
+        want = min(HOLD_POINT_S[1], max(HOLD_POINT_S[0], lang["holdMs"] / 1000.0))
+        hold_point = hold_before_point(beats, pb, want, budget_ms / 1000.0)
+        if hold_point is not None:
+            tot = total(beats)
+    elif count_point is not None and count_point in beats:
+        # a count is over by COUNT_BY_S: it keeps its time, and the build before it is compressed
+        want = min(HOLD_POINT_S[1], max(HOLD_POINT_S[0], lang["holdMs"] / 1000.0))
+        cut_at = count_point["at"]
+        # (a caption that waits for the count to be done stays after it: it is part of the point)
+        riders = [b for b in beats if b is not count_point and b["at"] >= cut_at + 0.8 * count_point["dur"] - 1e-6]
+        rest_ = [b for b in beats if b not in riders]
+        hold_point = hold_before_point(rest_, count_point, want, min(budget_ms / 1000.0, cut_at + _span(count_point)))
+        if hold_point is not None and hold_point >= want - 1e-3 and abs(count_point["at"] - cut_at) < 1e-6 and not riders:
+            chosen["emphasis"] = "last"     # it lands last after its hold after all
+            beats.remove(count_point)
+            beats.append(count_point)
+        tot = total(beats)
+    # The point arrives where it rests (2026-12, D2). It lands last, after everything around it: a
+    # point that travels in from beside a neighbour that has already landed crosses that neighbour —
+    # on the Ostwick comparison table (slide 09) the emphasised row label rose 8 px through its wipe,
+    # and its own rule (border-bottom) slid across the top of the cell below, which had landed a
+    # second earlier: the harness saw that cell change at the end (LANDS AT THE END, “What we
+    # learn”). A point whose way in crosses another planned box arrives in place (dist 0): the same
+    # gesture, no travel.
+    if point_id and beats:
+        pb = next((b for b in beats if b.get("id") == point_id), None)
+        way = pb and beat_travel(pb, {"blur": m.get("blur", "subtle"), "scale": {"textScale": bool(lang["textScale"])}})
+        bx = pb and boxes.get(pb["id"])
+        if way and bx and pb.get("dist") != 0:
+            reach = float(pb.get("dist") or m.get("distancePx") or 24)
+            x0, y0, x1, y1 = bx["x"], bx["y"], bx["x"] + bx["w"], bx["y"] + bx["h"]
+            band = {"up": (x0, y1, x1, y1 + reach), "down": (x0, y0 - reach, x1, y0),
+                    "left": (x0 - reach, y0, x0, y1), "right": (x1, y0, x1 + reach, y1)}[way[1]]
+            inside = lambda a, c: a["x"] >= c["x"] - 1 and a["y"] >= c["y"] - 1 and a["x"] + a["w"] <= c["x"] + c["w"] + 1 and a["y"] + a["h"] <= c["y"] + c["h"] + 1
+            others = [ob for b in beats if b is not pb for ob in ((mboxes.get(b["id"]) or []) if isinstance(b["sel"], list) else [boxes.get(b["id"])]) if ob]
+            if any(not inside(ob, bx) and not inside(bx, ob) and min(band[2], ob["x"] + ob["w"]) - max(band[0], ob["x"]) > 2
+                   and min(band[3], ob["y"] + ob["h"]) - max(band[1], ob["y"]) > 0.5 for ob in others):
+                pb["dist"] = 0
     if beats:
         peak, moving = concurrency([b for b in beats if b["role"] != "emphasis"])
     if slide_hero:
@@ -3661,6 +4859,22 @@ def load_state(deck_dir):
         return {}
 
 
+def slide_overrides(state):
+    """file -> the slide's motion override from deck-state.json. A `transition_in` written at the
+    slide entry's top level (beside `motion`, not inside it) is read as motion.transition_in —
+    it used to be dropped without a word; one inside `motion` wins when both are set."""
+    out = {}
+    for s in state.get("slides", []) if isinstance(state, dict) else []:
+        if not isinstance(s, dict):
+            continue
+        m = dict(s.get("motion") or {}) if isinstance(s.get("motion"), dict) else {}
+        if s.get("transition_in") and not m.get("transition_in"):
+            m["transition_in"] = s["transition_in"]
+            m["_top_level"] = True             # (the run says so in one line)
+        out[s.get("file")] = m
+    return out
+
+
 def deck_motion(state, deck_dir):
     m = state.get("motion")
     if isinstance(m, dict):
@@ -3702,7 +4916,8 @@ def links_by_slide(deck_dir):
     for n, v in brief_field(deck_dir, "Link").items():
         w = re.split(r"[\s(—–:,.]+", v.strip().lower().replace("_", "-"), 1)[0]
         if w in LINK_TRANSITIONS:
-            out[n] = w
+            d = re.match(r"\s*[\w-]+\s*:\s*(left|right|up|down)\b", v.strip().lower())
+            out[n] = f"{w}:{d.group(1)}" if d and LINK_TRANSITIONS[w] in DIRECTED_CUTS else w
     return out
 
 
@@ -3830,6 +5045,24 @@ def write_json_atomic(path, data, **kw):
     os.replace(tmp, path)
 
 
+def deck_cut_dir(dm, manifest_path=None):
+    """The deck's one cut direction (A11). Deck-state `motion.cut_dir` wins; without it the suffix
+    of the deck's own cut `motion.transition` (`push:down` → `down`) is the deck's direction, as
+    SKILL.md § 3 records it; without either, the direction motion.json recorded last run. None when
+    nothing names one. A value that is not a direction is returned as is (the caller warns)."""
+    dm = dm or {}
+    cd = dm.get("cut_dir")
+    if cd is None and isinstance(dm.get("transition"), str):
+        _, _, suffix = dm["transition"].strip().lower().partition(":")
+        cd = suffix or None
+    if cd is None and manifest_path and os.path.isfile(manifest_path):
+        try:
+            cd = json.load(open(manifest_path, encoding="utf-8")).get("cut_dir")
+        except (OSError, ValueError):
+            cd = None
+    return cd
+
+
 def main():
     try:
         return run()
@@ -3870,6 +5103,9 @@ def run():
     ap.add_argument("--no-steps", action="store_true", help="Plan no presenter steps for this deck (default: the layout decides, inside the deck's step budget)")
     ap.add_argument("--steps", action="store_true", help=argparse.SUPPRESS)   # ≤ 1.8.0: one step per beat. Steps are planned for every deck now; whether they are used is the viewer's toggle.
     ap.add_argument("--design-system", default=None)
+    ap.add_argument("--carry-check", action="store_true",
+                    help="Measure the deck's data-carry pairs (those touching --files, else all) and exit 1 if one would be refused; "
+                         "writes nothing, needs no motion setting (the designer's check at chunk time)")
     args = ap.parse_args()
 
     deck_dir = os.path.abspath(args.deck_dir) if args.deck_dir else None
@@ -3899,6 +5135,16 @@ def run():
         for line in summary_lines(json.load(open(manifest_path, encoding="utf-8"))):
             print(line)
         return 0
+
+    if args.carry_check:
+        if not deck_dir:
+            sys.exit("error: --carry-check needs --deck-dir")
+        order = [os.path.join(deck_dir, s["file"]) for s in sorted(state.get("slides", []), key=lambda s: s.get("n", 0)) if s.get("file")] \
+            or sorted(p for p in glob.glob(os.path.join(deck_dir, "*.html")) if SLIDE_RE.match(os.path.basename(p)))
+        ok, lines = carry_check(order, files if args.files else None, load(args.design_system, deck_dir=deck_dir).canvas)
+        for line in lines:
+            print(line)
+        return 0 if ok else 1
 
     if args.strip:
         if motion_dir:
@@ -3958,7 +5204,7 @@ def run():
     fixed_steps = {}      # a --files re-run: the steps of the slides not planned in this run stand
     emph = emphasis_by_slide(deck_dir) if deck_dir else {}
     links = links_by_slide(deck_dir) if deck_dir else {}
-    per_slide = {s.get("file"): (s.get("motion") or {}) for s in state.get("slides", []) if isinstance(s, dict)}
+    per_slide = slide_overrides(state)
 
     params = {
         "canvas": list(ds.canvas),
@@ -3973,12 +5219,20 @@ def run():
     import time
     t0 = time.time()
     specs, results = [], []
+    scene_errors = []    # director scenes whose timing could not be resolved (H1): the run fails, by name
     prev_choices = {}
     director = load_director(deck_dir)
     variety = dm.get("variety") if isinstance(dm.get("variety"), str) else None
     # deck-wide memory for the hero budget. A --files re-run starts from what the other slides
     # of the deck already spent (motion.json), so one edited slide cannot buy a second hero.
     deck = {"hero": {}, "axis": {}, "order": [os.path.basename(f) for f in files]}
+    # the deck's one direction for its moving cuts (A11): deck-state `motion.cut_dir`, else the suffix
+    # of deck-state `motion.transition` (`push:down`), else motion.json `cut_dir`
+    cd_ = deck_cut_dir(dm, manifest_path)
+    if cd_ in CUT_DIRS:
+        deck["cut_dir"] = cd_
+    elif cd_ is not None:
+        print(f"motion.cut_dir {cd_!r} is not one of {' | '.join(CUT_DIRS)} — ignored (the cuts keep their own direction)", file=sys.stderr)
     old_slides = []
     if args.files and manifest_path and os.path.isfile(manifest_path):
         try:
@@ -4008,6 +5262,7 @@ def run():
     prev = None        # the slide before the current one in the deck: {"file", "regions"}
     carry_els, regions_of, hash_of, off_files = {}, {}, {}, set()     # per file, for the carried pairs (planned after the loop)
     charts_read = {}   # per file: what ECHARTS_READ_JS found (charts read, charts left as one block and why)
+    morph_ids = {}     # per file: the carry ids a director scene asks to morph into it (H8)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
@@ -4025,13 +5280,16 @@ def run():
             if carry_on and isinstance(out_, dict) and not out_.get("error"):
                 regions_of[name_] = out_.get("regions") or []
                 if CARRY_MARK_RE.search(src_):          # (a deck without a mark never runs the measurement)
-                    carry_els[name_] = page.evaluate(CARRY_JS)
+                    carry_els[name_] = carry_grounds(page, page.evaluate(CARRY_JS))
             return out_
 
         for f in files:
             name = os.path.basename(f)
             html = open(f, encoding="utf-8").read()
             override = per_slide.get(name) or {}
+            if override.get("_top_level"):
+                results.append(f"{name}: note — transition_in {override['transition_in']!r} read from the slide entry's top level "
+                               "in deck-state.json; it belongs in the slide's `motion` object")
             before = deck["order"][deck["order"].index(name) - 1] if name in deck["order"] and deck["order"].index(name) > 0 else None
             if before and (not prev or prev["file"] != before):
                 # a --files re-run: the slide before this one was not classified in this run
@@ -4058,27 +5316,61 @@ def run():
             stem = classified.get("template") or ""
             base = re.sub(r"-(focal|asymmetric|compact|enhanced|featured|minimal|dark|classic|panel|left)$", "", stem)
             hero = any(stem in v or base in v for k, v in hero_roles.items())
+            join_first = None
+            if JOIN_MARK_RE.search(html):      # (2026-12-19) a mark this slide shares with the slide before opens its body
+                # the slide before in the folder (not this run's order: a run over one slide still knows it)
+                sib_ = sorted(os.path.basename(x) for x in glob.glob(os.path.join(os.path.dirname(f), "[0-9][0-9]-*.html")))
+                k_ = sib_.index(name) if name in sib_ else -1
+                pp_ = os.path.join(os.path.dirname(f), sib_[k_ - 1]) if k_ > 0 else None
+                try:
+                    prev_ids = set(JOIN_MARK_RE.findall(strip_block(open(pp_, encoding="utf-8").read()))) if pp_ else set()
+                except OSError:
+                    prev_ids = set()
+                join_first = [_carry_path_sel(j_["path"]) for j_ in page.evaluate(JOIN_JS)
+                              if j_.get("path") and j_.get("id") in prev_ids] or None
             spec = build_spec(classified, pack_m, name, classified.get("template"), body_hash(strip_block(html)),
                               emphasis_text=emph.get(n), slide_override=override,
                               want_steps=False if args.no_steps else (override.get("steps") if isinstance(override.get("steps"), bool) else None),
                               canvas=ds.canvas,
                               slide_n=n if n is not None else len(specs) + 1, prev_choices=prev_choices, variety=variety,
                               hero=hero, link=links.get(n), deck=deck, prev=prev,
-                              chart_notes=chart_notes(charts_read.get(name)))
+                              chart_notes=chart_notes(charts_read.get(name)), join_first=join_first)
             prev = {"file": name, "regions": classified.get("regions") or []}
             scene = director.get(name)
             if isinstance(scene, dict) and scene.get("beats"):
                 resolved = page.evaluate(RESOLVE_JS, scene_selectors(scene))
                 texty = set(page.evaluate(HOLDS_TEXT_JS, turn_selectors(scene))) if turn_selectors(scene) else set()
+                before_ = set(page.evaluate(HIDDEN_AT_REST_JS, morph_sources(scene))) if morph_sources(scene) else set()
+                if morph_carries(scene):
+                    morph_ids[name] = set(morph_carries(scene))
                 missing = [k for k, v in resolved.items() if not v]
                 if missing:
                     results.append(f"{name}: director scene — {len(missing)} selector(s) resolve to nothing: {', '.join(missing[:3])}")
-                spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
-                                   carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")], texty=texty)
+                geo = page.evaluate(CENTRES_JS, travel_selectors(scene)) if travel_selectors(scene) else None     # (H4) where a travel's stops rest
+                try:
+                    spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
+                                       carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")], texty=texty,
+                                       before=before_, geo=geo)
+                except SceneError as e_:
+                    # (H1) a timing that cannot be resolved: the slide keeps its auto plan, the run fails by name
+                    spec.pop("_beat_refused", None)
+                    scene_errors.append(f"{name}: director {e_}")
+                    results.append(f"{name}: director scene refused — {e_}")
                 for eff_, why_ in spec.pop("_idle_refused", None) or []:
                     results.append(f"{name}: director scene — idle `{eff_}` refused: {why_}")
                 for id_, eff_, why_ in spec.pop("_beat_refused", None) or []:
                     results.append(f"{name}: director scene — beat {id_} `{eff_}` refused: {why_}")
+                if any(b_.get("effect") == "circumscribe" for b_ in spec.get("beats") or []):
+                    spec["accent"] = ds.color("accent")        # the outline is drawn in the pack's accent, never a colour of its own
+            if "data-mark-ink" in html:
+                spec = plan_marks(spec, page.evaluate(MARKS_JS))      # a drawn mark: traced once its line has landed (H12)
+            depth, depth_note = depth_idle(pack_m, any(stem in v or base in v for k, v in hero_roles.items() if k in DEPTH_ROLES), html)
+            if depth:
+                spec["idle"] = list(spec.get("idle") or []) + [depth]
+            if depth_note:
+                results.append(f"{name}: {depth_note}")
+            if JOIN_MARK_RE.search(html):          # (2026-12-19) where the subject joins of this slide are: read by story_score.py
+                spec["join"] = [{"id": j_["id"], "sel": _carry_path_sel(j_["path"])} for j_ in page.evaluate(JOIN_JS) if j_.get("path")]
             specs.append(spec)
             results.append((f, spec))
         # a carried pair needs both rests: the neighbours of a planned slide that are not planned in this run are measured too
@@ -4096,7 +5388,7 @@ def run():
     if carry_on:
         results.extend(plan_carries(deck["order"], {s_["file"]: s_ for s_ in specs}, carry_els, regions_of, hash_of, off_files,
                                     allowed=set(pack_m.get("allowedEffects") or []),
-                                    fast_s=((pack_m.get("durationMs") or {}).get("fast", 300) or 300) / 1000.0))
+                                    fast_s=((pack_m.get("durationMs") or {}).get("fast", 300) or 300) / 1000.0, morph=morph_ids))
     for name, why in sorted(pulled.items()):
         results.append(f"{name}: planned again — {why}")
     # a brief that asks for a carried element (a `Carry:` line) and got none: said, so the mark is not forgotten
@@ -4126,7 +5418,7 @@ def run():
         shutil.copyfile(RUNTIME_SRC, os.path.join(motion_dir, "motion.js"))
         manifest = {"v": 1, "engine": ENGINE_VERSION, "deck": state.get("deck"), "language": language_of(pack_m),
                     "transition": {**(pack_m.get("transition") or {}), **({"type": dm["transition"]} if isinstance(dm.get("transition"), str) else {})},
-                    "steps": bool(dm.get("steps")), "slides": specs}
+                    "steps": bool(dm.get("steps")), "slides": specs, **({"cut_dir": deck["cut_dir"]} if deck.get("cut_dir") else {})}
         if manifest_path and os.path.isfile(manifest_path):
             # keep specs of slides not re-choreographed this run (--files subset)
             try:
@@ -4162,7 +5454,9 @@ def run():
             print(f"wrote {manifest_path}; runtime motion/motion.js")
     if args.stats:
         print(f"browser_launches=1 files={len(files)} seconds={time.time() - t0:.1f}", file=sys.stderr)
-    return 0
+    for e_ in scene_errors:
+        print(f"ERROR {e_}", file=sys.stderr)
+    return 1 if scene_errors else 0
 
 
 if __name__ == "__main__":

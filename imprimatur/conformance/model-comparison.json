@@ -4,8 +4,8 @@
   "effort": "high",
   "timeout_minutes": 150,
   "start_warning_minutes": 5,
-  "roles": ["orchestrator", "source-extract", "deck-narrative", "deck-designer", "brand-audit", "design-crit", "blind-crit", "motion-director", "motion-crit"],
-  "roles_used": ["orchestrator", "deck-narrative", "deck-designer", "brand-audit", "design-crit", "blind-crit"],
+  "roles": ["orchestrator", "source-extract", "deck-narrative", "art-director", "deck-designer", "brand-audit", "design-crit", "blind-crit", "motion-director", "motion-crit"],
+  "roles_used": ["orchestrator", "deck-narrative", "art-director", "deck-designer", "brand-audit", "design-crit", "blind-crit"],
   "vision_roles": ["design-crit", "blind-crit", "motion-crit"],
   "mixes": {
     "all-haiku": {
@@ -20,17 +20,34 @@
       "title": "Opus 5.5 everywhere",
       "all": "claude-opus-5-5"
     },
+    "sonnet-designers": {
+      "title": "Opus, Sonnet designers",
+      "readme": "Opus everywhere but the deck designers, on Sonnet: the designer A/B (designers are the largest role cost after the session)",
+      "roles": {
+        "orchestrator": "claude-opus-5-5",
+        "source-extract": "claude-opus-5-5",
+        "deck-narrative": "claude-opus-5-5",
+        "art-director": "claude-opus-5-5",
+        "deck-designer": "claude-sonnet-5-5",
+        "brand-audit": "claude-opus-5-5",
+        "design-crit": "claude-opus-5-5",
+        "blind-crit": "claude-opus-5-5",
+        "motion-director": "claude-opus-5-5",
+        "motion-crit": "claude-opus-5-5"
+      }
+    },
     "default": {
       "title": "README default mix",
-      "readme": "Sonnet for the session, Opus for the narrative, bespoke diagrams and directed scenes, Haiku for the audit and the exports",
+      "readme": "Sonnet for the session and design crit, Opus for the narrative, bespoke diagrams, directed scenes and blind crit, Haiku for the audit and the exports",
       "roles": {
         "orchestrator": "claude-sonnet-5-5",
         "source-extract": "claude-sonnet-5-5",
         "deck-narrative": "claude-opus-5-5",
+        "art-director": "claude-opus-5-5",
         "deck-designer": "claude-sonnet-5-5",
         "brand-audit": "claude-haiku-5-5",
         "design-crit": "claude-sonnet-5-5",
-        "blind-crit": "claude-sonnet-5-5",
+        "blind-crit": "claude-opus-5-5",
         "motion-director": "claude-opus-5-5",
         "motion-crit": "claude-sonnet-5-5"
       }
@@ -42,6 +59,7 @@
         "orchestrator": "claude-sonnet-5-5",
         "source-extract": "claude-haiku-5-5",
         "deck-narrative": "claude-sonnet-5-5",
+        "art-director": "claude-sonnet-5-5",
         "deck-designer": "claude-haiku-5-5",
         "brand-audit": "claude-haiku-5-5",
         "design-crit": "claude-sonnet-5-5",
@@ -72,6 +90,7 @@
     "roles": {
       "orchestrator": {"cache_write": 250000, "cache_read": 6000000, "output": 50000, "prompt": 90000},
       "deck-narrative": {"cache_write": 50000, "cache_read": 200000, "output": 12000, "prompt": 40000},
+      "art-director": {"cache_write": 50000, "cache_read": 250000, "output": 10000, "prompt": 45000},
       "deck-designer": {"cache_write": 250000, "cache_read": 3500000, "output": 80000, "prompt": 80000},
       "brand-audit": {"cache_write": 60000, "cache_read": 300000, "output": 7000, "prompt": 50000},
       "design-crit": {"cache_write": 80000, "cache_read": 800000, "output": 15000, "prompt": 60000},

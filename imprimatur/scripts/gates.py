@@ -7,14 +7,21 @@ those hooks got the checks only if it remembered to run them, and PDF/PPTX expor
 gated at all. Here they are plain functions with one command line, the same in every agent:
 
     imprimatur check plan     --deck-dir D [--breather a,b]        plan_check.py on the 4a design plan
+    imprimatur check art      --deck-dir D                         art-direction.md: the visual system and one
+                                                                   concept per slide of the plan (step 4art)
     imprimatur check slide    --deck-dir D --files 03-x.html ...   static rules + copy lint, no browser
-    imprimatur check chunk    --deck-dir D --slides 6-10           every slide logged + qa.py on the chunk
-    imprimatur check deck     --deck-dir D                         whole-deck qa.py (records its pass)
-    imprimatur check audits   --deck-dir D --begin | (end) [--not-isolated]
+    imprimatur check chunk    --deck-dir D --slides 4-6            every slide logged + qa.py on the chunk
+    imprimatur check deck     --deck-dir D                         whole-deck qa.py (records its pass), then
+                                                                   ambition_score.py where art-direction.md is
+                                                                   (> 1/3 bare-template slides FAILs; records gates.ambition)
+    imprimatur check audits   --deck-dir D --begin | (end) [--not-isolated] [--slides 4-6]
                                                                    the read-only audits wrote no slide (a logged
-                                                                   designer revision after --begin is routed, not blamed)
+                                                                   designer revision after --begin is routed, not blamed);
+                                                                   --slides: one chunk's window (the streamed brand
+                                                                   audit), and the deck's end check waits for them all
     imprimatur check assembly --deck-dir D                         index.html, metadata and slides agree
-    imprimatur check motion   --deck-dir D                         motion_harness.py (records its pass)
+    imprimatur check motion   --deck-dir D                         motion_harness.py: slides, --cuts, --determinism (each records
+                                                                   its pass; the door needs all three); story_score.py as warnings
     imprimatur check review   --deck-dir D                         review on record, nothing open, edits applied
     imprimatur check export   --deck-dir D                         the door: everything export requires
 
@@ -64,9 +71,13 @@ SLIDE_RE = re.compile(r"^\d{2}-.*\.html$")
 STATE = "deck-state.json"
 RECORD = ".imprimatur-record.json"     # the engine's own record: gates, the pack's fingerprint
 LOCK = ".deck.lock"
-GATES = ("plan", "slide", "chunk", "deck", "audits", "assembly", "motion", "review", "export")
+GATES = ("plan", "art", "slide", "chunk", "deck", "audits", "assembly", "motion", "review", "export")
 QA = os.path.join(HERE, "qa.py")
 MOTION_HARNESS = os.path.join(HERE, "motion_harness.py")
+# (2026-12-19) The motion gate is three whole-deck harness runs, each recorded under its own name
+# with the same hash: the slides, every cut both ways (--cuts), and the determinism gate
+# (--determinism). The door needs all three current; a slide run alone no longer passes it.
+MOTION_RUNS = {"motion": [], "motion-cuts": ["--cuts"], "motion-determinism": ["--determinism"]}
 APPLY_EDITS = os.path.join(PLUGIN, "skills", "deck-review", "scripts", "apply_edits.py")
 DONE_STATUSES = ("written", "revised", "approved")
 
@@ -208,7 +219,7 @@ def files_hash(deck, kind):
     paths = deck_slides(deck)
     extra = [os.path.join(deck, "waivers.json")]
     pack = _pack_manifest(deck) if kind == "deck" else None
-    if kind == "motion":
+    if kind in MOTION_RUNS:
         extra.append(os.path.join(deck, "index.html"))
         mdir = os.path.join(deck, "motion")
         if os.path.isdir(mdir):
@@ -468,52 +479,203 @@ def gate_chunk(deck, slides=None, files=None):
         if not rep.get("pass"):
             problems.append(f"qa.py: {rep.get('total_failures')} failure(s) — "
                             f"qa.py --files {' '.join(os.path.basename(t) for t in targets)} lists them")
+    # (2026-12-19) a carried pair is judged while the slides can still change: a different ground,
+    # a size, an SVG part — named now, not at motion time. Only a chunk with a data-carry mark pays the browser.
+    marked = [t for t in targets if re.search(r"""\bdata-carry\s*=""", open(t, encoding="utf-8").read())]
+    if marked:
+        c = _run([PY, os.path.join(HERE, "choreograph.py"), "--deck-dir", deck, "--carry-check", "--files"] + marked)
+        if c.returncode != 0:
+            problems += [ln for ln in (c.stdout or "").splitlines() if "REFUSED" in ln] or \
+                        ["choreograph.py --carry-check: " + " ".join(_tail(c.stderr or c.stdout, 3))]
     return result("chunk", not problems, problems,
                   None if not problems else "fix the slides (or log them), then check the chunk again")
 
 
 def gate_deck(deck):
-    """Whole-deck qa.py; qa.py records its own pass (gates.deck) with the files it judged."""
+    """Whole-deck qa.py; qa.py records its own pass (gates.deck) with the files it judged. Then,
+    on a deck that has its art direction (art-direction.md), ambition_score.py: more than a third
+    of the slides left as their template with the words changed FAILs the deck (gates.ambition,
+    recorded with the slides' hash; a current pass is not measured again)."""
     q = _run([PY, QA, "--deck-dir", deck, "--json"])
     try:
         rep = json.loads(q.stdout)
     except ValueError:
         raise GateError("qa.py: " + " ".join(_tail(q.stderr or q.stdout, 3)))
-    if rep.get("pass"):
-        return result("deck", True)
-    return result("deck", False, [f"qa.py: {rep.get('total_failures')} failure(s) across the deck"],
-                  f"qa.py --deck-dir {deck} lists them")
+    problems, fixes = [], []
+    if not rep.get("pass"):
+        problems.append(f"qa.py: {rep.get('total_failures')} failure(s) across the deck")
+        fixes.append(f"qa.py --deck-dir {deck} lists them")
+    amb_problems, warnings = ambition_check(deck)
+    if amb_problems:
+        problems += amb_problems
+        fixes.append(f"ambition_score.py --deck-dir {deck} lists every slide; route the bare-template slides "
+                     "to a designer with their art-direction.md concepts")
+    return result("deck", not problems, problems, "; ".join(fixes) or None, warnings=warnings)
 
 
-def _audit_snapshot(deck):
+ART = "art-direction.md"
+AMBITION = os.path.join(HERE, "ambition_score.py")
+
+
+def ambition_check(deck):
+    """(problems, warnings) of the ambition measure on the deck as it is now."""
+    if not os.path.isfile(os.path.join(deck, ART)):
+        return [], [f"no {ART}: ambition not measured (a deck made before the art-direction step)"]
+    state = load_state(deck)
+    ok, _ = recorded_current(deck, "ambition", state)
+    if ok:
+        return [], []
+    a = _run([PY, AMBITION, "--deck-dir", deck, "--json", "--record"])
+    try:
+        r = json.loads(a.stdout)
+    except ValueError:
+        raise GateError("ambition_score.py: " + " ".join(_tail(a.stderr or a.stdout, 3)))
+    warnings = list(r.get("warnings") or [])
+    if r.get("pass"):
+        return [], warnings
+    sys.path.insert(0, HERE)
+    import ambition_score
+    return [f"ambition: {ambition_score.fail_message(r)}"], warnings
+
+
+def art_problems(deck, state=None):
+    """What art-direction.md lacks: the visual system (motif or concept, vocabulary, colour roles,
+    what is forbidden) before a per-slide section, and in that section one entry per slide of the
+    plan, each naming where the eye lands (`Eye:`)."""
+    path = os.path.join(deck, ART)
+    if not os.path.isfile(path):
+        return [f"no {ART} in the deck folder: the art-director role writes it after the plan (step 4art)"]
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    out = []
+    if len(text.encode()) > ART_MAX:
+        out.append(f"{ART} is {len(text.encode())} bytes (cap {ART_MAX}): every designer reads it whole — cut it")
+    m = re.search(r"^#{1,3}\s.*per[ -]slide.*$", text, re.I | re.M)
+    if not m:
+        return out + [f"{ART} has no per-slide section (a heading with 'Per slide')"]
+    system, per = text[:m.start()], text[m.end():]
+    for words, what in ((r"motif|concept", "the motif (the one visual idea the deck is drawn on)"),
+                        (r"vocabulary", "the vocabulary (each recurring subject and the mark that draws it)"),
+                        (r"colou?r", "the colour roles"),
+                        (r"forbidden|never|don['’]t", "what is forbidden")):
+        if not re.search(words, system, re.I):
+            out.append(f"{ART}: the visual system names no {what}")
+    state = load_state(deck) if state is None else state
+    nums = sorted({s.get("n") for s in (state or {}).get("slides", []) or [] if isinstance(s.get("n"), int)})
+    starts = [(int(x.group(1)), x.start()) for x in
+              re.finditer(r"^\s*(?:[-*]\s*)?(?:\*\*\s*(?:slide\s*)?|#{2,4}\s*(?:slide\s*)?|slide\s+)(\d{1,2})\b",
+                          per, re.I | re.M)]
+    entries = {}
+    for i, (n, at) in enumerate(starts):
+        end = starts[i + 1][1] if i + 1 < len(starts) else len(per)
+        entries.setdefault(n, per[at:end])
+    for n in nums:
+        e = entries.get(n)
+        if e is None:
+            out.append(f"{ART}: no entry for slide {n:02d} in the per-slide section")
+        elif not re.search(r"\beye\b\s*:", e, re.I):
+            out.append(f"{ART}: slide {n:02d} does not say where the eye lands (`Eye: …`)")
+        elif len(e.strip()) < ART_MIN_ENTRY:
+            out.append(f"{ART}: slide {n:02d} has {len(e.strip())} characters: a concept needs the drawing, "
+                       "the device and the eye")
+    return out
+
+
+ART_MAX = 16000          # bytes: the art direction is read whole by every designer (the calibration deck's: 9.1 KB)
+ART_MIN_ENTRY = 80       # characters in one slide's entry
+
+
+def gate_art(deck):
+    """art-direction.md is there and whole (art_problems). Records gates.art."""
+    problems = art_problems(deck)
+    record(deck, "art", not problems)
+    return result("art", not problems, problems,
+                  None if not problems else f"the art-director role fixes {ART} (its brief: roles/art-director.md)")
+
+
+def _audit_snapshot(deck, only=None):
     """What --begin keeps beside the one hash, so the check can say which slide changed and who
     wrote it: each live slide's sha, and its row in deck-state.json (status, updated_at) as
-    log_slide.py last left it."""
+    log_slide.py last left it. `only`: the slide file names of one chunk."""
     state = load_state(deck) or {}
     rows = {r.get("file"): [r.get("updated_at"), r.get("status")]
             for r in state.get("slides", []) or [] if r.get("file")}
-    slides = {os.path.basename(p): _sha(p) for p in deck_slides(deck, state) if os.path.isfile(p)}
+    slides = {os.path.basename(p): _sha(p) for p in deck_slides(deck, state) if os.path.isfile(p)
+              and (only is None or os.path.basename(p) in only)}
     return {"slides": slides, "logged": {n: rows.get(n) for n in slides}}
 
 
-def gate_audits(deck, begin=False, not_isolated=False):
+def _scoped_hash(deck, only):
+    """files_hash(deck, "audits") over one chunk's slides (and waivers.json) only."""
+    deck = os.path.realpath(deck)
+    paths = [p for p in deck_slides(deck) if os.path.basename(p) in only]
+    h = hashlib.sha256()
+    for p in paths + [os.path.join(deck, "waivers.json")]:
+        if os.path.isfile(p):
+            h.update(os.path.relpath(p, deck).encode() + b"\0" + _sha(p).encode() + b"\n")
+    h.update(f"n={len(paths)}".encode())
+    return h.hexdigest()[:20]
+
+
+def _chunk_spec(nums):
+    nums = sorted(nums)
+    if nums == list(range(nums[0], nums[-1] + 1)):
+        return f"{nums[0]}-{nums[-1]}"
+    return ",".join(str(n) for n in nums)
+
+
+def open_chunk_audits(state):
+    """The per-chunk audit windows (gates `audits:<slides>`) that are not closed with a pass."""
+    g = (state or {}).get("gates") or {}
+    return sorted((k.split(":", 1)[1], "still running: no end check on record" if v.get("running")
+                   else "failed") for k, v in g.items() if k.startswith("audits:") and not v.get("pass"))
+
+
+def gate_audits(deck, begin=False, not_isolated=False, slides=None):
     """The audit roles are read-only. --begin records the slides' hash when they start; the
     check at the end fails if a slide changed in between that no designer logged. A slide the
     orchestrator routed to a designer after --begin is a revision, not an audit role's write:
     log_slide.py stamped its row `revised` since --begin. --not-isolated labels a run where
-    the blind critique ran in the same session as the rest (it still counts)."""
-    h = files_hash(deck, "audits")
+    the blind critique ran in the same session as the rest (it still counts).
+
+    --slides A-B scopes the window to one design chunk: the brand audit streamed on a chunk
+    while other chunks are still being designed (their slides change, and are not this
+    window's). Its record is gates `audits:A-B`; the whole-deck end check also fails while any
+    such window is still running or failed, so every audit that ran stayed read-only."""
+    key, only = "audits", None
+    if slides:
+        try:
+            nums = _parse_range(slides)
+        except ValueError:
+            return result("audits", False, [f"bad --slides {slides!r} (want e.g. 4-6)"], error=True)
+        rows = {r.get("n"): r.get("file") for r in (load_state(deck) or {}).get("slides", []) or []}
+        missing = sorted(n for n in nums if not rows.get(n) or not os.path.isfile(os.path.join(deck, rows[n])))
+        if missing:
+            return result("audits", False, [f"slide {n} is not a slide on disk in deck-state.json" for n in missing],
+                          "audit a chunk once its slides are written and logged", error=True)
+        key, only = f"audits:{_chunk_spec(nums)}", {rows[n] for n in nums}
+    snapshot = (lambda: _audit_snapshot(deck, only))
+    h = files_hash(deck, "audits") if only is None else _scoped_hash(deck, only)
     if begin:
-        record(deck, "audits", False, files=h, running=True, **_audit_snapshot(deck))
-        return result("audits", True, note="audits started; slides hashed")
-    g = ((load_state(deck) or {}).get("gates") or {}).get("audits") or {}
+        record(deck, key, False, files=h, running=True, **snapshot())
+        return result("audits", True, note=("audits started; slides hashed" if only is None else
+                                            f"chunk audit {key.split(':', 1)[1]} started; its slides hashed"))
+    g = ((load_state(deck) or {}).get("gates") or {}).get(key) or {}
     if not g.get("files"):
-        return result("audits", False, ["no audit start on record"],
-                      f"run imprimatur check audits --deck-dir {deck} --begin before the audits")
+        return result("audits", False, ["no audit start on record" + ("" if only is None else f" for {key}")],
+                      f"run imprimatur check audits --deck-dir {deck} --begin"
+                      + ("" if only is None else f" --slides {slides}") + " before the audits")
+    if only is None:
+        open_ = open_chunk_audits(load_state(deck))
+        if open_:
+            return result("audits", False,
+                          [f"the brand audit on slides {s} is {why}" for s, why in open_],
+                          "close each chunk audit (imprimatur check audits --slides A-B after its report is "
+                          "saved), or re-run it; then run this check again")
     if g["files"] != h:
-        before, now = g.get("slides"), _audit_snapshot(deck)
+        before, now = g.get("slides"), snapshot()
         if before is None:      # a start recorded before per-slide hashes: no way to say which
-            record(deck, "audits", False, files=g["files"], changed=True)
+            record(deck, key, False, files=g["files"], changed=True)
             return result("audits", False, ["a slide changed while the read-only audits ran"],
                           "an audit role wrote a slide, or a revision was routed after --begin "
                           "(this start predates per-slide records, so the check cannot tell): "
@@ -530,7 +692,7 @@ def gate_audits(deck, begin=False, not_isolated=False):
                 unlogged.append(n)
         other = not changed     # the hash moved on something that is not a slide (waivers.json)
         if unlogged or other:
-            record(deck, "audits", False, files=g["files"], changed=True, slides=before,
+            record(deck, key, False, files=g["files"], changed=True, slides=before,
                    logged=logged)
             problems = [f"{n}: changed after --begin with no revision logged for it "
                         "(log_slide.py --status revised): an audit role wrote it, "
@@ -547,17 +709,17 @@ def gate_audits(deck, begin=False, not_isolated=False):
         # slides predates the revision, which phase 6's targeted re-check covers
         claims = _owner_claims(deck)
         if claims:
-            record(deck, "audits", False, files=g["files"], slides=before, logged=logged, claims=len(claims))
+            record(deck, key, False, files=g["files"], slides=before, logged=logged, claims=len(claims))
             return result("audits", False, claims, OWNER_CLAIMS_FIX, routed=routed)
-        record(deck, "audits", True, files=h, isolated=not not_isolated, routed=routed)
+        record(deck, key, True, files=h, isolated=not not_isolated, routed=routed)
         return result("audits", True, isolated=not not_isolated, routed=routed,
                       note=f"{len(routed)} slide(s) revised by a designer after --begin, logged "
                            f"({', '.join(routed)}): audit findings on them predate the revision")
     claims = _owner_claims(deck)
     if claims:
-        record(deck, "audits", False, files=g["files"], slides=g.get("slides"), logged=g.get("logged"), claims=len(claims))
+        record(deck, key, False, files=g["files"], slides=g.get("slides"), logged=g.get("logged"), claims=len(claims))
         return result("audits", False, claims, OWNER_CLAIMS_FIX)
-    record(deck, "audits", True, files=h, isolated=not not_isolated)
+    record(deck, key, True, files=h, isolated=not not_isolated)
     return result("audits", True, isolated=not not_isolated)
 
 
@@ -604,16 +766,36 @@ def motion_enabled(state):
     return bool(m.get("enabled")) if isinstance(m, dict) else bool(m)
 
 
+def story_warnings(deck):
+    """story_score.py's estimate and findings as warnings: advice beside a passing harness,
+    never a FAIL (a story is judged by the motion critic, not gated)."""
+    try:
+        import story_score
+        r = story_score.score(deck)
+        d = r["deck"]
+        return [f"story: {d['tells']}/{d['slides']} slides tell their point (story_score.py {deck})"] + \
+            [f"story: {x}" for x in story_score.findings(r)]
+    except Exception:            # the scorecard is optional: it never decides the gate
+        return []
+
+
 def gate_motion(deck):
-    """motion_harness.py on the whole deck; it records its own pass (gates.motion)."""
+    """motion_harness.py on the whole deck, three runs (MOTION_RUNS: the slides, --cuts,
+    --determinism); each records its own pass (gates.motion, gates.motion-cuts,
+    gates.motion-determinism). The gate passes when all three exit 0."""
     if not motion_enabled(load_state(deck)):
         return result("motion", True, note="motion is off for this deck")
-    p = _run([PY, MOTION_HARNESS, deck], timeout=3600)
-    if p.returncode == 0:
-        return result("motion", True)
-    if p.returncode == 1:
-        return result("motion", False, _tail(p.stdout, 8), f"motion_harness.py {deck} shows each finding")
-    raise GateError("motion_harness.py: " + " ".join(_tail(p.stderr or p.stdout, 3)))
+    problems, fixes = [], []
+    for kind, flags in MOTION_RUNS.items():
+        p = _run([PY, MOTION_HARNESS, deck] + flags, timeout=3600)
+        if p.returncode == 1:
+            problems += [f"{kind}: {x}" for x in _tail(p.stdout, 6)]
+            fixes.append(f"motion_harness.py {deck} {' '.join(flags)}".strip())
+        elif p.returncode != 0:
+            raise GateError(f"motion_harness.py {' '.join(flags)}: " + " ".join(_tail(p.stderr or p.stdout, 3)))
+    if not problems:
+        return result("motion", True, warnings=story_warnings(deck))
+    return result("motion", False, problems, " ; ".join(fixes) + " — each shows its findings")
 
 
 def _import(name):
@@ -737,10 +919,12 @@ def export_gate(deck):
             strict.append(f"whole-deck QA: {why} — run qa.py --deck-dir {deck} "
                           "(or imprimatur check deck) and fix what it lists")
         if motion_enabled(state):
-            ok, why = recorded_current(deck, "motion", state)
-            if not ok:
-                strict.append(f"motion harness: {why} — run motion_harness.py {deck} "
-                              "(or imprimatur check motion); it must exit 0")
+            for kind, flags in MOTION_RUNS.items():
+                ok, why = recorded_current(deck, kind, state)
+                if not ok:
+                    run = f"motion_harness.py {deck} {' '.join(flags)}".strip()
+                    strict.append(f"motion harness{' (' + flags[0] + ')' if flags else ''}: {why} — run {run} "
+                                  "(or imprimatur check motion, which runs all three); it must exit 0")
     if strict:
         return result("export", False, strict, None, stage="strict")
 
@@ -785,6 +969,8 @@ def run_gate(args):
         changed = pack_problems(deck)
         if changed:
             return result(g, False, changed, pack_fix(deck), stage="pack")
+    if g == "art":
+        return gate_art(deck)
     if g == "slide":
         return gate_slide(deck, args.files)
     if g == "chunk":
@@ -794,7 +980,7 @@ def run_gate(args):
     if g == "deck":
         return gate_deck(deck)
     if g == "audits":
-        return gate_audits(deck, args.begin, args.not_isolated)
+        return gate_audits(deck, args.begin, args.not_isolated, args.slides)
     if g == "assembly":
         return gate_assembly(deck)
     if g == "motion":
@@ -809,7 +995,7 @@ def main(argv=None):
     ap.add_argument("gate", choices=GATES)
     ap.add_argument("--deck-dir", default=os.environ.get("DECK") or ".")
     ap.add_argument("--files", nargs="+", help="slide files (slide, chunk)")
-    ap.add_argument("--slides", help="slide numbers from the plan, e.g. 6-10 or 3,5 (chunk)")
+    ap.add_argument("--slides", help="slide numbers from the plan, e.g. 4-6 or 3,5 (chunk; audits: one chunk's window)")
     ap.add_argument("--breather", help="plan: comma-separated template stems to treat as breathers "
                     "for this run (plan_check.py --breather); a deck on a pack that declares none "
                     "records them in deck-state.json `breathers` instead, so every run sees them")

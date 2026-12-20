@@ -24,7 +24,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from extract_ir import extract, NOTES_JS  # noqa: E402
+from extract_ir import extract, NOTES_JS, goto_ready, CANVAS  # noqa: E402
 from build_pptx import build, SLIDE_W, SLIDE_H  # noqa: E402
 
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -83,13 +83,14 @@ def main():
     ir_paths = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+        # the pack's canvas (a slide read in a larger window scales itself up: boxes in window
+        # pixels, font sizes in slide pixels — the PPTX's text came out too small)
+        page = browser.new_page(viewport={'width': CANVAS[0], 'height': CANVAS[1]})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in slides:
             name = os.path.splitext(os.path.basename(path))[0]
             if args.raster_fallback:
-                page.goto('file://' + path, wait_until='networkidle')
-                page.wait_for_timeout(600)
+                goto_ready(page, 'file://' + path)
                 png = os.path.join(assets, f"{name}-full.png")
                 page.locator('#slide').screenshot(path=png)
                 ir = {'source': path, 'slide': {'bg': '#FFFFFF', 'bgImage': True,
@@ -98,7 +99,9 @@ def main():
                 if notes:
                     ir['notes'] = notes
             else:
-                ir = extract(page, path, assets, name, native_charts=args.native_charts)
+                # the slide as loaded is kept for ir_preview.py, the export's verify (no second render)
+                ir = extract(page, path, assets, name, native_charts=args.native_charts,
+                             keep_original=os.path.join(ir_dir, 'originals', f"{name}.png"))
             out = os.path.join(ir_dir, f"{name}.json")
             import json
             with open(out, 'w', encoding='utf-8') as f:
@@ -111,7 +114,7 @@ def main():
             print(f"extracted {name}: {kinds or 'raster-fallback'}{note}")
         browser.close()
 
-    n = build(ir_paths, args.output, svg_mode='blip' if args.svg_blip else 'shapes')
+    n = build(ir_paths, args.output, svg_mode='blip' if args.svg_blip else 'shapes', canvas=CANVAS)
     print(f"\n{n} slide(s) -> {args.output}")
     print(f"IR kept at {ir_dir} (inspect the JSON, not the pptx)")
 

@@ -6,7 +6,7 @@ constraints in its definition exist. Not needed per slide.
 ```
 orchestrator (intake, design plan, coordination)
   ├─→ deck-narrative   → narrative-outline.md (story arc + one SLIDE BRIEF per slide)
-  ├─→ YOU: deck-designer (one chunk of ≤ 5 slides; other chunks run in parallel)
+  ├─→ YOU: deck-designer (one chunk of ≤ 3 slides, or one visual slide; other chunks run in parallel)
   │     └─ per slide: new_slide.py → Edits → log_slide.py; then one batch qa.py
   ├─→ brand-audit  ┐ spawned in parallel after all chunks land
   └─→ design-crit  ┘ one merged revision batch → you (a message, or a fresh spawn)

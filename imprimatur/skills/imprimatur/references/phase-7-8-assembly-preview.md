@@ -48,6 +48,31 @@ Playwright, so §8's `qa.py`, the PDF and the PPTX see the static slide; `qa.py`
 fails any slide whose animated end state is not pixel-identical to it. Full reference:
 `references/motion.md`. A deck without the §1 opt-in never reaches this section.
 
+### The motion thesis, the director by default, one direction
+
+- **The thesis comes from the narrative.** On a motion deck the narrative writes `{DECK}/motion-thesis.md`, a
+  motion thesis: the deck's motif, one deck-wide cut direction, the bookends (how the deck
+  opens and closes), and 1–3 carry pairs (one thing that stays on screen across a cut; the
+  designers mark them `data-carry`). Check it is there before 4a; missing → back to the
+  narrative, never written by you. Its path goes into the motion director's prompt and into
+  `motion-crit`'s, so both judge the deck against one intent.
+- **One direction.** The thesis's cut direction is the transition's suffix, recorded once in
+  `deck-state.json` → `motion.transition`: `push:down`, `push-depth:up`, `whip-pan:left`
+  (`left`, `right`, `up` or `down`; a transition without a suffix keeps its own default). The
+  whole deck uses that one direction; a per-slide `motion.dir` override is for a slide the
+  thesis itself turns, not for variety.
+- **The director by default.** Every motion deck gets one `motion-director` spawn for its
+  slides that carry the point through a visual or an order: a chart, a diagram, a map, a
+  timeline, a KPI row, a table, a process. `imprimatur next` lists them at 7b (a `bespoke`,
+  `chart` or `pipeline` visual, or a brief or template that names one of those shapes; never a
+  cover, divider, breather or closing). It does not wait for the deck to have opted into
+  cinematic motion: the calm language gets story-driven scenes too, in its own ease. Title-only
+  slides keep the auto plan.
+- **Review sees the whole story.** At §9, on a motion deck, `python3 {PLUGIN}/scripts/motion_strip.py
+  --deck {DECK} --out {DECK}/scratch/contact.png` writes the deck contact sheet (every slide's
+  filmstrip on one page); hand the owner its path with the review page. You do not open it:
+  the main session reads no image in a deck folder.
+
 ## Phase 8 — preview is a server and one summary, not a re-verification
 
 ```bash

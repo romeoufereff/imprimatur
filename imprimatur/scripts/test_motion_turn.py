@@ -7,7 +7,8 @@ The game-studio example deck (2026-12-14): the owner wanted the two divers' lamp
 cover to turn and search "like an eye"; the engine could only reveal a beam in place with a
 sweep mask. The fixture is that cover in miniature: two blurred beams in <g> groups, each with
 a lamp as its origin, plus a labelled tag (a <g> holding <text>), and a plain second slide.
-The scene turns beam a from -35° to rest, beam b 0.4 s later, asks to turn the tag too (it holds
+The scene turns beam a from -35° to rest, beam b 0.4 s later sweeping past rest to `via` 12° and
+back (A14, 2026-12), asks to turn the tag too (it holds
 text: refused by name), and loops `search` on both beams (and on the tag: refused).
 
 Checks
@@ -52,7 +53,7 @@ SCENE = {"v": 1, "slides": {"01-cover.html": {"keep": ["title"], "beats": [
     {"id": "sea", "effect": "fade", "sel": "#sea > rect", "at": 0.0, "dur": 0.3},
     {"id": "lamps", "effect": "fade", "sel": "#sea > circle", "at": 0.1, "dur": 0.3},
     {"id": "a", "effect": "turn", "sel": "[data-beam='a']", "fromDeg": -35, "origin": "400px 200px", "at": 0.2, "dur": 0.9},
-    {"id": "b", "effect": "turn", "sel": "[data-beam='b']", "fromDeg": -35, "origin": "1100px 200px", "at": 0.6, "dur": 0.9},
+    {"id": "b", "effect": "turn", "sel": "[data-beam='b']", "fromDeg": -35, "via": 12, "origin": "1100px 200px", "at": 0.6, "dur": 1.2},
     {"id": "tag", "effect": "turn", "sel": "#label", "fromDeg": 20, "at": 0.3, "dur": 0.5}],
     "idle": [{"effect": "search", "sel": "[data-beam='a']", "origin": "400px 200px", "deg": 6, "dur": 2400},
              {"effect": "search", "sel": "[data-beam='b']", "origin": "1100px 200px", "deg": 6, "dur": 2400, "delay": 0.4},
@@ -91,6 +92,12 @@ def main():
               "beat tag `turn` refused" in out and "idle `search` refused" in out and "holds text" in out, out[-600:])
         spec = next((s for s in json.load(open(os.path.join(deck, "motion", "motion.json")))["slides"] if s["file"] == "01-cover.html"), {})
         turns = [b for b in spec.get("beats") or [] if b.get("effect") == "turn"]
+        import choreograph
+        tr = choreograph.turn_refusal
+        check("plan (via): a via on the far side of rest is a turn; one on the same side, zero or not an angle is refused by name",
+              tr({"effect": "turn", "fromDeg": 55, "via": -12}, ()) is None and "not past rest" in (tr({"effect": "turn", "fromDeg": 55, "via": 20}, ()) or "")
+              and "not past rest" in (tr({"effect": "turn", "fromDeg": -30, "via": 0}, ()) or "") and "not an angle" in (tr({"effect": "turn", "fromDeg": 30, "via": "x"}, ()) or ""))
+        check("plan (via): the beam that sweeps past rest keeps its `via` in the plan", any(b.get("id") == "b" and b.get("via") == 12 for b in turns), turns)
         check("plan: the two beams are planned as turns, the tag is not", [b["id"] for b in turns] == ["a", "b"], [b.get("id") for b in turns])
 
         cover = "file://" + os.path.join(deck, "01-cover.html")
@@ -118,6 +125,17 @@ def main():
                   abs(mid - again) < 1e-3 and abs(mid - again2) < 1e-3, (mid, again, again2))
             check("frames: the angle only moves toward rest (from -35°, never past 0: no overshoot)",
                   all(b >= a_ - 1e-6 for a_, b in zip(series, series[1:])) and max(series) <= 1e-6 and min(series) >= -35.0001, series)
+            # A14 (2026-12): beam b sweeps past rest to `via` 12°, stops, and settles back to 0
+            b_at = pg.evaluate("window.__imprimaturMotion.spec.beats.find(b => b.id === 'b').at")
+            sb = []
+            for k in range(0, 31):
+                seek(round(b_at + k * 0.04, 3)); sb.append(ang("[data-beam='b']"))
+            seek(b_at + 1.05); vb1 = ang("[data-beam='b']"); seek(0.2); seek(b_at + 1.05); vb2 = ang("[data-beam='b']")
+            top = max(range(len(sb)), key=sb.__getitem__)
+            check("frames (via): beam b sweeps from -35° through rest to via 12°, stops there and settles back to 0 — rising, then falling, never past via",
+                  abs(sb[0] + 35) < 0.01 and 11.5 <= sb[top] <= 12.0001 and abs(sb[-1]) < 1e-6 and 0 < top < len(sb) - 1
+                  and all(b_ >= a_ - 1e-6 for a_, b_ in zip(sb[:top], sb[1:top + 1])) and all(b_ <= a_ + 1e-6 for a_, b_ in zip(sb[top:], sb[top + 1:])), sb)
+            check("frames (via): a seek into the settle shows the same angle from any earlier frame", abs(vb1 - vb2) < 1e-3 and vb1 > 0, (vb1, vb2))
             pg.evaluate("window.__imprimaturMotion.toEnd()")
             pg.wait_for_timeout(100)
             attrs1 = pg.evaluate(attrs_js)

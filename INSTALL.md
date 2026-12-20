@@ -161,6 +161,44 @@ but is overwritten on the next plugin update. `DECK_DESIGN_SYSTEM` is the durabl
 Packs distributed as their own repository usually ship an `INSTALLATION.md` covering this — read
 it rather than guessing at the path.
 
+## 6 · Run lean
+
+A deck session re-reads everything it loaded on every turn, and a deck takes hundreds of turns.
+Measured on four real runs (2026-12): the main session started at 70–94 K tokens before the
+first word about the deck, and only 6–7 K of that was imprimatur. The rest was other MCP
+servers (design tools, notebooks, a browser, artifacts, music), other plugins, and about 33 K
+characters of skill listing. Starting lean saves an estimated 8–12 % of a deck's tokens, with
+no change to the deck: the pipeline needs its own skills, roles and hooks, a shell, and Python.
+
+`imprimatur doctor`, run from inside a session, says how heavy that session's first turn was
+where it can find the session log (Claude Code with a session id, or
+`IMPRIMATUR_SESSION_LOG=<transcript.jsonl>`), and warns above 40 K.
+
+**Claude Code.** Start deck sessions with no MCP servers and only this plugin:
+
+```bash
+claude --strict-mcp-config --mcp-config '{"mcpServers":{}}'      # no MCP server but those listed (none)
+```
+
+Turn off the plugins a deck never uses for the deck's workspace (`/plugin` → disable), or keep
+a separate profile for decks with only imprimatur installed:
+`CLAUDE_CONFIG_DIR=~/.claude-decks claude` (log in once there, then install the plugin as in §2).
+Personal skills in `~/.claude/skills` are listed on every turn too; the separate profile drops
+them. `/context` shows what the session carries.
+
+**Codex.** MCP servers come from `~/.codex/config.toml` (`[mcp_servers.*]`). Keep a home for
+decks with only the imprimatur plugin and its MCP server: `CODEX_HOME=~/.codex-decks codex`.
+
+**Pi / oh-my-pi.** Install only the imprimatur package in the settings a deck runs with;
+oh-my-pi starts the plugin's MCP server and loads its extension, nothing else is needed.
+
+**Hermes Agent.** In the `config.yaml` the deck runs with, keep `plugins.enabled` to
+`imprimatur` and drop the `mcp_servers` entries a deck does not use.
+
+Whatever the agent: one deck per session, and a fresh session at each phase boundary
+(`imprimatur next` prints `PHASE BOUNDARY`; the new session starts with
+`imprimatur next --deck-dir <deck> --resume`).
+
 ## Troubleshooting
 
 **"No design system found"** — the pipeline needs a pack. Either `imprimatur/design-system/`

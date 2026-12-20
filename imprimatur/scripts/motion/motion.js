@@ -200,6 +200,7 @@
       if (b.along) b._along = resolve(b.along)[0] || null;
       if (Array.isArray(b.waypoints)) b._wps = b.waypoints.map(function (w) { return resolve(w)[0] || null; });
       if (Array.isArray(b.onVisit)) b._visits = b.onVisit.map(function (v) { return v ? resolve(v) : null; });
+      if (Array.isArray(b.events)) b._events = b.events.map(function (ev) { return ev && ev.sel ? resolve(ev.sel) : []; });   // (H2: a trace's event annotations)
       if (b.token) {         // a travel that moves an element of the slide: where it and its stops rest, measured before any from-state exists
         b._tok = resolve(b.token)[0] || null;
         var sl0 = document.getElementById("slide"), sr0 = sl0 ? sl0.getBoundingClientRect() : null, k0 = slideScale();
@@ -335,19 +336,37 @@
       nodes.push(tn);
     }
     if (!nodes.length && !units.length) return null;
+    // Where every word sits in the static text, before the split (Range boxes: no DOM change).
+    // A word span is shaped and measured as a run of its own: Blink rounds each run's advance, and
+    // the error adds up along the line — 0.02 px a word, 0.14 px by the seventh word of a 64 px
+    // Archivo title (2026-12, A15). The split title then never matched the static one (0.63 MAE on
+    // the title band: NEVER LANDS, until the slide was left and the markup came back); with each
+    // span put back on its own static x (`left`, which no tween touches) it is 0.00.
+    var before = [];
+    nodes.forEach(function (tn) {
+      var re = /\S+/g, m; while ((m = re.exec(tn.textContent))) { var rg = document.createRange(); rg.setStart(tn, m.index); rg.setEnd(tn, m.index + m[0].length); before.push(rg.getBoundingClientRect()); }
+    });
     // assistive tech reads the sentence, never the fragments (restored with the markup on leave)
     el.setAttribute("aria-label", (el.textContent || "").replace(/\s+/g, " ").trim());
-    var spans = [];
+    var spans = [], words = [];
     nodes.forEach(function (tn) {
       var parts = tn.textContent.split(/(\s+)/), frag = document.createDocumentFragment();
       parts.forEach(function (ptxt) {
         if (!ptxt) return;
         if (/^\s+$/.test(ptxt)) { frag.appendChild(document.createTextNode(ptxt)); return; }
         var sp = document.createElement("span"); sp.textContent = ptxt; sp.style.position = "relative"; sp.setAttribute("aria-hidden", "true");   // inline + relative: no reflow, movable through `top`
-        spans.push(sp); frag.appendChild(sp);
+        spans.push(sp); words.push(sp); frag.appendChild(sp);
       });
       tn.parentNode.replaceChild(frag, tn);
     });
+    if (words.length === before.length) {
+      var kx = (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
+      var shift = words.map(function (sp, k) {
+        var rg = document.createRange(); rg.selectNodeContents(sp); var a = rg.getBoundingClientRect(), b = before[k];
+        return Math.abs(a.top - b.top) > 1 ? 0 : (b.left - a.left) / kx;     // (a word that wrapped elsewhere is left alone)
+      });
+      words.forEach(function (sp, k) { if (Math.abs(shift[k]) > 1e-3 && Math.abs(shift[k]) < 4) sp.style.left = shift[k].toFixed(4) + "px"; });
+    }
     // units (gradient phrases) are left untouched and fade as one. Word spans are inline too, so a
     // split title lays out exactly like the static one — inline-block spans reflowed it by 2–5 MAE,
     // which is why 1.5.x had to keep the split until the slide was left; `top` moves an inline span.
@@ -673,6 +692,41 @@
 
   // ── effects (transforms + opacity + a text proxy; never layout) ──────────
   var NUM_RE = /-?\d[\d,]*(?:\.\d+)?/;
+  // ── a count that lands (2026-12, H3) ──
+  // A counter that eases smoothly through every value reads as a slot machine; one that lands takes
+  // 15–23 uneven steps, each smaller than the one before, and its last three barely move (measured by
+  // motionmaxxing on professional films). The steps are a fixed function of the target (no random, no
+  // clock): step k shows at share s_k of the count's time and stands for share f_k of the value.
+  var COUNT_S = [0.5, 0.9];        // how long the digits run, s (the choreographer's duration, clamped)
+  var COUNT_POINT_S = 1.2;         // … up to this long when the count is the slide's point (`point: true`, 2026-12)
+  function landingSteps(target) {
+    var digits = String(Math.round(Math.abs(target))).length, n = Math.min(23, Math.max(15, 13 + 2 * digits)), out = [];
+    for (var k = 0; k < n; k++) {
+      // uneven: each step is nudged by a fixed irrational phase (≤ a third of a step), in time and in value
+      var s = k ? (k + 0.3 * Math.sin(2.39996 * k)) / n : 0, g = k ? (k + 0.25 * Math.sin(1.7 * k + 0.5)) / n : 0;
+      out.push({ s: s, f: 1 - Math.pow(1 - g, 3) });           // a cubic landing: the increments shrink toward the end
+    }
+    return out;
+  }
+  function landedShare(steps, v) {   // the share of the value shown at share v of the count's time (< 1)
+    var f = 0;
+    for (var k = 0; k < steps.length && steps[k].s <= v; k++) f = steps[k].f;
+    return f;
+  }
+  // Does the element's font draw tabular figures? Ten ones and ten zeros measured with
+  // `font-variant-numeric: tabular-nums` in a probe outside the slide: the same width when it does.
+  // A font without them keeps its own figures (setting the feature would change nothing honest).
+  function tabularFigures(el) {
+    var cs = getComputedStyle(el), probe = document.createElement("span"), w = [];
+    ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariationSettings", "letterSpacing"]
+      .forEach(function (p) { probe.style[p] = cs[p]; });
+    probe.style.position = "absolute"; probe.style.left = "-99999px"; probe.style.top = "0"; probe.style.whiteSpace = "nowrap";
+    probe.style.fontVariantNumeric = "tabular-nums";
+    (document.body || document.documentElement).appendChild(probe);
+    ["1111111111", "0000000000"].forEach(function (s) { probe.textContent = s; w.push(probe.getBoundingClientRect().width); });
+    probe.parentNode.removeChild(probe);
+    return w[0] > 0 && Math.abs(w[0] - w[1]) < 0.01 * w[1];
+  }
   // Travel for the i-th member of a beat: `dist` (px) and `dir` (up/down/left/right) are
   // per-beat; `parallax` gives members different depths so a group reads as layered, not stamped.
   function travel(beat, i, cfg) {
@@ -723,7 +777,13 @@
   // layer that makes an arrival read as layered instead of stamped (children trail the parent by
   // 50–150 ms). Still fromTo tweens: the end state is the static DOM.
   var owned = [];   // every element any beat targets (filled by preResolve)
-  function ownedElsewhere(c) { return owned.some(function (o) { return o === c || c.contains(o) || o.contains(c); }); }
+  // Is child c of the card `el` another beat's? The card itself is in `owned` (its own beat targets
+  // it), and so may be what holds it (a column a scene fades): neither counts — until 2026-12 the
+  // card matched itself (`o.contains(c)` with o = the card), every child was "owned elsewhere" and
+  // no card's content had followed through since 1.6.0 (D1).
+  function ownedElsewhere(c, el) {
+    return owned.some(function (o) { return !(el && (o === el || o.contains(el))) && (o === c || c.contains(o) || o.contains(c)); });
+  }
   function followThrough(gsap, tl, el, t, dur, cfg, beat) {
     if (el.ownerSVGElement) return;
     var ft = along(beat || {}, 8);     // the content settles along the slide's axis, like its container
@@ -734,7 +794,7 @@
     kids = flat;
     // a child another beat owns (a KPI counting inside the card, a bar, a connector) is that beat's:
     // two tweens on one opacity made the number appear, vanish and reappear (slide 16, 2026-10-10)
-    kids = kids.filter(function (c) { var r = c.getBoundingClientRect(); return r.width > 1 && r.height > 1 && !ownedElsewhere(c); }).slice(0, 8);
+    kids = kids.filter(function (c) { var r = c.getBoundingClientRect(); return r.width > 1 && r.height > 1 && !ownedElsewhere(c, el); }).slice(0, 8);
     if (kids.length < 2) return;
     kids.forEach(function (c, k) {
       remember(c);
@@ -899,6 +959,64 @@
       });
     });
   }
+  // A trend line drawn along TIME, not along its length (2026-12, H2): `trace` with `by: "x"`
+  // reveals the line through a clip whose right edge advances in x on the beat's ease, so a surge
+  // (much path for a little x) draws fast and a flat stretch slowly — the line reads as the series
+  // happened. The clip is an SVG <clipPath> in the line's own user units (an existing clip-path of
+  // the line is kept inside it); at v = 1 the line's own clip-path comes back and the clip node goes:
+  // the end state is the static DOM. `events: [{sel, x?, effect?}]`: annotations that fire as the
+  // line's head crosses their x (slide px; default: the event element's centre); the time is the
+  // inverse of the pen's ease at that x, so the cause and its effect land together. Each fades in
+  // (or `effect: "trace"`: its stroke is drawn) over EVENT_S. A shape that is not an SVG line with a
+  // width falls back to the ordinary reveal along its path.
+  var traceSeq = 0, EVENT_S = 0.3;
+  function easeInv(fn, y) {        // the share of the tween's time at which fn reaches y (fn monotone; bisection, deterministic)
+    var lo = 0, hi = 1; y = Math.max(0, Math.min(1, y));
+    for (var k = 0; k < 40; k++) { var mid = (lo + hi) / 2; if (fn(mid) < y) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  function traceAlongX(gsap, tl, els, when, dur, ease, own, events, evEls0) {
+    var NSV = "http://www.w3.org/2000/svg", slide = document.getElementById("slide"), k = slideScale();
+    var sr = slide ? slide.getBoundingClientRect() : { left: 0, top: 0 }, heads = [];
+    els.forEach(function (el, i) {
+      var t = when(i), bb = null;
+      try { bb = el.ownerSVGElement && el.getBBox ? el.getBBox() : null; } catch (e) { bb = null; }
+      if (!bb || !(bb.width > 0)) { strokeReveal(tl, [el], function () { return t; }, dur, ease, own); return; }
+      var sw = parseFloat(getComputedStyle(el).strokeWidth) || 0, pad = 2 * sw + 2, svg = el.ownerSVGElement;
+      var clip = document.createElementNS(NSV, "clipPath"), rect = document.createElementNS(NSV, "rect"), id = "imprimatur-trace-" + (++traceSeq);
+      clip.setAttribute("id", id); clip.setAttribute("clipPathUnits", "userSpaceOnUse");
+      var wasClip = el.getAttribute("clip-path");
+      if (wasClip && /^url\(/.test(wasClip)) clip.setAttribute("clip-path", wasClip);     // (its own clip still applies)
+      var f = function (v) { return Math.round(v * 1000) / 1000; };
+      rect.setAttribute("x", f(bb.x - pad)); rect.setAttribute("y", f(bb.y - pad)); rect.setAttribute("height", f(bb.height + 2 * pad)); rect.setAttribute("width", "0");
+      clip.appendChild(rect);
+      var attach = function () { if (!clip.parentNode) { var defs = svg.querySelector("defs") || svg; defs.appendChild(clip); created.push(clip); } };
+      proxyTween(tl, t, dur, ease, function (v) {
+        if (v >= 1) { if (wasClip === null) el.removeAttribute("clip-path"); else el.setAttribute("clip-path", wasClip);
+          if (clip.parentNode) clip.parentNode.removeChild(clip); return; }      // (a seek back attaches it again)
+        attach();
+        rect.setAttribute("width", String(v <= 0 ? 0 : f(pad + bb.width * v)));
+        el.setAttribute("clip-path", "url(#" + id + ")");
+      });
+      var r = el.getBoundingClientRect();
+      heads.push({ t: t, x0: (r.left - sr.left) / k, x1: (r.right - sr.left) / k });
+    });
+    if (!heads.length || !Array.isArray(events)) return;
+    var fn = (window.gsap && gsap.parseEase(ease)) || function (u) { return u; }, h = heads[0];
+    events.forEach(function (ev, j) {
+      var evEls = (evEls0 && evEls0[j]) || (ev && ev.sel ? resolve(ev.sel) : []);
+      if (!evEls.length) return;
+      var x = +ev.x;
+      if (!isFinite(x) || ev.x === null || ev.x === undefined) { var er = evEls[0].getBoundingClientRect(); x = (er.left + er.width / 2 - sr.left) / k; }
+      var u = h.x1 > h.x0 ? (x - h.x0) / (h.x1 - h.x0) : 1, at = h.t + dur * easeInv(fn, u);
+      ev._at = Math.round(at * 1000) / 1000;
+      evEls.forEach(function (el) {
+        remember(el);
+        if (ev.effect === "trace") strokeReveal(tl, [el], function () { return at; }, EVENT_S, "power2.out", own);
+        else tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: EVENT_S, ease: "power2.out", immediateRender: true }, at);
+      });
+    });
+  }
   // A donut segment ECharts drew is a FILLED sector (rounded corners, a border), not a stroked
   // ring: it sweeps round from where it starts through a wedge clip whose angle the tween's
   // setter writes (centre, radius and angles read at plan time, in the sector's own units). The
@@ -996,6 +1114,9 @@
     out.push(pts[pts.length - 1]);
     return out;
   }
+  // (H4) a hop of a travel takes longer the farther it goes: choreograph.py measured each hop and wrote
+  // `legS` (its duration, the plan's truth: the scene after it is timed from it); without it, the fixed leg
+  function legOf(beat, k, d) { var l = Array.isArray(beat.legS) ? +beat.legS[k] : NaN; return isFinite(l) && l > 0 ? l : d; }
   function tokenTravel(gsap, tl, beat, at, cfg) {
     var tok = beat._tok || resolve(beat.token)[0], rest = beat._tokRest;
     if (!tok || !rest) return;
@@ -1078,7 +1199,7 @@
       wps.forEach(function (w, idx) {
         hp.push(bow(cur, w.c, legNo), w.c); segs += 1; cur = w.c;
         if (w.via && idx < wps.length - 1) return;
-        var d = leg * (1 + 0.6 * (segs - 1));
+        var d = legOf(beat, legNo, leg * (1 + 0.6 * (segs - 1)));
         hop(hp, d, t); t += d; legNo += 1; segs = 0; hp = [w.c];
         if (w.via) return;
         visit(w.k, t);
@@ -1091,7 +1212,7 @@
         }
         t += dwell; legK += 1;
       });
-      if (Math.hypot(cur.x - rest.x, cur.y - rest.y) > 2) { hop([cur, bow(cur, rest, legNo), rest], leg, t); t += leg; cur = rest; }
+      if (Math.hypot(cur.x - rest.x, cur.y - rest.y) > 2) { var dh = legOf(beat, legNo, leg); hop([cur, bow(cur, rest, legNo), rest], dh, t); t += dh; cur = rest; }
     }
     // home: the last run ends where the element rests on the static slide
     if (Math.hypot(cur.x - rest.x, cur.y - rest.y) > 2) t += drive([cur, rest], t);
@@ -1140,6 +1261,29 @@
     while (tw.nextNode()) { var h = tw.currentNode.parentElement; if (tw.currentNode.textContent.trim() && !(h && /^(style|script|title|desc)$/i.test(h.tagName))) return true; }
     return false;
   }
+  // Text that moves sideways lands on whole device pixels (2026-12, D5; note 04 R2). Chromium snaps
+  // a vertical translation to whole pixels by itself; a horizontal one is re-antialiased at every
+  // fraction of a pixel (1.5–2.9 grey levels at 0.25–0.5 px, measured), so a line that slides in
+  // from the side shimmers on the way and can come to rest soft. Every arrival `fromTo` on an
+  // element that holds text gets an x modifier: the offset from its rest is rounded to the device
+  // pixel grid (the slide's own scale × devicePixelRatio). A pure function of the tween's value,
+  // so a seek lands on the same frame; at the rest value the offset is 0, so the end is exact.
+  function snapTextX(gsap, tl) {
+    var root = document.getElementById("slide"), rb = root ? root.getBoundingClientRect() : null;
+    var k = (rb && root.offsetWidth ? rb.width / root.offsetWidth : 1) * (window.devicePixelRatio || 1);
+    if (!(k > 0) || !gsap.utils || !gsap.utils.unitize) return;
+    var fromTo = tl.fromTo;
+    tl.fromTo = function (targets, fromVars, toVars, pos) {
+      if (toVars && fromVars && typeof toVars.x === "number" && typeof fromVars.x === "number" && fromVars.x !== toVars.x && !toVars.modifiers) {
+        var els = gsap.utils.toArray(targets);
+        if (els.length && els.every(function (e) { return e && e.nodeType === 1 && !e.ownerSVGElement && holdsText(e); })) {
+          var rest = toVars.x;
+          toVars = Object.assign({}, toVars, { modifiers: { x: gsap.utils.unitize(function (v) { return rest + Math.round((v - rest) * k) / k; }) } });
+        }
+      }
+      return fromTo.call(this, targets, fromVars, toVars, pos);
+    };
+  }
   function turnWriter(el, origin, angleAt) {
     var r0 = el.style.rotate, o0 = el.style.transformOrigin;
     return function (v) {
@@ -1149,9 +1293,22 @@
       el.style.rotate = a.toFixed(4) + "deg";
     };
   }
-  function turnTween(tl, el, t0, dur, ease, fromDeg, origin) {
+  // `via` (2026-12, A14): the shape sweeps PAST its rest to `via` degrees (the other side of 0 from
+  // fromDeg: a beam that crosses its target), comes to a stop there and settles back to rest. One
+  // tween on a linear clock; the angle is a function of it — two legs on the deck's move ease, each
+  // starting and ending at rest, timed in proportion to the angle they cover (the settle at least a
+  // fifth of the turn). A seek lands on the same angle as the play; at the end the rotate is gone.
+  function turnTween(tl, el, t0, dur, ease, fromDeg, origin, via, move) {
     if (holdsText(el)) { (api.info = api.info || {}).turns = ((api.info || {}).turns || []).concat([{ skipped: "holds text: text is never rotated" }]); return; }
     remember(el);
+    if (typeof via === "number" && isFinite(via) && via && fromDeg && (via > 0) !== (fromDeg > 0)) {
+      var e = (window.gsap && gsap.parseEase(move || "sine.inOut")) || function (x) { return x; };
+      var d1 = Math.abs(via - fromDeg), d2 = Math.abs(via), sh = Math.min(0.8, Math.max(0.2, d1 / (d1 + d2)));
+      proxyTween(tl, t0, dur, "none", turnWriter(el, origin, function (v) {
+        return v < sh ? fromDeg + (via - fromDeg) * e(v / sh) : via * (1 - e(Math.min(1, (v - sh) / (1 - sh))));
+      }));
+      return;
+    }
     proxyTween(tl, t0, dur, ease, turnWriter(el, origin, function (v) { return fromDeg * (1 - v); }));
   }
   function addBeat(gsap, tl, beat, cfg) {
@@ -1159,7 +1316,7 @@
     if (!els.length) return 0;
     // (never on an emphasis: a locked icon inside the focal element would vanish and fade back at the point)
     if (beat.effect !== "draw" && beat.effect !== "travel" && beat.effect !== "count-up" && beat.effect !== "pulse" &&
-        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify|turn)$/.test(beat.effect)) {
+        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify|turn|morph-box|morph|copy-to|circumscribe|write)$/.test(beat.effect)) {
       var locked = els.filter(lockedTransform);
       if (locked.length) {
         var atL = Math.max(0, +beat.at || 0), durL = Math.max(0.1, +beat.dur || 0.4), stL = els.length > 1 ? Math.max(0, +beat.stagger || 0) : 0;
@@ -1194,13 +1351,19 @@
         if (!bpx) { els.forEach(function (el, i) { var b0 = base(gsap, el), v0 = along(beat, 12); v0 = clampTravel(el, v0.x, v0.y, when(i)); tl.fromTo(el, { opacity: 0, x: b0.x + v0.x, y: b0.y + v0.y }, { opacity: own(el), x: b0.x, y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i)); }); break; }
         els.forEach(function (el, i) { tl.fromTo(el, { opacity: 0, filter: "blur(" + bpx + "px)" }, { opacity: own(el), filter: "blur(0px)", duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
       }
+      // A wipe's from-state is an EMPTY window: the edge it opens from starts on the element's own
+      // edge (0 %), not 25 % outside it. With -25 % there the window was the strip just outside the
+      // element, zero wide on the element itself, and Chromium snaps a clip's edges to whole pixels:
+      // on a box at a fractional x (a bar at 350.25 px) the snapped edge let its anti-aliased first
+      // column through, a 1 px sliver on show before the wipe began (2026-12). The edges still
+      // open to -25 % (overhang: a descender, a stroke) as the wipe runs.
       case "wipe-right":
-        els.forEach(function (el, i) { tl.fromTo(el, { clipPath: "inset(-25% 100% -25% -25%)" }, { clipPath: "inset(-25% -25% -25% -25%)", duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
+        els.forEach(function (el, i) { tl.fromTo(el, { clipPath: "inset(-25% 100% -25% 0%)" }, { clipPath: "inset(-25% -25% -25% -25%)", duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
       case "wipe-down":   // a column reveals from the top down (a wipe-up on a tall member read bottom-to-top)
-        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(-25% -25% 100% -25%)", y: b0.y - dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
+        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(0% -25% 100% -25%)", y: b0.y - dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
           if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
       case "wipe-up":
-        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(100% -25% -25% -25%)", y: b0.y + dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
+        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(100% -25% 0% -25%)", y: b0.y + dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
           if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
 
       // ── kinetic arrivals (structure, heroes) ──
@@ -1329,24 +1492,28 @@
           var cdur = Math.max(0.6, dur);   // the choreographer's duration is the truth (the runtime used to floor it at 0.9 s and overrun the plan)
           // Only a QUANTITY counts. An ordinal label ("01", "06", a bare "3" step number) is not a
           // statistic: it arrives like a mark instead, and never loses its zero padding.
-          var isLabel = !m || /^0\d/.test(m[0]) || (text.trim() === m[0] && Math.abs(parseFloat(m[0])) <= 20 && m[0].indexOf(".") < 0);
+          var isLabel = !m || /^0\d/.test(m[0]) || (text.trim() === m[0] && Math.abs(parseFloat(m[0].replace(/,/g, ""))) <= 20 && m[0].indexOf(".") < 0);   // (a bare "1,284" read as 1 was an ordinal until 2026-12-18)
           var b0 = base(gsap, el), lift = along(beat, 10); lift = clampTravel(el, lift.x, lift.y, t);   // the short travel a number arrives on: along the slide's axis
           if (isLabel) { tl.fromTo(el, { opacity: 0, scale: cfg.textScale ? 0.2 : 1, y: b0.y + (cfg.textScale ? 0 : lift.y), x: b0.x + (cfg.textScale ? 0 : lift.x), transformOrigin: "50% 50%" }, { opacity: own(el), scale: 1, x: b0.x, y: b0.y, duration: Math.min(0.6, dur), ease: cfg.ease, immediateRender: true }, t); return; }
           var raw = m[0], target = parseFloat(raw.replace(/,/g, ""));
           var decimals = (raw.split(".")[1] || "").length, grouped = raw.indexOf(",") >= 0;
           var prefix = text.slice(0, m.index), suffix = text.slice(m.index + raw.length);
           // The number as a reader writes it: no zero padding, no width padding ("099%" and "0,000+" read as an odometer, not a quantity).
-          function fmt(v) { var s2 = v.toFixed(decimals);
+          function fmt(v) { var q = Math.pow(10, decimals), s2 = ((v < 0 ? Math.ceil(v * q - 1e-9) : Math.floor(v * q + 1e-9)) / q).toFixed(decimals);   // (toward zero: a count never shows its value before it lands)
             if (grouped) { var pp = s2.split("."); pp[0] = pp[0].replace(/\B(?=(\d{3})+(?!\d))/g, ","); s2 = pp.join("."); } return s2; }
           // A different string is a different box: "0%" is narrower than "73%", and "67%" can be wider
           // (digits are not all one width). If any string the count may show would shift something
           // else on the slide (a title beside the number, a unit, a centred row), the box is held
           // at its final width while it counts and the digits run inside it; if even that moves a
           // neighbour, the number does not count — it arrives at its value.
+          // Tabular figures while it counts (H3), when the font has them: every digit one width, so the
+          // number does not jitter as its digits change. Off again when it lands: the static end state.
+          var tnum = tabularFigures(el), wasTnum = el.style.fontVariantNumeric;
           var before = layoutProbe(el), keep = null, counts = true, HOLD = ["display", "width", "minWidth", "maxWidth", "whiteSpace"], was = {};
           HOLD.forEach(function (k) { was[k] = el.style[k]; });
           var put = function (st) { HOLD.forEach(function (k) { el.style[k] = st[k]; }); };
           var finalW = el.getBoundingClientRect().width / unitPx(el).x;
+          if (tnum) el.style.fontVariantNumeric = "tabular-nums";     // (the strings it may show are measured as they will be drawn)
           var tries = [prefix + fmt(0) + suffix].concat(["0", "4", "6", "8"].map(function (dg) { return prefix + raw.replace(/\d/g, dg) + suffix; }));
           var shifts = function () { return tries.some(function (str) { el.textContent = str; return !sameLayout(before, layoutProbe(el)); }); };
           if (shifts()) {
@@ -1358,18 +1525,23 @@
             put(was);
           }
           el.textContent = text;
+          if (tnum) el.style.fontVariantNumeric = wasTnum;
           if (counts) {
             // Written by the tween's own setter, never by onUpdate: a seek with suppressEvents (the
             // harness, a filmstrip, ?t=) renders the tween and therefore the digits, forward or back.
             // At the tween's end the original string is back verbatim and the width hold is gone.
-            var shown = text, cur = 1, proxy = {};
+            // The count LANDS (H3): it steps through landingSteps() — uneven, shrinking steps, the
+            // last few barely moving — over COUNT_S, on a linear clock: the step shown is a function
+            // of the tween's time, never of the frames that happened to be drawn.
+            var shown = text, cur = 1, proxy = {}, steps = landingSteps(target), ct = Math.min(beat.point ? COUNT_POINT_S : COUNT_S[1], Math.max(COUNT_S[0], cdur));
             Object.defineProperty(proxy, "v", { get: function () { return cur; }, set: function (v) {
               cur = v;
-              var done = v >= 1, str = done ? text : prefix + fmt(target * v) + suffix;
+              var done = v >= 1, str = done ? text : prefix + fmt(target * landedShare(steps, v)) + suffix;
               if (str !== shown) { el.textContent = str; shown = str; }
               if (keep) put(done ? was : keep);
+              if (tnum) el.style.fontVariantNumeric = done ? wasTnum : "tabular-nums";
             } });
-            tl.fromTo(proxy, { v: 0 }, { v: 1, duration: cdur, ease: cfg.ease, immediateRender: true }, t);
+            tl.fromTo(proxy, { v: 0 }, { v: 1, duration: ct, ease: "none", immediateRender: true }, t);
           }
           if (cfg.textScale) tl.fromTo(el, { opacity: 0, scale: 0.55, transformOrigin: "0% 100%" }, { opacity: own(el), scale: 1, duration: cdur, ease: cfg.ease, immediateRender: true }, t);
           else tl.fromTo(el, { opacity: 0, y: b0.y + lift.y, x: b0.x + lift.x }, { opacity: own(el), y: b0.y, x: b0.x, duration: Math.min(0.5, cdur), ease: cfg.ease, immediateRender: true }, t);
@@ -1380,7 +1552,8 @@
       case "grow-bar":   // a bar rises from the edge it stands on: its height (or width), never a scale
         growBar(tl, els, when, dur, beat.ease || cfg.ease, beat.origin, own, beat.geo); break;
       case "trace":      // a line draws along its path; an annotation's stroke is drawn the same way
-        strokeReveal(tl, els, when, dur, beat.ease || cfg.move, own); break;
+        if (beat.by === "x") { traceAlongX(gsap, tl, els, when, dur, beat.ease || cfg.move, own, beat.events, beat._events); break; }   // a trend line drawn along time (H2)
+        strokeReveal(tl, markSpines(els), when, dur, beat.ease || cfg.move, own); break;
       case "sweep":      // a donut segment sweeps round from where it starts, and settles
         if (beat.ring && Array.isArray(beat.geo)) { sweepRing(tl, els, at, dur, beat.ease || cfg.ease, beat.geo); break; }
         if (beat.geo) { els.forEach(function (el, i) { var g = Array.isArray(beat.geo) ? beat.geo[i] : beat.geo;
@@ -1413,11 +1586,22 @@
         break;
       }
       case "turn":       // a decorative shape turns to its rest about `origin` (2026-12): see turnTween()
-        els.forEach(function (el, i) { turnTween(tl, el, when(i), dur, cfg.ease, +beat.fromDeg || 0, typeof beat.origin === "string" ? beat.origin : null); });
+        els.forEach(function (el, i) { turnTween(tl, el, when(i), dur, cfg.ease, +beat.fromDeg || 0, typeof beat.origin === "string" ? beat.origin : null,
+                                                 beat.via === undefined ? null : +beat.via, cfg.move); });
         break;
       case "solidify":   // outline → solid (2026-12): see solidify()
         els.forEach(function (el, i) { solidify(gsap, tl, el, when(i), dur, ease, +beat.strokeWidth || 3); });
         break;
+      case "morph-box":  // a box becomes another: position, size and corner radius by clip-path + translate, content wiped in (2026-12, H8): see morphBox()
+        morphBox(gsap, tl, beat, cfg, els); break;
+      case "morph":      // two states of a diagram or an equation, parts matched by data-k: moved, faded out, faded in (2026-12, H9): see keyMorph()
+        keyMorph(gsap, tl, beat, cfg, els); break;
+      case "write":      // the explain grammar (2026-12, H10): lines or strokes draw — see writeIn()
+        writeIn(gsap, tl, beat, cfg, els); break;
+      case "copy-to":    // the explain grammar: a translate-only copy flies to its counterpart and hands over — see copyTo()
+        copyTo(gsap, tl, beat, cfg, els); break;
+      case "circumscribe":   // the explain grammar: an accent outline is drawn round the element and taken off — see circumscribe()
+        circumscribe(gsap, tl, beat, cfg, els); break;
       case "pulse":   // a visited node acknowledges: a scale pulse on a shape, a nudge on anything carrying text (no scale on text)
         if (!cfg.textScale) break;   // corporate / premium: a landed element never moves or blinks — the story reads through order
         els.forEach(function (el, i) {
@@ -1513,7 +1697,7 @@
           pts = pts.concat(segment(cur, c, legNo)); segs += 1; cur = c;
           if (w.via && idx < wps.length - 1) return;      // pass through: the next stop continues the same motion
           var rel = [{ x: from.x - start.x, y: from.y - start.y }].concat(pts.map(function (p) { return { x: p.x - start.x, y: p.y - start.y }; }));
-          var d = leg * (1 + 0.6 * (segs - 1));
+          var d = legOf(beat, legNo, leg * (1 + 0.6 * (segs - 1)));
           if (window.MotionPathPlugin) {
             tl.to(token, { motionPath: { path: rel, curviness: ring ? 1 : 1.25 }, duration: d, ease: cfg.move }, t);
           } else if (rel.length === 3) {
@@ -1560,20 +1744,37 @@
         // at its final place with no geometry written by hand; its pieces ([data-bracket="l"|"r"] corner
         // brackets, or one [data-bracket="u"] underline) are translated — the underline, a shape, is also
         // stretched; no text is ever scaled. One pass, no loop: it stops on the word and stays.
+        // `stops` (2026-12): a number — at most that many words on the way, evenly spaced (5) — or the
+        // stops themselves, in order: each a word of the sentence before the emphasised one ("dive"),
+        // or {word, hold}: the frame rests `hold` seconds on it before it moves on. The holds come out
+        // of the beat's own duration (choreograph.py makes it long enough); every leg is placed at a
+        // fixed time, so a seek lands on the same frame as the play.
         var rootS = document.getElementById("slide"), kS = (rootS.getBoundingClientRect().width / 1920) || 1;
         els.forEach(function (fr, i) {
           var word = fr.parentElement, sent = beat._along || (beat.along ? resolve(beat.along)[0] : null) || fr.closest("[data-spotlight]") || (word && word.parentElement);
           var pieces = [].slice.call(fr.querySelectorAll("[data-bracket]"));
           if (!word || !sent || !pieces.length) { tl.fromTo(fr, { opacity: 0 }, { opacity: own(fr), duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
-          var wr = word.getBoundingClientRect(), stops = [], walker = document.createTreeWalker(sent, NodeFilter.SHOW_TEXT, null);
+          var wr = word.getBoundingClientRect(), stops = [], words = [], walker = document.createTreeWalker(sent, NodeFilter.SHOW_TEXT, null);
           while (walker.nextNode()) {
             var tnS = walker.currentNode; if (word.contains(tnS)) break;
             var reS = /\S+/g, mS; while ((mS = reS.exec(tnS.textContent))) { var rgS = document.createRange(); rgS.setStart(tnS, mS.index); rgS.setEnd(tnS, mS.index + mS[0].length);
-              var rS = rgS.getBoundingClientRect(); if (rS.width > 1) stops.push(rS); }
+              var rS = rgS.getBoundingClientRect(); if (rS.width > 1) { stops.push(rS); words.push(mS[0]); } }
           }
-          var maxStops = Math.max(1, +beat.stops || 5);   // a long sentence: the frame touches a few words on the way, not every one
-          if (stops.length > maxStops) { var pick = []; for (var q = 0; q < maxStops; q++) pick.push(stops[Math.round(q * (stops.length - 1) / Math.max(1, maxStops - 1))]); stops = pick; }
-          var at0 = when(i), legs = stops.length, leg = legs ? Math.max(0.12, (dur - 0.2) / (legs + 1)) : 0;
+          var holds = [];
+          if (Array.isArray(beat.stops)) {    // named stops, in order, each found after the one before
+            var norm = function (w) { return String(w || "").toLowerCase().replace(/[^\p{L}\p{N}'-]+/gu, ""); };
+            var named = [], from = 0;
+            beat.stops.forEach(function (st) {
+              var w = norm(st && typeof st === "object" ? st.word : st), h = st && typeof st === "object" ? Math.max(0, +st.hold || 0) : 0;
+              for (var q = from; w && q < words.length; q++) if (norm(words[q]) === w) { named.push(stops[q]); holds.push(h); from = q + 1; return; }
+            });
+            stops = named;
+          } else {
+            var maxStops = Math.max(1, +beat.stops || 5);   // a long sentence: the frame touches a few words on the way, not every one
+            if (stops.length > maxStops) { var pick = []; for (var q = 0; q < maxStops; q++) pick.push(stops[Math.round(q * (stops.length - 1) / Math.max(1, maxStops - 1))]); stops = pick; }
+          }
+          var holdSum = holds.reduce(function (a, b) { return a + b; }, 0), held = function (s) { var h = 0; for (var j = 0; j < s; j++) h += holds[j] || 0; return h; };
+          var at0 = when(i), legs = stops.length, leg = legs ? Math.max(0.12, (dur - 0.2 - holdSum) / (legs + 1)) : 0;
           var off = function (r, p) {   // the piece's offset from its resting place when the frame sits on box r
             var side = p.getAttribute("data-bracket");
             var dx = side === "r" ? (r.right - wr.right) : (r.left - wr.left), dy = side === "u" ? (r.bottom - wr.bottom) : (r.top - wr.top);
@@ -1588,7 +1789,7 @@
             tl.fromTo(p, first, Object.assign({}, first, { duration: 0.2, immediateRender: true }), at0);
             for (var s = 1; s <= legs; s++) {
               var to = s < legs ? off(stops[s], p) : rest0;
-              tl.to(p, Object.assign({}, to, { duration: leg * 0.8, ease: cfg.move }), at0 + 0.2 + (s - 1) * leg);
+              tl.to(p, Object.assign({}, to, { duration: leg * 0.8, ease: cfg.move }), at0 + 0.2 + (s - 1) * leg + held(s));
             }
           });
         });
@@ -1658,6 +1859,422 @@
     return n;
   }
 
+  // ── morphs (2026-12, H8–H12) ──────────────────────────────────────────────
+  // One thing becoming another, the safe way: nothing is ever transform-scaled. A BOX changes its
+  // position, size and corner radius through a clip-path inset (round r) plus a translate; what it
+  // holds is laid out at each state's real size and wiped or faded in, never stretched. Every frame
+  // is written by ONE proxy tween's setter from the authored styles (putStyle first, then the
+  // frame), so it is a function of the timeline's time, and at v = 1 every touched element carries
+  // its authored attributes again: the end state is the static DOM before the restore runs. The
+  // state BEFORE (`src`) is authored hidden (visibility: hidden), so the static slide — the
+  // export, the PDF, QA — shows the state after, and only motion shows the change.
+  var MORPH_SHOW_S = 0.3, MORPH_BOX = 0.75, MORPH_IN = 0.6, MORPH_OUT = 0.25;
+  function span01(t, a, b) { return b <= a ? (t >= b ? 1 : 0) : Math.max(0, Math.min(1, (t - a) / (b - a))); }
+  function mixN(a, b, u) { return a + (b - a) * u; }
+  function r3(v) { return Math.round(v * 1000) / 1000; }
+  function restBox(el) {           // an element's border box in slide px, on the resting slide
+    var sl = document.getElementById("slide"); if (!sl || !el) return null;
+    var sr = sl.getBoundingClientRect(), k = slideScale(), r = el.getBoundingClientRect();
+    return { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k };
+  }
+  function cornerOf(el, box) { var v = getComputedStyle(el).borderTopLeftRadius || "0", n = parseFloat(v) || 0; return /%/.test(v) ? n / 100 * Math.min(box.w, box.h) : n; }
+  // A colour read from an element's computed style, as [r, g, b, a]; null when it is not one.
+  function rgbaOf(c) {
+    var m = /rgba?\(([^)]+)\)/.exec(c || ""); if (!m) return null;
+    var p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+    return p.length >= 3 ? [p[0], p[1], p[2], p.length > 3 ? p[3] : 1] : null;
+  }
+  // Between two colours the pack painted (both read from the elements, never a literal): a channel
+  // mix; where one side has no paint, the other's hue with the alpha mixed — never a grey in between.
+  function mixColour(a, b, u) {
+    var ca = rgbaOf(a), cb = rgbaOf(b); if (!ca || !cb) return u < 0.5 ? a : b;
+    if (ca[3] < 0.02) ca = [cb[0], cb[1], cb[2], 0];
+    if (cb[3] < 0.02) cb = [ca[0], ca[1], ca[2], 0];
+    var c = [0, 1, 2].map(function (i) { return Math.round(mixN(ca[i], cb[i], u)); });
+    return "rgba(" + c.join(", ") + ", " + r3(mixN(ca[3], cb[3], u)) + ")";
+  }
+  function hiddenAtRest(el) { return !!el && getComputedStyle(el).visibility === "hidden"; }
+  // The morph box: a childless block in #slide, above the slide's content, as large as the larger of
+  // the two states; only the clip's window of it shows.
+  function morphShell(B, W, H, mark) {
+    var shell = document.createElement("div");
+    shell.setAttribute("data-motion-morph", mark || ""); shell.setAttribute("aria-hidden", "true");
+    var st = shell.style;
+    st.position = "absolute"; st.margin = "0"; st.padding = "0"; st.border = "0"; st.boxSizing = "border-box"; st.zIndex = "40"; st.pointerEvents = "none";
+    st.left = B.x + "px"; st.top = B.y + "px"; st.width = W + "px"; st.height = H + "px"; st.visibility = "hidden";
+    return shell;
+  }
+  function shellOff(shell) {       // not on show: every property a frame writes is cleared, so a seek back from any time is the same frame
+    var st = shell.style; st.visibility = "hidden"; st.transform = ""; st.clipPath = ""; st.backgroundColor = ""; st.opacity = "";
+  }
+  // One frame of a box between state A and state B (p: 0 = A, 1 = B) laid over B's place: translate
+  // and clip only. `wipe` (0–1) opens it from the left edge — the content under it is revealed.
+  function shellFrame(shell, A, B, W, H, rA, rB, cA, cB, p, wipe, alpha) {
+    var R = { x: mixN(A.x, B.x, p), y: mixN(A.y, B.y, p), w: mixN(A.w, B.w, p), h: mixN(A.h, B.h, p) }, r = mixN(rA, rB, p);
+    var pos = { x: R.x - B.x, y: R.y - B.y };
+    var frame = { transform: "translate(" + r3(pos.x) + "px, " + r3(pos.y) + "px)",
+                  clipPath: "inset(0px " + r3(W - R.w) + "px " + r3(H - R.h) + "px " + r3(R.w * wipe) + "px round " + r3(r) + "px)",
+                  backgroundColor: mixColour(cA, cB, p), opacity: String(r3(alpha)), visibility: alpha > 0 && wipe < 1 ? "visible" : "hidden" };
+    Object.keys(frame).forEach(function (k) { shell.style[k] = frame[k]; });
+  }
+  function prepareMorphs() {
+    spec.beats.forEach(function (b) {
+      if (b.effect === "morph") { prepareKeyMorph(b); return; }
+      if (b.effect === "write") { prepareWrite(b); return; }
+      if (b.effect === "copy-to") { prepareCopy(b); return; }
+      if (b.effect === "circumscribe") { prepareCircle(b); return; }
+      if (b.effect !== "morph-box") return;
+      var a = b.src !== undefined ? resolve(b.src)[0] || null : null, to = (b._els || [])[0];
+      b._src = a;
+      b._morph = a && to ? { a: restBox(a), b: restBox(to), rA: 0, rB: 0, cA: getComputedStyle(a).backgroundColor, cB: getComputedStyle(to).backgroundColor,
+                             before: hiddenAtRest(a), aStyle: a.getAttribute("style"), bStyle: to.getAttribute("style") } : null;
+      if (b._morph) { b._morph.rA = cornerOf(a, b._morph.a); b._morph.rB = cornerOf(to, b._morph.b); }
+    });
+  }
+  // morph-box on one slide: `src` (state A, authored hidden) comes in and rests `hold` seconds, then
+  // becomes the box of `sel` (state B): over the first 25 % of the change the box fills in over A —
+  // A's content goes under it — and A is put away; the box travels and resizes (0–75 %, the move
+  // ease); B is shown under it from 60 % and the box opens from its left edge (`contentIn`: "wipe")
+  // or fades ("fade") until B stands alone. A `src` that is not hidden at rest is no state before:
+  // B arrives by a fade (choreograph.py refuses such a beat by name).
+  function morphBox(gsap, tl, beat, cfg, els) {
+    var to = els[0], m = beat._morph, a = beat._src, at = Math.max(0, +beat.at || 0), dur = Math.max(0.2, +beat.dur || 0.6);
+    var oB = parseFloat(getComputedStyle(to).opacity); if (isNaN(oB)) oB = 1;
+    if (!m || !a || !m.before) { tl.fromTo(to, { opacity: 0 }, { opacity: oB, duration: dur, ease: cfg.ease, immediateRender: true }, at); return; }
+    remember(a); remember(to);
+    var slide = document.getElementById("slide"), A = m.a, B = m.b, W = Math.max(A.w, B.w), H = Math.max(A.h, B.h);
+    var shell = morphShell(B, W, H, beat.id); slide.appendChild(shell); created.push(shell);
+    var hold = typeof beat.hold === "number" ? Math.max(0, beat.hold) : 0.6, m0 = MORPH_SHOW_S + hold, total = m0 + dur;
+    var move = gsap.parseEase(cfg.move) || function (u) { return u; }, ein = gsap.parseEase(cfg.ease) || function (u) { return u; };
+    var wipe = beat.contentIn !== "fade";
+    proxyTween(tl, at, total, "none", function (v) {
+      putStyle({ el: a, style: m.aStyle }); putStyle({ el: to, style: m.bStyle });
+      if (v >= 1) { shellOff(shell); return; }
+      var t = v * total, u = span01(t, m0, total);
+      if (t < m0) {               // state A comes in and rests; B is not there yet
+        a.style.visibility = "visible"; a.style.opacity = String(r3(ein(span01(t, 0, MORPH_SHOW_S))));
+        to.style.opacity = "0"; shellOff(shell); return;
+      }
+      if (u < MORPH_OUT) a.style.visibility = "visible";            // A under the box while it fills in
+      var p = move(span01(u, 0, MORPH_BOX)), c = ein(span01(u, MORPH_IN, 1));
+      if (c <= 0) to.style.opacity = "0";
+      shellFrame(shell, A, B, W, H, m.rA, m.rB, m.cA, m.cB, p, wipe ? c : 0, span01(u, 0, MORPH_OUT) * (wipe ? 1 : 1 - c));
+    });
+  }
+  // morph-box across the cut (a carried pair marked data-carry-morph, or a scene's morph-box with
+  // `carry`): the carry handshake as for any carried element, but the traveller is the box — from
+  // the element's box on the slide being left (mv.morph.a, its fill and corner) to its box here —
+  // and the element itself is shown under it once the box is in place and whatever owns it has
+  // landed (`flip`), while the box opens from its left edge. Content is never resized: the old
+  // one leaves with its stage, the new one is laid out at its own size and wiped in.
+  function addMorphTraveller(st, mv, at, flip) {
+    var el = liveEl(mv), slide = document.getElementById("slide"), g = mv.morph;
+    if (!el || !slide || !g || !Array.isArray(g.a) || !Array.isArray(g.b)) return false;
+    var A = { x: g.a[0], y: g.a[1], w: g.a[2], h: g.a[3] }, B = { x: g.b[0], y: g.b[1], w: g.b[2], h: g.b[3] }, W = Math.max(A.w, B.w), H = Math.max(A.h, B.h);
+    var r = Array.isArray(g.r) ? g.r : [0, 0], c = Array.isArray(g.bg) ? g.bg : ["", ""], easeName = (spec.easing && spec.easing.move) || "power2.inOut";
+    var move = window.gsap.parseEase(easeName) || function (u) { return u; };
+    var shell = morphShell(B, W, H, mv.id); shell.setAttribute("data-motion-standin", mv.id || "");
+    slide.appendChild(shell); st.clones.push(shell);
+    var rule = document.createElement("style");
+    rule.setAttribute("data-motion-carry", "");
+    rule.textContent = '#slide [data-carry="' + String(mv.id).replace(/["\\]/g, "\\$&") + '"]{visibility:hidden !important}';
+    (document.head || document.documentElement).appendChild(rule); st.rules.push(rule);
+    var box = MOVE_S + 0.1, opens = Math.max(at + box, flip) - at, total = opens + 0.25, px = {}, cur = 0;
+    Object.defineProperty(px, "v", { get: function () { return cur; }, set: function (v) { cur = v;
+      var t = v * total, w = span01(t, opens, total);
+      rule.disabled = t >= opens;
+      if (v >= 1) { shellOff(shell); return; }
+      shellFrame(shell, A, B, W, H, +r[0] || 0, +r[1] || 0, c[0], c[1], move(span01(t, 0, box)), w, 1);
+    } });
+    st.tl.fromTo(px, { v: 0 }, { v: 1, duration: total, ease: "none", immediateRender: true }, at);
+    return { clone: shell, off: { x: A.x - B.x, y: A.y - B.y }, left: B.x, top: B.y, ease: easeName };
+  }
+
+  // ── keyed two-state morph (2026-12, H9) ──────────────────────────────────
+  // `src` (state A, authored hidden) and `sel` (state B, on show at rest: the DOM ends as B) hold
+  // parts marked with a key (data-k). Parts whose key is in both states MOVE from A's geometry to
+  // B's; A's parts with no partner fade out first, B's new parts fade in last (phases, as shares of
+  // the change: [out end, move start, move end, in start], motion-canvas's 0.35 / 0.2–0.8 / 0.65).
+  // Every frame starts from the authored attributes (restoreOne) and is written by one proxy tween:
+  //   * the two containers are put out of sight (visibility: hidden) and each part is shown on its
+  //     own (visibility: visible), so what shows is exactly the parts the phase says;
+  //   * an SVG shape keeps its geometry attributes interpolated in B's own units — rect, circle,
+  //     ellipse, line, image; a path whose commands match number for number (otherwise the pair
+  //     cross-fades in place) — and a fill / stroke the two parts paint differently is mixed;
+  //   * text is never resized: an SVG <text> or an HTML part that holds text is translated when it
+  //     keeps its size, and cross-fades in place when it does not; an HTML box without text that
+  //     grows is opened by a clip (inset) as it travels;
+  //   * a pair in coordinate systems that differ by more than a translation cross-fades.
+  // Anything inside a state that is neither a keyed part nor holds one fades with its state (out
+  // with A, in with B). Text written straight into a container (no element of its own) and a
+  // container's own fill have no element to fade: they leave with A and arrive with B at the ends.
+  var MORPH_PHASES = [0.35, 0.2, 0.8, 0.65];
+  var SVG_GEO = { rect: ["x", "y", "width", "height", "rx", "ry"], circle: ["cx", "cy", "r"], ellipse: ["cx", "cy", "rx", "ry"],
+                  line: ["x1", "y1", "x2", "y2"], image: ["x", "y", "width", "height"] };
+  var NUM_ALL = /[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi;
+  function keyedParts(root) {        // {key: element}: the outermost keyed elements under a state
+    var out = {};
+    [].slice.call(root.querySelectorAll("[data-k]")).forEach(function (e) {
+      var up = e.parentElement && e.parentElement.closest("[data-k]");
+      if (up && root.contains(up) && up !== root) return;
+      var k = e.getAttribute("data-k"); if (k && !(k in out)) out[k] = e;
+    });
+    return out;
+  }
+  function looseParts(root) {        // elements of a state that are neither a keyed part nor hold one
+    var out = [];
+    (function walk(el) {
+      [].slice.call(el.children).forEach(function (c) {
+        if (/^(defs|style|script|title|desc|mask|clippath|marker|lineargradient|radialgradient|pattern|filter)$/i.test(c.tagName) || c.hasAttribute("data-k")) return;
+        if (c.querySelector("[data-k]")) walk(c); else out.push(c);
+      });
+    })(root);
+    return out;
+  }
+  function holdsWords(el) { return /\S/.test(el.textContent || "") && !/^(rect|circle|ellipse|line|path|polygon|polyline|image)$/i.test(el.tagName); }
+  function shapeOf(d) { return String(d || "").replace(NUM_ALL, "#").replace(/[\s,]+/g, ""); }
+  // the matrix that takes a part's parent coordinates in state A to its partner's parent coordinates in B (null: not SVG)
+  function frameShift(a, b) {
+    if (!a.ownerSVGElement || !b.ownerSVGElement || typeof DOMMatrix === "undefined") return null;
+    var ma = a.parentNode.getScreenCTM && a.parentNode.getScreenCTM(), mb = b.parentNode.getScreenCTM && b.parentNode.getScreenCTM();
+    if (!ma || !mb) return null;
+    var m = new DOMMatrix([mb.a, mb.b, mb.c, mb.d, mb.e, mb.f]).inverse().multiply(new DOMMatrix([ma.a, ma.b, ma.c, ma.d, ma.e, ma.f]));
+    return (Math.abs(m.a - 1) < 1e-3 && Math.abs(m.d - 1) < 1e-3 && Math.abs(m.b) < 1e-3 && Math.abs(m.c) < 1e-3) ? { x: m.e, y: m.f } : false;
+  }
+  function pairOf(a, b) {            // how a matched pair changes: attr · path · move · clip · fade
+    var ta = a.tagName.toLowerCase(), tb = b.tagName.toLowerCase(), pr = { a: a, b: b, kind: "fade" };
+    var csa = getComputedStyle(a), csb = getComputedStyle(b);
+    pr.oa = parseFloat(csa.opacity); pr.ob = parseFloat(csb.opacity); if (isNaN(pr.oa)) pr.oa = 1; if (isNaN(pr.ob)) pr.ob = 1;
+    if (a.ownerSVGElement && b.ownerSVGElement) {
+      if (ta !== tb || (a.getAttribute("transform") || "") !== (b.getAttribute("transform") || "")) return pr;
+      var sh = frameShift(a, b); if (!sh) return pr;
+      if (csa.fill !== csb.fill) { pr.fill = [csa.fill, csb.fill]; }
+      if (csa.stroke !== csb.stroke) { pr.stroke = [csa.stroke, csb.stroke]; }
+      if (SVG_GEO[ta]) {
+        pr.kind = "attr"; pr.attrs = [];
+        SVG_GEO[ta].forEach(function (n) {
+          if (!a[n] || !a[n].baseVal || !b[n] || !b[n].baseVal || typeof a[n].baseVal.value !== "number") return;
+          var off = /^(x|cx|x1|x2)$/.test(n) ? sh.x : /^(y|cy|y1|y2)$/.test(n) ? sh.y : 0;
+          pr.attrs.push([n, a[n].baseVal.value + off, b[n].baseVal.value]);
+        });
+        return pr;
+      }
+      if (ta === "path") {
+        var da = a.getAttribute("d") || "", db = b.getAttribute("d") || "", na = da.match(NUM_ALL) || [], nb = db.match(NUM_ALL) || [];
+        if (Math.abs(sh.x) < 0.01 && Math.abs(sh.y) < 0.01 && shapeOf(da) === shapeOf(db) && na.length === nb.length && na.length) {
+          pr.kind = "path"; pr.d = [na.map(parseFloat), nb.map(parseFloat), db];
+        }
+        return pr;
+      }
+      if (ta === "text" && csa.fontSize === csb.fontSize && csa.fontFamily === csb.fontFamily && csa.fontWeight === csb.fontWeight && a.textContent === b.textContent) {
+        var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), k = slideScale(), ct = b.parentNode.getScreenCTM();
+        var sx = ct ? Math.hypot(ct.a, ct.b) / k : 1, sy = ct ? Math.hypot(ct.c, ct.d) / k : 1;
+        pr.kind = "move"; pr.svg = true; pr.dx = (ra.left - rb.left) / k / (sx || 1); pr.dy = (ra.top - rb.top) / k / (sy || 1);
+      }
+      return pr;
+    }
+    if (a.ownerSVGElement || b.ownerSVGElement) return pr;
+    var A = restBox(a), B = restBox(b), words = holdsWords(a) || holdsWords(b);
+    pr.dx = A.x - B.x; pr.dy = A.y - B.y; pr.A = A; pr.B = B;
+    if (csa.backgroundColor !== csb.backgroundColor) pr.bg = [csa.backgroundColor, csb.backgroundColor];
+    if (Math.abs(A.w - B.w) <= 1 && Math.abs(A.h - B.h) <= 1 && (!words || (a.textContent || "").trim() === (b.textContent || "").trim())) { pr.kind = "move"; return pr; }
+    if (!words && A.w <= B.w + 0.5 && A.h <= B.h + 0.5) { pr.kind = "clip"; pr.r = [cornerOf(a, A), cornerOf(b, B)]; return pr; }
+    return pr;
+  }
+  function prepareKeyMorph(beat) {
+    var a = beat.src !== undefined ? resolve(beat.src)[0] || null : null, to = (beat._els || [])[0];
+    beat._src = a; beat._key = null;
+    if (!a || !to) return;
+    var pa = keyedParts(a), pb = keyedParts(to), m = { pairs: [], outs: [], ins: [], before: hiddenAtRest(a) };
+    Object.keys(pb).forEach(function (k) { if (k in pa) m.pairs.push(pairOf(pa[k], pb[k])); else m.ins.push(pb[k]); });
+    Object.keys(pa).forEach(function (k) { if (!(k in pb)) m.outs.push(pa[k]); });
+    m.outs = m.outs.concat(looseParts(a)); m.ins = m.ins.concat(looseParts(to));
+    var own = function (e) { var o = parseFloat(getComputedStyle(e).opacity); return isNaN(o) ? 1 : o; };
+    m.outO = m.outs.map(own); m.inO = m.ins.map(own);
+    var ph = Array.isArray(beat.phases) && beat.phases.length === 4 && beat.phases.every(function (x) { return typeof x === "number" && x >= 0 && x <= 1; }) ? beat.phases : MORPH_PHASES;
+    m.ph = ph;
+    beat._key = m;
+  }
+  function keyMorph(gsap, tl, beat, cfg, els) {
+    var to = els[0], a = beat._src, m = beat._key, at = Math.max(0, +beat.at || 0), dur = Math.max(0.2, +beat.dur || 0.9);
+    var oB = parseFloat(getComputedStyle(to).opacity); if (isNaN(oB)) oB = 1;
+    if (!m || !a || !m.before) { tl.fromTo(to, { opacity: 0 }, { opacity: oB, duration: dur, ease: cfg.ease, immediateRender: true }, at); return; }
+    var touched = [a, to].concat(m.outs, m.ins);
+    m.pairs.forEach(function (p) { touched.push(p.a, p.b); });
+    touched.forEach(function (e) { remember(e); });
+    var orig = touched.map(function (e) { for (var i = 0; i < originals.length; i++) if (originals[i].el === e) return originals[i]; return null; }).filter(Boolean);
+    var hold = typeof beat.hold === "number" ? Math.max(0, beat.hold) : 0.6, m0 = MORPH_SHOW_S + hold, total = m0 + dur, ph = m.ph;
+    var move = gsap.parseEase(cfg.move) || function (u) { return u; }, ein = gsap.parseEase(cfg.ease) || function (u) { return u; };
+    var put = function (el, css) { Object.keys(css).forEach(function (k) { el.style[k] = css[k]; }); };
+    proxyTween(tl, at, total, "none", function (v) {
+      orig.forEach(restoreOne);                     // the authored attributes, every frame: a function of t alone
+      if (v >= 1) return;
+      var t = v * total;
+      if (t < m0) { put(a, { visibility: "visible", opacity: String(r3(ein(span01(t, 0, MORPH_SHOW_S)))) }); put(to, { visibility: "hidden" }); return; }
+      var u = span01(t, m0, total), fo = 1 - span01(u, 0, ph[0]), w = span01(u, ph[1], ph[2]), p = move(w), fi = ein(span01(u, ph[3], 1));
+      put(a, { visibility: "hidden" }); put(to, { visibility: "hidden" });           // the containers out of sight: the parts say what shows
+      m.outs.forEach(function (e, i) { if (fo > 0) put(e, { visibility: "visible", opacity: String(r3(fo * m.outO[i])) }); });
+      m.ins.forEach(function (e, i) { if (fi > 0) put(e, { visibility: "visible", opacity: String(r3(fi * m.inO[i])) }); });
+      m.pairs.forEach(function (pr) {
+        var b = pr.b;
+        if (pr.kind === "fade") {
+          if (w < 1) put(pr.a, { visibility: "visible", opacity: String(r3((1 - w) * pr.oa)) });
+          if (w > 0) put(b, { visibility: "visible", opacity: String(r3(w * pr.ob)) });
+          return;
+        }
+        put(b, { visibility: "visible" });
+        if (pr.fill) b.style.fill = mixColour(pr.fill[0], pr.fill[1], p);
+        if (pr.stroke) b.style.stroke = mixColour(pr.stroke[0], pr.stroke[1], p);
+        if (pr.kind === "attr") { pr.attrs.forEach(function (g) { b.setAttribute(g[0], String(r3(mixN(g[1], g[2], p)))); }); return; }
+        if (pr.kind === "path") { var i = 0; b.setAttribute("d", pr.d[2].replace(NUM_ALL, function () { var q = r3(mixN(pr.d[0][i], pr.d[1][i], p)); i++; return String(q); })); return; }
+        var off = { x: pr.dx * (1 - p), y: pr.dy * (1 - p) };
+        if (pr.svg) { b.setAttribute("transform", "translate(" + r3(off.x) + " " + r3(off.y) + ")" + (b.getAttribute("transform") ? " " + b.getAttribute("transform") : "")); return; }
+        var own = getComputedStyle(b).transform;
+        put(b, { transform: "translate(" + r3(off.x) + "px, " + r3(off.y) + "px)" + (own && own !== "none" ? " " + own : "") });
+        if (pr.bg) put(b, { backgroundColor: mixColour(pr.bg[0], pr.bg[1], p) });
+        if (pr.kind === "clip") {
+          var cw = mixN(pr.A.w, pr.B.w, p), ch = mixN(pr.A.h, pr.B.h, p);
+          put(b, { clipPath: "inset(0px " + r3(pr.B.w - cw) + "px " + r3(pr.B.h - ch) + "px 0px round " + r3(mixN(pr.r[0], pr.r[1], p)) + "px)" });
+        }
+      });
+    });
+  }
+
+  // ── a drawn annotation mark (2026-12, H12) ────────────────────────────────
+  // annotate_marks.py draws a pen's mark into the slide once (a pack's opt-in): a filled, tapered
+  // outline ([data-mark-ink]) seen through a mask whose centre line ([data-mark-spine]) is a plain
+  // stroke. The static slide shows the whole mark. A `trace` on the ink draws the SPINE instead (the
+  // same pen as any trace: its dash array is the ink up to the pen), so the mask uncovers the outline
+  // from its first point to its last; the spine's authored attributes come back with the restore.
+  function markSpines(els) {
+    return els.map(function (el) {
+      if (!el || !el.hasAttribute || !el.hasAttribute("data-mark-ink") || !el.ownerSVGElement) return el;
+      var sp = el.ownerSVGElement.querySelector("[data-mark-spine]");
+      if (!sp) return el;
+      remember(sp);
+      return sp;
+    });
+  }
+  // ── the explain grammar (2026-12, H10) ───────────────────────────────────
+  // Three small gestures a scene's `explain` recipe is made of (choreograph.py expands it, one
+  // presenter step per stage): `write` — lines or strokes draw; `copy-to` — a translate-only copy
+  // of an element flies to its counterpart in the next line and hands over to it; `circumscribe` —
+  // an outline in the pack's accent is drawn round an element and taken off again. Each is one
+  // proxy tween: a function of the timeline's time, the authored attributes back at its end.
+  function textLines(el) {         // the element's rendered lines, relative to its border box: [[left, top, right, bottom], …] in slide px
+    var r0 = el.getBoundingClientRect(), k = slideScale(), rows = [], tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    while (tw.nextNode()) {
+      if (!tw.currentNode.textContent.trim()) continue;
+      var rg = document.createRange(); rg.selectNodeContents(tw.currentNode);
+      [].slice.call(rg.getClientRects()).forEach(function (q) {
+        if (q.width < 1 || q.height < 1) return;
+        var y = (q.top - r0.top) / k, row = null;
+        for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i][1] - y) < q.height / (2 * k)) { row = rows[i]; break; }
+        var box = [(q.left - r0.left) / k, y, (q.right - r0.left) / k, (q.bottom - r0.top) / k];
+        if (!row) rows.push(box); else { row[0] = Math.min(row[0], box[0]); row[2] = Math.max(row[2], box[2]); row[3] = Math.max(row[3], box[3]); }
+      });
+    }
+    return rows.sort(function (a, b) { return a[1] - b[1]; });
+  }
+  function firstLine(el) {         // the box an element is aligned on: its first line of text, else its border box (slide px)
+    var b = restBox(el), ls = textLines(el);
+    return ls.length ? { x: b.x + ls[0][0], y: b.y + ls[0][1] } : { x: b.x, y: b.y };
+  }
+  function prepareWrite(beat) {
+    beat._write = (beat._els || []).map(function (el) {
+      var len = 0; try { len = el.getTotalLength ? el.getTotalLength() : 0; } catch (e) {}
+      if (len && getComputedStyle(el).stroke !== "none") return { stroke: true };
+      if (el.ownerSVGElement) return null;
+      var b = restBox(el); return { lines: textLines(el), w: b.w, h: b.h, style: el.getAttribute("style") };
+    });
+  }
+  // `write`: a stroke draws along its path (the trace pen); a block of text is uncovered line by line,
+  // left to right, as a hand would write it (a polygon clip on the element: the lines above in full,
+  // the current one up to the pen). Never a scale; at its end the authored style is back.
+  function writeIn(gsap, tl, beat, cfg, els) {
+    var at = Math.max(0, +beat.at || 0), dur = Math.max(0.2, +beat.dur || 0.8), st = els.length > 1 ? Math.max(0, +beat.stagger || 0) : 0;
+    var own = function (e) { var o = parseFloat(getComputedStyle(e).opacity); return isNaN(o) ? 1 : o; }, pen = gsap.parseEase("none");
+    els.forEach(function (el, i) {
+      var w = (beat._write || [])[i], t0 = at + i * st;
+      if (w && w.stroke) { strokeReveal(tl, [el], function () { return t0; }, dur, beat.ease || cfg.move, own); return; }
+      if (!w || !w.lines || !w.lines.length) { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: cfg.ease, immediateRender: true }, t0); return; }
+      var L = w.lines, total = L.reduce(function (s, q) { return s + Math.max(1, q[2] - q[0]); }, 0);
+      proxyTween(tl, t0, dur, "none", function (v) {
+        putStyle({ el: el, style: w.style });
+        if (v >= 1) return;
+        var d = pen(v) * total, j = 0;
+        while (j < L.length - 1 && d > Math.max(1, L[j][2] - L[j][0])) { d -= Math.max(1, L[j][2] - L[j][0]); j++; }
+        var x = r3(L[j][0] + Math.min(d, L[j][2] - L[j][0])), top = r3(j ? L[j - 1][3] : 0), bot = r3(j === L.length - 1 ? w.h + 4 : L[j][3]);
+        var css = { clipPath: v <= 0 ? "inset(0px 100% 0px 0px)" : "polygon(-4px -4px, " + r3(w.w + 4) + "px -4px, " + r3(w.w + 4) + "px " + top + "px, " + x + "px " + top + "px, " + x + "px " + bot + "px, -4px " + bot + "px)" };
+        Object.keys(css).forEach(function (k) { el.style[k] = css[k]; });
+      });
+    });
+  }
+  function prepareCopy(beat) {
+    var src = beat.src !== undefined ? resolve(beat.src)[0] || null : null, to = (beat._els || [])[0];
+    beat._copy = null;
+    if (!src || !to) return;
+    var ca = getComputedStyle(src), cb = getComputedStyle(to), fa = firstLine(src), fb = firstLine(to);
+    beat._copy = { src: src, clone: makeStandIn(src), dx: fb.x - fa.x, dy: fb.y - fa.y, style: to.getAttribute("style"), own: parseFloat(cb.opacity) || 1,
+                   same: ca.fontSize === cb.fontSize && ca.fontFamily === cb.fontFamily && ca.fontWeight === cb.fontWeight && ca.letterSpacing === cb.letterSpacing };
+  }
+  // `copy-to` (manim's TransformFromCopy, translate only): a copy of `src` — laid out where src is, at
+  // its own size — flies to where `sel` (its counterpart in the next line) sits, aligned on their first
+  // lines, and hands over: `sel` is shown and the copy goes, as one frame. Type that differs between
+  // the two (size, family, weight) is never resized: the copy fades out as `sel` fades in on the way.
+  function copyTo(gsap, tl, beat, cfg, els) {
+    var to = els[0], m = beat._copy, at = Math.max(0, +beat.at || 0), dur = Math.max(0.2, +beat.dur || 0.7);
+    var clone = m ? m.clone : null, slide = document.getElementById("slide");     // (cloned from the untouched DOM, before any from-state)
+    if (!m || !clone || !slide) { tl.fromTo(to, { opacity: 0 }, { opacity: m ? m.own : 1, duration: dur, ease: cfg.ease, immediateRender: true }, at); return; }
+    remember(to);
+    clone.removeAttribute("data-motion-standin"); clone.setAttribute("data-motion-copy", beat.id || "");
+    clone.style.visibility = "hidden"; slide.appendChild(clone); created.push(clone);
+    var x0 = parseFloat(clone.style.left) || 0, y0 = parseFloat(clone.style.top) || 0, o0 = parseFloat(clone.style.opacity) || 1;
+    var move = gsap.parseEase(cfg.move) || function (u) { return u; }, land = dur * 0.8;
+    proxyTween(tl, at, dur, "none", function (v) {
+      putStyle({ el: to, style: m.style });
+      var t = v * dur, p = move(span01(t, 0, land)), x = m.same ? 0 : span01(t, land * 0.5, land);
+      var css = { left: r3(x0 + m.dx * p) + "px", top: r3(y0 + m.dy * p) + "px", opacity: String(r3(o0 * (1 - x))),
+                  visibility: v > 0 && t < land && x < 1 ? "visible" : "hidden" };
+      Object.keys(css).forEach(function (k) { clone.style[k] = css[k]; });
+      if (v >= 1) return;
+      if (m.same ? t < land : x < 1) to.style.opacity = String(r3(m.same ? 0 : x * m.own));
+    });
+  }
+  function prepareCircle(beat) {
+    var el = (beat._els || [])[0];
+    beat._circ = el ? restBox(el) : null;
+  }
+  // `circumscribe`: a rounded outline in the pack's accent (spec.accent, written by choreograph.py
+  // from the pack's `accent` role; the element's own colour where a spec has none) is drawn round the
+  // element (45 % of the beat), held, then drawn off from its start (`off`: true, default) or faded
+  // (`off`: "fade"). Nothing of it stays: the static slide has no outline, and at the end neither
+  // does the frame.
+  function circumscribe(gsap, tl, beat, cfg, els) {
+    var el = els[0], box = beat._circ, slide = document.getElementById("slide");
+    if (!el || !box || !slide) return;
+    var NSV = "http://www.w3.org/2000/svg", pad = 10, sw = 3, W = box.w + 2 * pad, H = box.h + 2 * pad;
+    var svg = document.createElementNS(NSV, "svg"), path = document.createElementNS(NSV, "path");
+    svg.setAttribute("data-motion-outline", beat.id || ""); svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", String(r3(W))); svg.setAttribute("height", String(r3(H)));
+    var sst = svg.style;
+    sst.position = "absolute"; sst.left = r3(box.x - pad) + "px"; sst.top = r3(box.y - pad) + "px"; sst.overflow = "visible"; sst.pointerEvents = "none"; sst.zIndex = "41"; sst.visibility = "hidden";
+    path.setAttribute("d", roundRectD(sw / 2, sw / 2, W - sw, H - sw, Math.min(14, (H - sw) / 2)));
+    path.setAttribute("fill", "none"); path.setAttribute("stroke", spec.accent || getComputedStyle(el).color); path.setAttribute("stroke-width", String(sw));
+    path.setAttribute("stroke-linecap", "round");
+    svg.appendChild(path); slide.appendChild(svg); created.push(svg);
+    var len = 0; try { len = path.getTotalLength(); } catch (e) {}
+    var at = Math.max(0, +beat.at || 0), dur = Math.max(0.3, +beat.dur || 1.0), fade = beat.off === "fade", on = dur * 0.45, offAt = dur * 0.7;
+    var ein = gsap.parseEase(cfg.ease) || function (u) { return u; }, move = gsap.parseEase(cfg.move) || function (u) { return u; };
+    proxyTween(tl, at, dur, "none", function (v) {
+      var t = v * dur, dOn = ein(span01(t, 0, on)), dOff = move(span01(t, offAt, dur));
+      var css = { visibility: v > 0 && v < 1 ? "visible" : "hidden", opacity: String(r3(fade ? 1 - dOff : 1)) };
+      Object.keys(css).forEach(function (k) { svg.style[k] = css[k]; });
+      path.style.strokeDasharray = r3(len) + " " + r3(len + 2);
+      path.style.strokeDashoffset = String(r3(len * (1 - dOn) - (fade ? 0 : len * dOff)));
+    });
+  }
+
   // ── build ─────────────────────────────────────────────────────────────────
   var building = null;
   function build(opts) {
@@ -1710,6 +2327,7 @@
       markStages();             // presenter steps: which step each member belongs to (nothing unless ?steps=1)
       measureText(spec);        // the resting slide's text lines, before any from-state moves or rewrites them
       prepareCarry();           // a stand-in for every element that travels across a cut, cloned from the untouched DOM (nothing unless a pair is planned)
+      prepareMorphs();          // morph-box / morph / copy-to / circumscribe / write: both states measured at rest (nothing unless a beat asks)
       var idleTl = gsap.timeline({ paused: true });
       (spec.idle || []).forEach(function (b) { addIdle(gsap, idleTl, b, cfg); (b._els || []).forEach(function (e) { idleEls.push(e); }); });
       // the camera wrapper is an idle target too
@@ -1723,6 +2341,7 @@
         post({ type: "complete" });
         if (api.stages) { api.stage = api.stages.length - 1; api.settled = true; postStep(); }
       } });
+      snapTextX(gsap, tl);
       var resolved = [], steps = 0;
       var stepBefore = {};
       (spec.steps || []).forEach(function (st) { (st.beats || []).forEach(function (id, i) { if (i === 0) stepBefore[id] = true; }); });
@@ -1850,6 +2469,9 @@
         });
         break;
       }
+      case "depth-drift":   // the cover's depth layers (H14): a few px by layer weight, a finite yoyo, the still itself at rest
+        (b._els || resolve(b.sel)).slice(0, 1).forEach(function (stack) { depthDrift(tl, stack, b); });
+        break;
       case "breathe":
         (b._els || resolve(b.sel)).forEach(function (el) {
           remember(el);
@@ -1859,6 +2481,35 @@
     }
   }
   function stopIdle() { if (api.idle) { api.idle.pause(); api.idle.progress(0); } }
+  // ── depth layers on the cover (H14, 2026-12) ──────────────────────────────────────────────
+  // The forge cut the approved cover still into 2–3 layers (design-system-forge depth_layers.py)
+  // that recompose it exactly: in the slide they sit over the still inside `[data-depth-stack]`,
+  // each an `<img data-depth-layer data-depth-weight="0…1" hidden>`, laid out on the still's box.
+  // The drift moves each layer by its weight on one shared phase (x a sine, y a half-height sine
+  // at twice the rate), at most DEPTH_MAX_PX on screen whatever the spec asks, for a whole number
+  // of periods. Wherever the phase puts every layer on 0 — the start, every half period, the end
+  // — the layers leave the screen (their inline transform and display are removed: the static
+  // DOM), and the still shows what they recompose. A pure function of the idle timeline's time.
+  var DEPTH_MAX_PX = 6;
+  function depthDrift(tl, stack, b) {
+    var layers = [].slice.call(stack.querySelectorAll("[data-depth-layer]"));
+    if (!layers.length) return;
+    var amp = Math.min(DEPTH_MAX_PX, Math.abs(+b.px || 4)) * 0.9;     // (x 0.9 · amp, y 0.4 · amp: never more than 0.9 · amp from rest)
+    var period = Math.max(2, (+b.dur || 9000) / 1000), cycles = Math.max(1, Math.min(4, Math.round(+b.cycles || 2)));
+    var cur = 0, px = {};
+    var write = function (v) {
+      var a = 2 * Math.PI * v, sx = Math.sin(a), sy = Math.sin(2 * a), rest = Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9;
+      layers.forEach(function (el) {
+        if (rest) { el.style.removeProperty("transform"); el.style.removeProperty("display"); if (!el.getAttribute("style")) el.removeAttribute("style"); return; }
+        var w = Math.max(0, Math.min(1, parseFloat(el.getAttribute("data-depth-weight")) || 0));
+        el.style.display = "block";
+        el.style.transform = "translate(" + (amp * w * sx).toFixed(3) + "px, " + (amp * 0.4 * w * sy).toFixed(3) + "px)";
+      });
+    };
+    layers.forEach(function (el) { remember(el); idleEls.push(el); });
+    Object.defineProperty(px, "v", { get: function () { return cur; }, set: function (v) { cur = Math.round(v * 1e6) / 1e6; write(cur); } });
+    tl.fromTo(px, { v: 0 }, { v: cycles, duration: period * cycles, ease: "none", immediateRender: false }, Math.max(0, +b.delay || 0));
+  }
   // ── an element that travels across the cut (2026-12) ─────────────────────────────────────
   // A pair of neighbouring slides marks one element `data-carry="<id>"`; choreograph.py measures
   // both rests and writes the difference:
@@ -1885,6 +2536,8 @@
   // Nothing here runs unless the viewer asks: a slide opened alone, jumped to, or reached through
   // any other cut builds exactly as it always did.
   var MOVE_S = 0.55, LEAVE_SHARE = 0.85, ARRIVE_S = 0.25, ARRIVE_INK_MS = 40;
+  // (H4) a longer move takes longer: the plan writes each move's `moveS` (MOVE_S at 100 px, 1.3x at 200, 1.6x at 400)
+  function moveS(mv) { var s = mv ? +mv.moveS : NaN; return isFinite(s) && s > 0 ? s : MOVE_S; }
   var INHERITED = ["color", "font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant", "font-feature-settings",
                    "font-kerning", "line-height", "letter-spacing", "word-spacing", "text-align", "text-transform", "text-indent", "white-space",
                    "direction", "text-rendering", "-webkit-font-smoothing", "text-shadow", "-webkit-text-fill-color"];
@@ -1976,6 +2629,7 @@
   // The stand-in of one move, added to an arrival's timeline: at the place the element had on the
   // other slide when the timeline is at `at`, at rest MOVE_S later, exchanged for the original at `flip`.
   function addTraveller(st, mv, at, flip) {
+    if (mv.morph) return addMorphTraveller(st, mv, at, flip);      // a box that changes size across the cut (H8): see addMorphTraveller()
     var el = liveEl(mv), slide = document.getElementById("slide");
     if (!el || !mv._clone || !slide) return false;
     var clone = mv._clone.cloneNode(true), off = startOffset(mv), ease = (spec.easing && spec.easing.move) || "power2.inOut";
@@ -1993,8 +2647,8 @@
       clone.style.left = (left + off.x * (1 - v)) + "px"; clone.style.top = (top + off.y * (1 - v)) + "px"; } });
     Object.defineProperty(px, "shown", { get: function () { return shown; }, set: function (v) { shown = v;
       rule.disabled = v >= 1; clone.style.visibility = v >= 1 ? "hidden" : ""; } });
-    st.tl.fromTo(px, { p: 0 }, { p: 1, duration: MOVE_S, ease: ease, immediateRender: true }, at);
-    st.tl.fromTo(px, { shown: 0 }, { shown: 1, duration: 0.001, ease: "none", immediateRender: true }, Math.max(at + MOVE_S, flip) + 0.001);
+    st.tl.fromTo(px, { p: 0 }, { p: 1, duration: moveS(mv), ease: ease, immediateRender: true }, at);
+    st.tl.fromTo(px, { shown: 0 }, { shown: 1, duration: 0.001, ease: "none", immediateRender: true }, Math.max(at + moveS(mv), flip) + 0.001);
     return { clone: clone, off: off, left: left, top: top, ease: ease };
   }
   // On a settled arrival the slide's text fades in while the traveller is on its way: a line it
@@ -2015,7 +2669,7 @@
         if (rects.some(function (r) { return Math.min(x + w, r.right) - Math.max(x, r.left) > 2 && Math.min(y + h, r.bottom) - Math.max(y, r.top) > 2; })) last = i;
       }
       if (last < 0 || last >= N) return;            // never crossed — or it rests on it, which is the layout's business
-      var blk = tn.block && tn.block !== slide ? tn.block : host, at = (last + 1) / N * MOVE_S;
+      var blk = tn.block && tn.block !== slide ? tn.block : host, at = (last + 1) / N * moveS(mv);
       var had = out.filter(function (o) { return o.el === blk; })[0];
       if (had) had.at = Math.max(had.at, at); else out.push({ el: blk, at: at });
     });
@@ -2031,7 +2685,7 @@
   function startTravel(moves) {
     var st = newArrival(false);
     moves.forEach(function (mv) {
-      var el = liveEl(mv), flip = MOVE_S; if (!el) return;
+      var el = liveEl(mv), flip = moveS(mv); if (!el) return;
       spec.beats.forEach(function (b) {
         if (b._landed || !b._els) return;
         if (b.effect === "travel" && b.token) return;     // (it moves the element once the carry has handed it over at rest: not an arrival)
@@ -2073,7 +2727,7 @@
     settledIn = true;
     var st = newArrival(true), n = 0, holds = [];
     (moves || []).forEach(function (mv) {
-      var tr = addTraveller(st, mv, 0, MOVE_S); if (!tr) return;
+      var tr = addTraveller(st, mv, 0, moveS(mv)); if (!tr) return;
       n += 1;
       crossedText(mv, tr).forEach(function (c) { var had = holds.filter(function (h) { return h.el === c.el; })[0]; if (had) had.at = Math.max(had.at, c.at); else holds.push(c); });
     });
@@ -2316,6 +2970,65 @@
     stopIdle(); restoreAll(); api.stepsDone = 0; api.tl.pause(); api.tl.progress(0); api.tl.play();
   }
 
+  // ── one frame at a time: the video contract (H11, 2026-12) ─────────────────────────────
+  // `window.__imprimatur.frame(t)` on a slide opened alone, `frame{t, rel}` from the viewer: the
+  // build held at t — the `?t=` freeze, asked for after load — and, once the fonts are in, every
+  // chart has drawn and two frames are painted, the answer `framed` (where the timeline stands).
+  //   rel   t seconds after `play` would have started the build inside a cut: the `seek` rule
+  //         (from the part-built start a cut gave it, never past the first step's rest)
+  //   else  t on the timeline itself, any step; at or past its end the slide is put back to its
+  //         static DOM (toEnd), so a video's last frame of a slide IS the static slide
+  // The idle loop is stopped (a video holds a slide still), nothing else is touched: every frame
+  // is the frame the audience saw at that moment, whatever order the frames are asked in.
+  function frameAt(t, rel) {
+    t = Math.max(0, +t || 0);
+    return build().then(function () {
+      if (api.tl && rel) {
+        if (arrival) { arrival.tl.pause(); arrival.tl.time(Math.min(t, arrival.tl.duration()), true); }
+        if (!settledIn) { stopIdle(); api.tl.pause(); api.tl.time(Math.max(0, Math.min((api.t0 || 0) + t, api.stages ? stageSettle(0) : api.tl.duration())), true); }
+      } else if (api.tl) {
+        if (t >= api.tl.duration() - 1e-6) toEnd();
+        else { finishArrival(); unleave(); settledIn = false; if (api.restored) rebuild(); stopIdle(); api.tl.pause(); api.tl.time(t, true); api.restored = false; }
+      }
+      return framePainted();
+    }).then(frameFacts);
+  }
+  function framePainted() {
+    // (a frame Chromium does not paint — a stage still outside the viewport at the start of a push —
+    //  gets no animation frame at all: each wait is capped, as page_ready.py caps its own)
+    var raf = function () { return new Promise(function (r) { requestAnimationFrame(function () { r(); }); setTimeout(r, 120); }); };
+    var fonts = document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 3000); })]) : Promise.resolve();
+    var chartsBusy = function () {
+      var ec = window.echarts, busy = false;
+      if (!ec || !ec.getInstanceByDom) return false;
+      [].slice.call(document.querySelectorAll("[_echarts_instance_]")).forEach(function (el) {
+        try { var zr = ec.getInstanceByDom(el).getZr(); if (zr && zr.animation && zr.animation.isFinished && !zr.animation.isFinished()) busy = true; } catch (e) {}
+      });
+      return busy;
+    };
+    return fonts.then(function () {
+      return new Promise(function (r) { var n = 0; (function look() { if (!chartsBusy() || ++n > 120) r(); else setTimeout(look, 16); })(); });
+    }).then(raf).then(raf);
+  }
+  // where the timeline stands, and when each beat lands on it (the export's check samples there)
+  function frameFacts() {
+    var tl = api.tl;
+    if (!tl) return { time: 0, duration: 0, end0: 0, t0: 0, stages: null, landings: [] };
+    var absEnd = function (c) { var t = c.endTime(), p = c.parent; while (p && p !== tl) { t = p.startTime() + t / (p.timeScale() || 1); p = p.parent; } return t; };
+    var landings = [];
+    spec.beats.forEach(function (b) {
+      if (b._landed || !b._tw || !b._tw.length) return;
+      var end = Math.max.apply(null, b._tw.map(absEnd));
+      if (isFinite(end)) landings.push({ id: b.id, role: b.role, at: Math.round(Math.min(end, tl.duration()) * 1000) / 1000 });
+    });
+    var r3 = function (x) { return Math.round(x * 1000) / 1000; };
+    return { time: r3(tl.time()), duration: r3(tl.duration()), t0: r3(api.t0 || 0), end0: r3(api.stages ? stageSettle(0) : tl.duration()),
+             stages: api.stages ? api.stages.map(function (st, g) { return { start: r3(st.start), settle: r3(stageSettle(g)) }; }) : null,
+             landings: landings };
+  }
+  window.__imprimatur = window.__imprimatur || {};
+  window.__imprimatur.frame = function (t) { return isStatic ? framePainted().then(function () { return null; }) : frameAt(t, false); };
+
   // ── wiring ────────────────────────────────────────────────────────────────
   if (isStatic) return;   // nothing else happens: no veil was added, DOM untouched
 
@@ -2331,6 +3044,7 @@
         // (with stepping on the build a cut starts is the first step: it comes to rest at the first pause, as `play` would)
         if (api.tl && !settledIn) { stopIdle(); api.tl.pause(); api.tl.time(Math.max(0, Math.min((api.t0 || 0) + (+m.t || 0), api.stages ? stageSettle(0) : api.tl.duration())), true); }
         post({ type: "seeked" }); }); break;
+      case "frame": frameAt(m.t, !!m.rel).then(function (f) { post(Object.assign({ type: "framed" }, f)); }); break;
       case "carry?": build().then(function () { post({ type: "carry", n: api.tl ? carryWith(m["with"]).filter(function (mv) { return mv._clone && (m.arriving || !awayFromRest(mv)); }).length : 0 }); }); break;
       case "leave": build().then(function () { leave(m); }); break;
       case "seek-leave": if (leaveState) { leaveState.tl.pause(); leaveState.tl.time(Math.max(0, Math.min(+m.t || 0, leaveState.tl.duration())), true); } break;

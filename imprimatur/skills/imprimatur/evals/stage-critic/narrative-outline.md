@@ -6,12 +6,12 @@ Voice: times written as clock times; one number per slide; no closing recap.
 
 ## SLIDE 1: Stores should order fresh stock on today's sales, not yesterday's
 Message:    "ACME stores should order fresh stock on today's sales, not yesterday's"
-Structure:  Cover: title, one supporting line, presenter line
-Visual:     none
+Structure:  Cover: title, one supporting line, presenter line, the deck's clock beside the title
+Visual:     bespoke (the order clock: hands at 06:00, the hour before it filled — the morning the order now sees)
 Key data:   140 stores; twelve-store pilot
 Emphasis:   The title
 Audience:   executive
-Density:    3 items (title, subtitle, presenter line)
+Density:    4 items (title, clock, subtitle, presenter line)
 
 ## SLIDE 2: Every fresh order is built on sales data that is already a day old
 Message:    "Every fresh order is built on sales data that is already a day old"
@@ -27,13 +27,13 @@ Density:    3 columns × 2 lines = 6 items
 
 ## SLIDE 3: 4.1% of fresh lines are empty at store open, twice the ambient rate
 Message:    "4.1% of fresh lines are empty at store open, twice the ambient rate"
-Structure:  Big stat breather: one figure, one caption
-Visual:     none (the figure carries the slide)
+Structure:  Big stat breather: one figure, one caption, its proof drawn to scale beside it
+Visual:     bespoke (two columns to scale, fresh 4.1% beside ambient 2.0%, the fresh one as tall as the figure)
 Key data:   4.1% fresh lines empty at open, trailing 13 weeks; ambient 2.0%
 Emphasis:   The 4.1% figure
 Link:       therefore
 Audience:   executive
-Density:    2 items
+Density:    3 items (figure, columns, caption)
 
 ## SLIDE 4: With an hourly feed the morning order sees this morning's sales
 Message:    "With an hourly feed the morning order sees this morning's sales before it leaves"
@@ -49,12 +49,12 @@ Density:    2 panels × 2–3 lines = 6 items
 ## SLIDE 5: Twelve stores ordered on today's sales
 Message:    "Twelve stores ordered on today's sales"
 Structure:  Section divider, centred on purpose (chapter break into the pilot)
-Visual:     none
-Key data:   —
+Visual:     bespoke (the estate, one square a store: 140 squares, the twelve pilot stores lit)
+Key data:   12 of 140 stores
 Emphasis:   The chapter title
 Link:       new-act
 Audience:   executive
-Density:    2 items (number, title)
+Density:    3 items (number, title, the estate)
 
 ## SLIDE 6: Store managers keep their screens; four small things change in their morning
 Message:    "Store managers keep their screens; four small things change in their morning"

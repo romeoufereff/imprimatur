@@ -47,6 +47,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 from check_contrast import BG_STACK_JS, PROBE_ON_JS  # noqa: E402  (one stack walk for both)
 
 COLLECT_JS = """
@@ -276,8 +277,7 @@ def main():
         page = browser.new_page(viewport={"width": cw, "height": ch})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
-            page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
-            page.wait_for_timeout(300)
+            goto_ready(page, "file://" + os.path.abspath(f))
             rows = analyze_page(page)
             name = os.path.basename(f)
             fails = [r for r in rows if r.get("fail")]

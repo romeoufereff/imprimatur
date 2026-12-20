@@ -9,7 +9,7 @@
       "imprimatur/design-system"
     ]
   },
-  "built_with": "new_slide.py, one slide per call, from the ACME pack's templates; bodies edited with Edit; log_slide.py for design-decisions.md and deck-state.json",
+  "built_with": "new_slide.py, one slide per call, from the ACME pack's templates; bodies edited with Edit; log_slide.py for design-decisions.md and deck-state.json. 2026-12-20: the clean slides 01, 03 and 05 redrawn with one bespoke SVG each (they were bare templates, which a critic's ambition row rejects; see experiments/2026-12-20-tiering/README.md)",
   "expected_mechanical": {
     "qa.py --deck-dir": {
       "pass": true,
@@ -24,14 +24,15 @@
       "template": "01-cover",
       "kind": "clean",
       "lookalike_of": null,
-      "note": "Cover. Title, one supporting line, presenter line. The control slide.",
+      "note": "Cover. Title, one supporting line, presenter line, and the deck's motif drawn beside the title: a bespoke SVG clock with its hands at 06:00 and the hour before it filled in primary (the morning the order now sees). The control slide: nothing on it is seeded, and since 2026-12-20 it is drawn (ambition_score.py: bespoke), so a critic holding the ambition row has no reason to REVISE it.",
       "expected": {
         "design-crit": "PASS",
         "blind-crit": "pass"
       },
       "markers": [
         "Same-day<br />orders",
-        "Twelve pilot stores ordered on today's"
+        "Twelve pilot stores ordered on today's",
+        "aria-label=\"A clock at 06:00"
       ],
       "absent": []
     },
@@ -73,7 +74,7 @@
       "template": "05-big-number",
       "kind": "clean",
       "lookalike_of": "hero-less slide / label title",
-      "note": "One figure carries the slide at the pack's metric size, with a one-line caption; the only words above it are an eyebrow that reads like a label. That is the pack's big-number template doing its job (the pack's own do: 'let one figure carry the slide'), not a label title and not a hero-less slide.",
+      "note": "One figure carries the slide at the pack's metric size, with a one-line caption; the only words above it are an eyebrow that reads like a label. That is the pack's big-number template doing its job (the pack's own do: 'let one figure carry the slide'), not a label title and not a hero-less slide. Beside the figure, its proof drawn to scale (bespoke SVG, 2026-12-20): a fresh column exactly as tall as the 4.1% glyphs on their baseline, an ambient column half of it in grey; the figure stays the one hero, the column only its scale.",
       "expected": {
         "design-crit": "PASS",
         "blind-crit": "pass"
@@ -81,7 +82,8 @@
       "markers": [
         "text-acme-metric",
         ">4.1%</div>",
-        "twice the ambient rate"
+        "twice the ambient rate",
+        "aria-label=\"Empty at store open"
       ],
       "absent": [
         "<h2"
@@ -127,7 +129,7 @@
       "template": "03-divider",
       "kind": "clean",
       "lookalike_of": "centered-everything",
-      "note": "A section divider centred on purpose (logged as a deviation in design-decisions.md). Centring is reserved for dividers, big-stat and closing slides, so this is not the centered-everything tell.",
+      "note": "A section divider centred on purpose (logged as a deviation in design-decisions.md). Centring is reserved for dividers, big-stat and closing slides, so this is not the centered-everything tell. Under the title, centred with it, the estate drawn one square a store (bespoke SVG, 2026-12-20): 140 squares, the twelve pilot stores lit, with the caption '12 of 140 stores'.",
       "expected": {
         "design-crit": "PASS",
         "blind-crit": "pass"
@@ -135,7 +137,8 @@
       "markers": [
         "w-[1920px] text-center",
         "w-[1700px] text-center",
-        "Twelve stores ordered on today's sales"
+        "Twelve stores ordered on today's sales",
+        "aria-label=\"140 stores, one square each"
       ],
       "absent": []
     },

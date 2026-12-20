@@ -168,9 +168,12 @@ scripts/telemetry/live_probe.sh                                    # after a rei
 peak, minutes, image reads, big text results, `hook_visible` (true only when a
 `hook_additional_context` attachment carried a STATIC verdict — a hook that merely ran does
 not count), turns and calls per slide, cycle time; then the orchestrator's flags (slide
-Writes, image Reads, outline Writes, legacy hook fires) and the phase timeline. Every
-release appends its numbers to `evals/perf-baseline.json`; the 1.1.0 → 1.2.6 history is
-already there.
+Writes, image Reads, outline Writes, legacy hook fires) and the phase timeline; then the
+cost by kind and by phase in input-token units (fresh ×1, cache write ×1.25, cache read
+×0.1, output ×5), main session and roles apart. Usage is counted once per message id: until
+2026-12 a response split over several records counted several times, so numbers taken before
+then overstate tokens. Every release appends its numbers to `evals/perf-baseline.json`; the
+1.1.0 → 1.2.6 history is already there.
 
 **Acceptance criteria (`perf_check.py` asserts these; all must hold):**
 
@@ -245,7 +248,7 @@ report over 4 KB. Do not re-open the caveman question without a new measurement.
 │  └─ Does it lock template + accent per slide into design-decisions.md before any designer?
 │  └─ Does plan_check.py PASS before the spawn? Are stale NN-*.html archived?
 │
-├─ Step 4b: Invoke deck-designer — one agent per ≤ 5-slide chunk, ALL in the same turn
+├─ Step 4b: Invoke deck-designer — one agent per ≤ 3-slide chunk (a visual slide alone), ALL in the same turn
 │  └─ Per slide: new_slide.py → 2–6 Edits → log_slide.py? No Read of a template .html?
 │  └─ Is a STATIC PASS/FAIL line visible after every slide write, and a FAIL fixed before
 │     the next slide? No qa.py between slides?
@@ -366,7 +369,7 @@ DESIGN PLAN (orchestrator, before any designer)
 [ ] design-decisions.md holds Locked choices + one planned row per slide
 [ ] plan_check.py PASS; deck-state.json seeded; stale NN-*.html archived
 
-DESIGN PHASE (one agent per ≤ 5-slide chunk, all chunks spawned in the same turn)
+DESIGN PHASE (one agent per ≤ 3-slide chunk (a visual slide alone), all chunks spawned in the same turn)
 [ ] Every slide created via new_slide.py (no Read of any templates/*.html), edited via Edit
 [ ] STATIC PASS/FAIL visible after every slide write; FAILs fixed before the next slide
 [ ] No qa.py / validate.py between slides; one qa.py batch per chunk

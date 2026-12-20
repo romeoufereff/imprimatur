@@ -74,7 +74,7 @@ the host template's content area per its handoff section.
 6. **It is the focal point** — no competing cards beside it. Each labelled node counts as one
    atomic item toward the DENSITY budget.
 7. **Never ship round 1. After the chunk's batch `qa.py`, render this slide
-   (`qa.py --files <slide> --render "$DECK/scratch/deck-designer/NN.png"`, 960×540 by default) and look at it: flat
+   (`qa.py --files <slide> --render "$DECK/scratch/deck-designer-A-B/NN.png"`, 960×540 by default) and look at it: flat
    fills, a hub that does not read as the focal point, labels touching shape edges are things
    only a look catches. This is the one place a PNG read is part of the designer loop.
 8. **Log it** — `log_slide.py … --visual bespoke --focal "<metaphor in ≤ 12 words>"`; auditors

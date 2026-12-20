@@ -12,9 +12,17 @@ The script:
   2. Renders each to a temporary per-slide PDF via pdf_renderer.py.
   3. Merges all per-slide PDFs into --output using PyPDF2.
   4. Cleans up the temporary per-slide PDFs.
+
+One server and one browser render every slide (pdf_renderer.SlideRenderer). Each page's picture
+is kept in <deck>/scratch/pdf-export/ with pages.json — the PDF's sha256, the render settings and,
+per slide, the sha256 of every local file its render loaded — so verify_pdf_export.py compares
+each page with the very picture the export placed on it instead of rendering the deck again.
 """
 
 import argparse
+import hashlib
+import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -22,7 +30,7 @@ from pathlib import Path
 # Allow importing sibling scripts
 sys.path.insert(0, str(Path(__file__).parent))
 
-from pdf_renderer import render_pdf
+from pdf_renderer import SlideRenderer, render_pdf
 
 
 def _require_export(deck_dir, who):
@@ -98,27 +106,45 @@ def main():
         slide_pdf_dir = Path(_tmpdir.name)
         cleanup = True
 
+    # the pictures each page is made of, kept for verify_pdf_export.py (pages.json says which PDF)
+    keep_dir = deck_dir.resolve() / "scratch" / "pdf-export"
+    keep_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = keep_dir / "pages.json"
+    if manifest_path.exists():
+        manifest_path.unlink()          # a run that fails half way leaves no manifest for the pictures it did not write
+    try:
+        from page_ready import fingerprint      # the engine's scripts/ (on the path once the export door has run)
+    except ImportError:
+        fingerprint = None
+    pages = []
+
     slide_pdfs = []
-    for i, html_path in enumerate(slides, 1):
-        out_pdf = slide_pdf_dir / f"{i:02d}-{html_path.stem}.pdf"
-        print(f"[{i:2d}/{len(slides)}] {html_path.name}...", end=" ", flush=True)
-        try:
-            render_pdf(
-                html_path=str(html_path),
-                output_path=str(out_pdf),
-                slide_selector=args.slide_selector,
-                scale=args.scale,
-                viewport=viewport,
-                debug=args.debug,
-            )
-            size_kb = out_pdf.stat().st_size / 1024
-            print(f"✓ ({size_kb:.1f}KB)")
-            slide_pdfs.append(out_pdf)
-        except Exception as e:
-            print(f"✗\n  Error: {e}")
-            if cleanup:
-                _tmpdir.cleanup()
-            sys.exit(1)
+    with SlideRenderer(scale=args.scale, viewport=viewport) as renderer:
+        for i, html_path in enumerate(slides, 1):
+            out_pdf = slide_pdf_dir / f"{i:02d}-{html_path.stem}.pdf"
+            png = keep_dir / f"{i:02d}-{html_path.stem}.png"
+            print(f"[{i:2d}/{len(slides)}] {html_path.name}...", end=" ", flush=True)
+            try:
+                render_pdf(
+                    html_path=str(html_path),
+                    output_path=str(out_pdf),
+                    slide_selector=args.slide_selector,
+                    scale=args.scale,
+                    viewport=viewport,
+                    debug=args.debug,
+                    renderer=renderer,
+                    keep_png=str(png),
+                )
+                size_kb = out_pdf.stat().st_size / 1024
+                print(f"✓ ({size_kb:.1f}KB)")
+                slide_pdfs.append(out_pdf)
+                pages.append({"slide": html_path.name, "png": png.name,
+                              "inputs": fingerprint(renderer.last_inputs) if fingerprint else {}})
+            except Exception as e:
+                print(f"✗\n  Error: {e}")
+                if cleanup:
+                    _tmpdir.cleanup()
+                sys.exit(1)
 
     print(f"\n✨ All slides rendered.\n")
     print(f"🔗 Merging {len(slide_pdfs)} PDFs...")
@@ -153,6 +179,13 @@ def main():
 
     if cleanup:
         _tmpdir.cleanup()
+
+    if output_path.exists() and fingerprint and len(pages) == len(slides):
+        h = hashlib.sha256(output_path.read_bytes()).hexdigest()
+        manifest_path.write_text(json.dumps({
+            "pdf": os.path.abspath(str(output_path)), "pdf_sha256": h, "scale": args.scale,
+            "selector": args.slide_selector, "viewport": [viewport["width"], viewport["height"]],
+            "pages": pages}, indent=1), encoding="utf-8")
 
     if args.keep_individual:
         print(f"📁 Per-slide PDFs kept at: {slide_pdf_dir}")

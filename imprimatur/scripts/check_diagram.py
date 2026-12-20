@@ -75,6 +75,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 import _targets  # noqa: E402
 from ds_config import load  # noqa: E402
 
@@ -467,9 +468,7 @@ def main():
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in targets:
             name = os.path.basename(path)
-            page.goto("file://" + os.path.abspath(path), wait_until="networkidle")
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(400)
+            goto_ready(page, "file://" + os.path.abspath(path))
             found, voc, err = analyze_page(page, ds)
             if found is None:
                 print(f"{name}\n  FAIL  {err}")

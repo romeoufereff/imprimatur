@@ -10,7 +10,9 @@ Renders the IR emitted by extract_ir.py into a 16:9 .pptx via python-pptx:
   text     → textbox with styled runs; px → pt at 0.5 (540pt slide / 1080px canvas)
   raster   → the element screenshot placed as a picture
 
-Geometry: 1920x1080 px maps onto a 13.333in x 7.5in slide at exactly 6350 EMU/px.
+Geometry: the pack's canvas maps onto a 13.333in x 7.5in slide: 1920x1080 px at exactly 6350
+EMU/px and 0.5 pt/px; a 1280x720 canvas at 9525 EMU/px and 0.75 pt/px (set_canvas, from the IR's
+canvas — extract_ir.py reads every slide at the pack's canvas).
 
 Usage (html2pptx.py drives the whole deck):
     python3 build_pptx.py ir/01.json ir/02.json ... --output deck.pptx
@@ -42,6 +44,15 @@ EMU_PER_PX = 6350          # 12192000 EMU / 1920 px
 PT_PER_PX = 0.5
 SLIDE_W = Emu(12192000)    # 13.333 in
 SLIDE_H = Emu(6858000)     # 7.5 in
+
+
+def set_canvas(canvas):
+    """Map a canvas of (width, height) slide px onto the slide: EMU per px from the width,
+    pt per px from the height (540 pt). 1920x1080 gives the constants above unchanged."""
+    global EMU_PER_PX, PT_PER_PX
+    w, h = int(canvas[0]), int(canvas[1])
+    EMU_PER_PX = int(SLIDE_W) / float(w) if w != 1920 else 6350
+    PT_PER_PX = 540.0 / h if h != 1080 else 0.5
 
 ALIGN = {'left': PP_ALIGN.LEFT, 'center': PP_ALIGN.CENTER,
          'right': PP_ALIGN.RIGHT, 'justify': PP_ALIGN.JUSTIFY}
@@ -642,7 +653,12 @@ def set_gradient_background(slide, grad):
     cSld.insert(0, parse_xml(bg_xml))
 
 
-def build(ir_paths, output, svg_mode='shapes'):
+def build(ir_paths, output, svg_mode='shapes', canvas=None):
+    """canvas: the (width, height) in px the IR was read at — given, else the first IR's own
+    `canvas` (extract_ir.py records it), else the pack's."""
+    if canvas is None and ir_paths:
+        canvas = json.load(open(ir_paths[0], encoding='utf-8')).get('canvas')
+    set_canvas(canvas or _DS.canvas)
     prs = Presentation()
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H

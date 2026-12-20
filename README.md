@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.13.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.14.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -42,7 +42,7 @@ You are consulted three times: the skeleton, the review round, and the export fo
   <img alt="The ten phases, who runs each, and where the gates are" src="docs/readme/public/pipeline-light.svg">
 </picture>
 
-One orchestrator skill owns the process. It never writes a slide or a story itself. The stages that need judgment go to agents: `deck-narrative` for the arc, `deck-designer` for the slides (one agent per chunk of five, in parallel, each continued across its own slides so cross-slide decisions hold), then three reviewers together once the slides exist: `brand-audit`, `design-crit`, and `blind-crit`, which sees only the rendered images and says what each slide seems to claim, so the orchestrator can set that beside the brief. A motion deck adds `motion-director` for slides with a bespoke visual and `motion-crit`, which judges frozen frames. Everything that can be measured is measured by a script, not judged by an agent.
+One orchestrator skill owns the process. It never writes a slide or a story itself. The stages that need judgment go to agents: `deck-narrative` for the arc, `art-director` for one visual system across the deck and a concept per slide (the designers build against it: a template is a starting grid, not the slide), `deck-designer` for the slides (one agent per chunk of up to three, a bespoke, chart or pipeline slide alone, in parallel, each continued across its own slides so cross-slide decisions hold), then three reviewers together once the slides exist: `brand-audit`, `design-crit`, and `blind-crit`, which sees only the rendered images and says what each slide seems to claim, so the orchestrator can set that beside the brief. A motion deck adds `motion-director` for slides whose point is told by a visual or an order (a chart, a diagram, a timeline, a KPI row, a table) and `motion-crit`, which judges frozen frames. Everything that can be measured is measured by a script, not judged by an agent.
 
 The gates are hooks, so compliance is not something anyone has to remember to run:
 
@@ -150,7 +150,7 @@ Be honest about the effort. Colours and fonts are an afternoon. Templates are th
 
 ## The review round
 
-Before export, the deck opens as a review page. You click an element and say what to change, or drag it, resize it, retype it yourself. Both land in `annotations.json`. The refine step turns comments into edits, re-runs the checks on the touched slides, and regenerates the page, until nothing is open and you say so. The export gate reads the same file, so a forgotten comment is a blocked export, not a surprise in the PDF.
+Before export, the deck opens as a review page. You click an element and say what to change, or drag it, resize it, retype it yourself. Both land in `annotations.json`. The refine step turns comments into edits, re-runs the checks on the touched slides, and regenerates the page, until nothing is open and you say so. ▶ Present (P) plays the assembled deck inside the review page, motion and cuts included, from the slide under review; Esc brings you back to that slide and C opens a comment on it. The export gate reads the same file, so a forgotten comment is a blocked export, not a surprise in the PDF.
 
 The same skill reviews decks nobody built with this engine: hand it a single-file HTML deck from a colleague and it renders, critiques, restyles into a pack and QAs it.
 
@@ -208,7 +208,7 @@ All of the December work shipped in 1.9.0.
 
 ### The instruments
 
-`check_motion.py` runs inside QA: end state against the static slide, a stale plan, the hero budget, one counter, the step limits, a chart split across steps, mixed directions. `check_gestures.py` lints the gesture catalogue against the runtime and, with `--deck`, a deck's plan against its budgets. `motion_harness.py` is the gate at §7b: every element every 50 ms, with `--cuts` to hold the viewer's cut still and measure near-blank time, double exposure and press-to-title in both directions, `--steps` to judge every settled step, and `--baseline` for frame hashes that do not drift between runs. `verify_offline_deck.py` and `verify_html_export.py` walk the deck with the network blocked, presenter steps included.
+`check_motion.py` runs inside QA: end state against the static slide, a stale plan, the hero budget, one counter, the step limits, a chart split across steps, mixed directions. `check_gestures.py` lints the gesture catalogue against the runtime and, with `--deck`, a deck's plan against its budgets. `motion_harness.py` is the gate at §7b: every element every 50 ms, with `--cuts` to hold the viewer's cut still and measure near-blank time, double exposure and press-to-title in both directions, `--steps` to judge every settled step, `--determinism` to prove a slide seeked forward, back and cold shows the same frames, and `--baseline` for frame hashes that do not drift between runs. It also reads the parts of a drawing (`motion_parts.py`): a row of like parts that fades in as one piece or lands all at once, a mark painted against the reading direction, one part brought in by different effects on two slides. Results are cached in `<deck>/.imprimatur-cache/`, so a re-run measures only the slides and cuts that changed (`--no-cache` measures everything). `story_score.py` reads the plan without a browser and estimates how many slides tell their point through motion, with the hold before the point and the joins across cuts. `verify_offline_deck.py` and `verify_html_export.py` walk the deck with the network blocked, presenter steps included.
 
 ## Which agents run it
 
@@ -231,24 +231,26 @@ When the roles run one after another in one session, the blind critic has read t
 
 ## Which model for which job
 
-Guidance from use, not a benchmark yet. The measurement that will back it or change it is ready: `imprimatur/conformance/MODEL-COMPARISON.md` runs the same request and pack through five model mixes (all Haiku, all Sonnet, all Opus, and the default and cheapest mixes below), several runs each, and scores the decks with the pipeline's own checks. Those runs have not been made yet, and this table will change with them. The December motion work was researched on Sonnet and Opus and built on Fable and Opus; the rest comes from building decks with the pipeline. Gemini and OpenAI columns are untested starting points, mapped by tier from each vendor's model page as of 2026-12-05.
+Guidance from use, not a benchmark yet. The measurement that will back it or change it is ready: `imprimatur/conformance/MODEL-COMPARISON.md` runs the same request and pack through five model mixes (all Haiku, all Sonnet, all Opus, and the default and cheapest mixes below), several runs each, and scores the decks with the pipeline's own checks. Those runs have not been made yet, and this table will change with them. The two critic rows are measured: on the seeded critic eval (2026-12-01 and 2026-12-20), design crit on Sonnet gave Opus's verdict on every slide, and blind crit on Sonnet kept its recall but scored bare templates a point higher, which is the bar it exists to hold. The December motion work was researched on Sonnet and Opus and built on Fable and Opus; the rest comes from building decks with the pipeline. Gemini and OpenAI columns are untested starting points, mapped by tier from each vendor's model page as of 2026-12-05.
 
 | Job | What it needs | Claude | Gemini (untested) | OpenAI (untested) |
 |---|---|---|---|---|
 | Orchestrator: intake, skeleton, routing, reading summaries | follows a long skill to the letter, keeps state across many files | Sonnet 5.5 | Gemini 4 Hydrogen | GPT-6.2 Sol |
 | Narrative and slide briefs | reasoning over the sources, a voice, the swap test | Opus 5.5; Sonnet 5.5 for a status update | Gemini 4 Neon | GPT-6.2 Astra |
+| Art direction | one visual system for the deck and a concept per slide, from the outline and the templates seen as pictures; the measured case was run on Opus | Opus 5.5 | Gemini 4 Carbon | GPT-6.2 Astra |
 | Text and card slides from a template | copies, edits in place, obeys the checks | Haiku 5.5 for plain slides, Sonnet 5.5 otherwise | Gemini 3.5 Flash-Lite, else Gemini 4 Hydrogen | GPT-6 Luna, else GPT-6.2 Sol |
 | Data slides and marked charts | every figure kept exactly, chart parts marked correctly | Sonnet 5.5 | Gemini 4 Hydrogen | GPT-6.2 Sol |
 | Bespoke SVG diagrams | spatial reasoning: geometry, connectors that miss the words | Opus 5.5; Fable 5.2 for a hero diagram that fails twice | Gemini 4 Carbon | GPT-6.2 Astra |
 | Brand audit | runs `qa.py`, a few judgment rows | Haiku 5.5 | Gemini 3.5 Flash-Lite | GPT-6 Luna |
-| Design crit and blind crit | vision, reading a slide cold, taste | Sonnet 5.5; Opus 5.5 for a pitch | Gemini 4 Neon | GPT-6.1 Terra |
+| Design crit | the brief, the plan and the slide's code against ten frameworks and the ambition row | Sonnet 5.5: measured equal to Opus on every slide in five runs ([tiering](imprimatur/skills/imprimatur/evals/stage-critic/experiments/2026-12-20-tiering/README.md)) | Gemini 4 Neon | GPT-6.1 Terra |
+| Blind crit | vision only, reading a slide cold, holding the ambition bar | Opus 5.5: Sonnet catches the same defects but passes template-filled slides Opus rejects (same measurement) | Gemini 4 Carbon | GPT-6.2 Astra |
 | Auto motion plan | nothing: a script plans it | no model | no model | no model |
 | Directed scenes | spatial and timing reasoning from a scene graph | Opus 5.5 or Fable 5.2 | Gemini 4 Carbon | GPT-6.2 Astra |
 | Motion crit | vision on frozen frames, a fixed rubric | Sonnet 5.5 | Gemini 4 Neon | GPT-6.1 Terra |
 | Review-round edits | small, exact changes | Sonnet 5.5; Haiku 5.5 for text-only fixes | Gemini 4 Hydrogen | GPT-6.2 Sol |
 | Exports | runs scripts, reads a checklist | Haiku 5.5 | Gemini 3.5 Flash-Lite | GPT-6 Luna |
 
-A sensible default is Sonnet for the session, Opus for the narrative, bespoke diagrams and directed scenes, and Haiku for the audit and the exports. The cheapest mix that still clears the gates is Sonnet for the session, the narrative and the critics, Haiku everywhere else, with no bespoke diagrams and auto motion only. Clearing the gates is not the same as a good deck: the checks catch what a rule can name, so a cheap model's slides fail on dullness, not on contrast. The gates do tell you when a model is out of its depth. A designer that cannot get its chunk green is not allowed to stop, and a slide that comes back from a second revision round still failing is the signal to move that chunk up a tier.
+A sensible default is Sonnet for the session and design crit, Opus for the narrative, bespoke diagrams, directed scenes and blind crit, and Haiku for the audit and the exports. The cheapest mix that still clears the gates is Sonnet for the session, the narrative and the critics (a softer blind crit), Haiku everywhere else, with no bespoke diagrams and auto motion only. Clearing the gates is not the same as a good deck: the checks catch what a rule can name, so a cheap model's slides fail on dullness, not on contrast. The gates do tell you when a model is out of its depth. A designer that cannot get its chunk green is not allowed to stop, and a slide that comes back from a second revision round still failing is the signal to move that chunk up a tier.
 
 Every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Two other vendors' models have run it, in the agents above: GPT-6.2 Sol in Codex, and Gemini 3.8 Flash as oh-my-pi's subagents. The checks are Python scripts that do not care which model called them, and since 1.10.0 the engine enforces the gates in every agent. The comparison holds the request, the pack and the sources fixed, runs each mix end to end, and scores it with the pipeline's own instruments: the gates passed, `qa.py` and harness findings, the blind critic's readings against the brief, the critics' scores, revision rounds, designer refusals and interventions, with time, tokens and cost beside them. What it cannot tell is taste: a mix that clears every gate can still make a dull deck.
 
@@ -270,8 +272,9 @@ Every agent ships with `model: inherit`, so the whole run uses the session's mod
 | `check_hero.py` | render | a hero image over its byte budget, a headline outside its text-safe area or without contrast under the glyphs |
 | `check_motion.py` | render, motion decks | the animated end state against the static slide, a stale spec, a plan over its budgets (hero gestures, counters, steps, one axis per slide) |
 | `check_gestures.py` | release; `--deck` for one deck | the gesture catalogue against the runtime, a deck's use against its budgets |
-| `motion_harness.py` | §7b, motion decks | every element every 50 ms against the resting slide; `--cuts` and `--steps` measure the cuts and the presenter steps |
+| `motion_harness.py` | §7b, motion decks | every element every 50 ms against the resting slide; `--cuts` and `--steps` measure the cuts and the presenter steps, `--determinism` a timeline that differs between seeks; the parts of a drawing faded in as one, landed all at once or painted against reading order |
 | `check_paint.py` | render | a paint reference that does not resolve |
+| `ambition_score.py` | `check deck`, once the deck has its art direction | a slide that is its template with the words changed: its own drawing's share of the ink, how much of its DOM is the template's, and for a text slide whether it has a visual device; more than a third of such slides fails the deck |
 | `plan_check.py` | before any designer runs | the locked design plan against the variance dial (no deck of identical bullet cards), a deck with no idea, anchor or swap test, a run of slides on one surface |
 | `blind_crit.py` | before the blind critic runs | renders that are blank, duplicated, stale or the wrong size; it also derives the blind verdict by rule |
 | `fact_record.py` | review round, export | a title, figure or name lost or changed without its own reason |
@@ -294,7 +297,8 @@ imprimatur/                      the engine (MIT)
 ├── skills/svg-reconstruct/      parametric geometry for every bespoke SVG
 ├── pipeline.json                one manifest: roles, steps, gates, skills, hook bindings
 ├── roles/                       the briefs: source-extract, deck-narrative, deck-designer,
-│                                brand-audit, design-crit, blind-crit, motion-director, motion-crit
+│                                brand-audit, design-crit, blind-crit, motion-director, motion-crit,
+│                                art-director
 ├── adapters/                    per agent: how roles, tools and hooks map onto it (Claude Code,
 │                                Codex, oh-my-pi, Pi)
 ├── agents/                      generated from roles/ by the adapter (with hooks/hooks.json)
@@ -318,6 +322,8 @@ imprimatur/scripts/validate_all.sh --fast   # no browser stages
 ```
 
 Skill structure, the brand firewall, WCAG contrast, canvas bounds, every hook's tests, the export unit tests, the pack acceptance test, the export-gate smoke test. It is green against any of the three packs.
+
+To compare finished decks before and after a change, `python3 imprimatur/scripts/deck_scorecard.py <deck> [<deck> …]` prints one row per deck: slides that tell their point, holds of at least 0.3 s, joined cuts, bare-template slides, blind-crit rounds, open owner comments and the tokens `compare.py collect --record` wrote. `--times` adds how long the checks take with every cache off; `--history runs.json --md table.md` appends the run and rewrites the table of every run, oldest first.
 
 The images in this file are derived, not drawn: `docs/readme/build_visuals.py` renders them from the packs, `docs/readme/build_pipeline_svg.py` draws the diagram. Re-run both after a template changes.
 

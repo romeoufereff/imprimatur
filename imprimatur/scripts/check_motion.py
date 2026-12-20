@@ -32,6 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 import choreograph  # noqa: E402
 
 MARK = 'id="imprimatur-motion"'
@@ -161,30 +162,32 @@ def plan_findings(spec, deck_dir=None):
     mixed = choreograph.slide_axis_findings(spec)
     out += [f"{why} (re-run choreograph.py --files {name})" for why in mixed]
     out += choreograph.carry_findings(spec)
-    man = os.path.join(deck_dir, "motion", "motion.json") if deck_dir else None
-    if man and os.path.isfile(man) and not mixed:
-        try:
-            why = choreograph.axis_findings(json.load(open(man, encoding="utf-8"))).get(name)
-        except (OSError, ValueError):
-            why = None
-        if why:
-            out.append(why)
-    if man and os.path.isfile(man):
-        try:
-            why = choreograph.hero_findings(json.load(open(man, encoding="utf-8"))).get(name)
-        except (OSError, ValueError):
-            why = None
-        if why and not any(why.split(" — ")[0] in o for o in out) and "transforms text" not in why:
-            out.append(why)
+    deck = deck_findings(deck_dir, name)
+    if deck["axis"] and not mixed:
+        out.append(deck["axis"])
+    why = deck["hero"]
+    if why and not any(why.split(" — ")[0] in o for o in out) and "transforms text" not in why:
+        out.append(why)
     own = choreograph.slide_step_findings(spec)
     out += own
-    if man and os.path.isfile(man) and not own:
+    if deck["step"] and not own:
+        out.append(deck["step"])
+    return out
+
+
+def deck_findings(deck_dir, name):
+    """What the deck's plan (<deck>/motion/motion.json) says about this one slide: its axis-streak,
+    hero-budget and step-budget findings (None each when there is none or no manifest). The only part
+    of motion.json the motion check reads — render_checks' cache keys the motion check on it."""
+    out = {"axis": None, "hero": None, "step": None}
+    man = os.path.join(deck_dir, "motion", "motion.json") if deck_dir else None
+    if not (man and os.path.isfile(man)):
+        return out
+    for k, fn in (("axis", choreograph.axis_findings), ("hero", choreograph.hero_findings), ("step", choreograph.step_findings)):
         try:
-            why = choreograph.step_findings(json.load(open(man, encoding="utf-8"))).get(name)
+            out[k] = fn(json.load(open(man, encoding="utf-8"))).get(name)
         except (OSError, ValueError):
-            why = None
-        if why:
-            out.append(why)
+            out[k] = None
     return out
 
 
@@ -196,9 +199,7 @@ def analyze_page(page, ds, path):
     process-flow diagram's filtered shapes, which read as a motion failure)."""
     name = os.path.basename(path)
     try:
-        page.goto("file://" + os.path.abspath(path), wait_until="networkidle")
-        page.evaluate("document.fonts.ready || Promise.resolve()")
-        page.wait_for_timeout(400)
+        goto_ready(page, "file://" + os.path.abspath(path))
     except Exception as e:
         return [f"{name}: reload for the motion check failed: {e}"], {"file": name}
     html = open(path, encoding="utf-8").read()
@@ -282,9 +283,7 @@ def analyze_page(page, ds, path):
     if len(steps) > 1 and all(isinstance(x, list) for x in steps):
         info["steps"] = len(steps)
         try:
-            page.goto("file://" + os.path.abspath(path) + "?steps=1", wait_until="networkidle")
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(400)
+            goto_ready(page, "file://" + os.path.abspath(path) + "?steps=1")
             res2 = page.evaluate(END_STATE_JS)
             mae2 = _mae(a, page.query_selector("#slide").screenshot())
         except Exception as e:
@@ -326,9 +325,7 @@ def main():
             if not applies(f):
                 out[os.path.basename(f)] = {"skipped": "no motion block"}
                 continue
-            page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(400)
+            goto_ready(page, "file://" + os.path.abspath(f))
             findings, info = analyze_page(page, ds, f)
             info["findings"] = findings or []
             out[os.path.basename(f)] = info

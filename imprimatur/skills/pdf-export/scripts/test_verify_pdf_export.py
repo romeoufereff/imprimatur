@@ -144,6 +144,11 @@ def main():
             check("a real export PASSes, every page under the MAE bar",
                   rep["ok"] and len(maes) == 2 and all(m is not None and m <= 1.0 for m in maes),
                   json.dumps(rep["fails"]) + f" maes={maes}")
+            check("the verify compares each page with the picture the export kept (no second render)",
+                  [r.get("ref") for r in rep["rows"]] == ["export", "export"], json.dumps(rep["rows"]))
+            fresh = v.verify(deck, out, log=lambda *_: None, fresh=True)
+            check("--fresh-render renders every page again, and the export still PASSes",
+                  fresh["ok"] and [r.get("ref") for r in fresh["rows"]] == ["fresh", "fresh"], json.dumps(fresh["fails"]))
 
             from pypdf import PdfReader, PdfWriter
             w = PdfWriter()
@@ -166,6 +171,8 @@ def main():
             check("a slide edited after the export: FAIL on its own page only",
                   not rep["ok"] and len(rep["fails"]) == 1 and rep["fails"][0].startswith("page 2 (02-beta.html): MAE"),
                   json.dumps(rep["fails"]))
+            check("… its page alone is rendered fresh; the unchanged one keeps the export's picture",
+                  [r.get("ref") for r in rep["rows"]] == ["export", "fresh"], json.dumps(rep["rows"]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -10,6 +10,9 @@ This test drives both on a scratch deck built from the active pack's own cover t
   audits    --begin, no change → pass (labelled not isolated when asked); a slide edited in
             between → FAIL, naming the slide; one routed to a designer after --begin and logged
             `revised` → pass, reported as routed (an unlogged edit beside it still FAILs)
+            --slides (one chunk's window, the streamed brand audit): another chunk's slide
+            changing meanwhile is not its concern; its own slide edited unlogged FAILs; the
+            deck's end check fails while any chunk window is failed or still running
   assembly  no index.html → FAIL
   review    nothing on record → FAIL; review.offered → pass
   export    each strict condition refuses on its own: a slide not approved, no QA pass, a
@@ -19,11 +22,14 @@ This test drives both on a scratch deck built from the active pack's own cover t
   pack      once fingerprinted, a pack file edited, added or removed makes every check and the
             door refuse, naming the file; `imprimatur next` says BLOCKED; the user's
             `--record pack-accepted` takes the fingerprint again and the checks pass
-  no hooks  batch_convert.py, html2pptx.py, build_pptx.py and export_html.py, run directly on
+  no hooks  batch_convert.py, html2pptx.py, build_pptx.py, export_html.py and export_video.py, run directly on
             an unreviewed deck, each exit 2 before doing anything; on a deck whose state file
             is unreadable (the door cannot run) they refuse too: fail closed
   hook      hooks/export_gate.py lets that unreadable deck through (fail open) — the exporter
             is the one that refuses
+  apply_fix a fix that adds markup, or whose text is not on its line, is refused with nothing
+            changed; one that breaks the static rules is reverted byte for byte; a mechanical
+            fix is applied, re-checked (qa.py, browser) and logged revised
 
 Usage:  python3 scripts/test_gates.py [--no-browser]     (--no-browser skips chunk and deck)
 """
@@ -37,6 +43,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _paths  # noqa: E402
+import gates  # noqa: E402
 
 PLUGIN = _paths.plugin_root(__file__)
 PY = sys.executable
@@ -47,6 +54,7 @@ EXPORTERS = {
     "html2pptx.py": ["skills/pptx-export/scripts/html2pptx.py", "--deck-dir", "{d}", "--output", "{d}/x.pptx"],
     "build_pptx.py": ["skills/pptx-export/scripts/build_pptx.py", "{d}/.pptx-ir/01.json", "--output", "{d}/x.pptx"],
     "export_html.py": ["skills/html-export/scripts/export_html.py", "--deck-dir", "{d}", "--output", "{d}/x.html"],
+    "export_video.py": ["skills/html-export/scripts/export_video.py", "{d}", "--out", "{d}/x.mp4"],
 }
 
 results = []
@@ -198,6 +206,38 @@ def main():
         check("audits: a hand-edited log row alone does not clear an edit that was never logged as revised",
               rc == 1, r)
 
+        # audits per chunk: the brand audit streamed while other chunks are still being designed
+        d = new_deck("audits-chunks")
+        shutil.copy(os.path.join(d, "01-cover.html"), os.path.join(d, "02-next.html"))
+        state(d, slides=[{"n": 1, "file": "01-cover.html", "status": "written"},
+                         {"n": 2, "file": "02-next.html", "status": "pending"}])
+        rc, r = cli("audits", "--deck-dir", d, "--begin", "--slides", "1")
+        g = json.load(open(os.path.join(d, "deck-state.json")))["gates"]
+        check("audits --slides: the start is recorded as the chunk's own window", rc == 0 and "audits:1-1" in g
+              and "audits" not in g, (r, list(g)))
+        open(os.path.join(d, "02-next.html"), "a").write("<!-- chunk 2 still designing -->")
+        rc, r = cli("audits", "--deck-dir", d, "--slides", "1")
+        check("audits --slides: a slide of another chunk changing meanwhile is not this window's → pass", rc == 0, r)
+        cli("audits", "--deck-dir", d, "--begin", "--slides", "2")
+        open(os.path.join(d, "02-next.html"), "a").write("<!-- the chunk's auditor wrote this -->")
+        rc, r = cli("audits", "--deck-dir", d, "--slides", "2")
+        check("audits --slides: a slide of its own chunk changed with no revision logged FAILs, naming it",
+              rc == 1 and any("02-next.html" in p and "audit role" in p for p in r["problems"]), r)
+        cli("audits", "--deck-dir", d, "--begin")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: the deck's end check fails while a chunk window failed, naming the chunk",
+              rc == 1 and any("slides 2-2" in p and "failed" in p for p in r["problems"]), r)
+        cli("audits", "--deck-dir", d, "--begin", "--slides", "2")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: … and while a chunk window is still running", rc == 1
+              and any("slides 2-2" in p and "still running" in p for p in r["problems"]), r)
+        cli("audits", "--deck-dir", d, "--slides", "2")
+        cli("audits", "--deck-dir", d, "--begin")
+        rc, r = cli("audits", "--deck-dir", d)
+        check("audits: every chunk window closed with a pass → the deck's audits pass", rc == 0, r)
+        rc, r = cli("audits", "--deck-dir", d, "--begin", "--slides", "9")
+        check("audits --slides: a slide that is not on disk is an error, nothing recorded", rc == 3, r)
+
         # assembly, review
         rc, r = cli("assembly", "--deck-dir", d)
         check("assembly: no index.html FAILs", rc == 1 and any("index.html" in p for p in r["problems"]), r)
@@ -243,6 +283,23 @@ def main():
         rc, r = cli("export", "--deck-dir", d)
         check("export: a motion deck without a harness pass FAILs",
               rc == 1 and any("motion harness" in p for p in r["problems"]), r)
+        # (2026-12-19) the motion gate is three recorded runs: a slide pass alone does not open the door
+        make_ready(d)
+        rc, r = cli("export", "--deck-dir", d)
+        ok_all = rc == 0
+        gates.record_pass(d, "motion-cuts", False)
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: all three motion runs on record pass; a failed cut run (--cuts) FAILs the door and names the run",
+              ok_all and rc == 1 and any("--cuts" in p and "failed" in p for p in r["problems"])
+              and not any("--determinism" in p for p in r["problems"]), r)
+        gates.record_pass(d, "motion-cuts", True)
+        open(os.path.join(d, "01-cover.html"), "a").write("<!-- edited after the harness -->")
+        gates.record_pass(d, "deck", True)
+        gates.record_pass(d, "motion", True)
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: an edit after the cut and determinism runs makes both stale, even with a fresh slide pass",
+              rc == 1 and any("--cuts" in p and "changed since" in p for p in r["problems"])
+              and any("--determinism" in p and "changed since" in p for p in r["problems"]), r)
 
         # pack: fixed for the deck once fingerprinted
         import gates as gates_mod
@@ -347,6 +404,34 @@ def main():
             check(f"imprimatur export {fmt}: an unreviewed deck is refused at the door (exit 2, nothing written)",
                   p.returncode == 2 and "refused at the export door" in p.stderr and set(os.listdir(d)) == before,
                   (p.returncode, p.stderr[-300:], set(os.listdir(d)) - before))
+
+        # apply_fix.py: the round's mechanical fixes by script, re-checked, or put back
+        d = new_deck("apply-fix")
+        subprocess.run([PY, os.path.join(HERE, "log_slide.py"), "--deck-dir", d, "--n", "1", "--template",
+                        os.path.splitext(os.path.basename(cover_path))[0], "--visual", "none", "--focal", "cover",
+                        "--status", "approved"], capture_output=True, text=True)
+        slide = os.path.join(d, "01-cover.html")
+        raw = open(slide, "rb").read()
+        ln = next(i + 1 for i, l in enumerate(raw.decode().split("\n")) if 'id="slide"' in l)
+        af = os.path.join(HERE, "apply_fix.py")
+
+        def fix(*a):
+            return subprocess.run([PY, af, "--deck-dir", d] + list(a), capture_output=True, text=True, timeout=600)
+        p = fix("--fix", "1", str(ln), 'id="slide"', 'id="slide"><p>x</p')
+        check("apply_fix: a fix that adds markup is not mechanical — refused, nothing changed",
+              p.returncode == 1 and "markup" in p.stdout and open(slide, "rb").read() == raw, p.stdout + p.stderr)
+        p = fix("--fix", "1", str(ln + 40), 'id="slide"', 'id="slide" ')
+        check("apply_fix: text that is not on the named line (±2) is refused, nothing changed",
+              p.returncode == 1 and "is not on line" in p.stdout and open(slide, "rb").read() == raw, p.stdout)
+        p = fix("--fix", "1", str(ln), 'id="slide"', 'id="slide" style="color:#123456"')
+        check("apply_fix: a fix that breaks the static rules is reverted byte for byte, for the designer",
+              p.returncode == 1 and "REVERTED" in p.stdout and open(slide, "rb").read() == raw, p.stdout + p.stderr)
+        if not NO_BROWSER:
+            p = fix("--fix", "01-cover.html", str(ln), 'id="slide"', 'id="slide" ')
+            row = json.load(open(os.path.join(d, "deck-state.json")))["slides"][0]
+            check("apply_fix: a mechanical fix is applied, re-checked (static, copy lint, qa.py) and logged revised",
+                  p.returncode == 0 and "fixed  01-cover.html" in p.stdout and open(slide, "rb").read() != raw
+                  and row.get("status") == "revised", p.stdout + p.stderr)
 
         # fail closed: the door cannot read the state → exporters refuse; the hook lets it pass
         d = new_deck("broken")

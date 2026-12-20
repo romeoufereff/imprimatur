@@ -75,6 +75,15 @@ Some preamble the agent should not write | with a pipe in it
 Verdict: deck-level REVISE
 """
 
+DESIGN_AMBITION = """\
+| slide | amb | verdict | top finding (framework / tell) | fix |
+|---|---|---|---|---|
+| 01 | 8 | PASS | — | — |
+| 02 | 6 | PASS | ambition 6: the template with minor craft (ambition) | build its concept |
+| 03 | 5 | REVISE | ambition 5: a template filled in (ambition) | build its concept |
+Verdict: deck-level PASS
+"""
+
 BLIND = """\
 01 | says: ACME stores should order on today's sales, not yesterday's | eye: "Same-day orders" title, top left
 02 | says: no claim; a topic title over three steps of a nightly cycle | eye: "Current situation" title
@@ -109,6 +118,15 @@ def test_design_parser():
     check("design-crit: REDESIGN maps to REVISE", m["rows"][6]["verdict"] == "REVISE", m["rows"][6])
     check("design-crit: deck-level REVISE read", m["deck"] == "REVISE", m["deck"])
     check("design-crit: an empty report parses to no rows", re_.parse_design_crit("no table here")["rows"] == {})
+    a = re_.parse_design_crit(DESIGN_AMBITION)
+    check("design-crit ambition: the amb column is read, rows and verdicts kept",
+          sorted(a["rows"]) == [1, 2, 3] and a["rows"][1]["ambition"] == 8 and a["rows"][3]["verdict"] == "REVISE", a)
+    check("design-crit ambition: a PASS row scored under 7 is REVISE (default reject, derived)",
+          a["rows"][2]["verdict"] == "REVISE" and a["rows"][2]["ambition"] == 6, a["rows"][2])
+    check("design-crit ambition: a deck mean under 7 makes the deck REVISE whatever the critic wrote",
+          a["deck"] == "REVISE" and a["ambition_mean"] == 6.33, (a["deck"], a["ambition_mean"]))
+    check("design-crit ambition: a table without the column reads as before",
+          p["rows"][1].get("ambition") is None and p.get("ambition_mean") is None and p["deck"] == "PASS", p)
 
 
 def test_design_scoring():
@@ -154,6 +172,24 @@ def test_blind():
                         "05 | recapture | the render is a dark page with no text")
     rows = re_.parse_blind_crit(rec, msgs)["rows"]
     check("blind-crit: a recapture line is flagged as recapture", rows[5]["verdict"] == "recapture", rows[5])
+    # (2026-12-19) the ambition row, as `blind_crit.py verdict` judges it
+    import re as _re
+    amb = _re.sub(r"(?m)^(0[1-8] \| says:.*)$", r"\1 | ambition: 8", BLIND)
+    rows = re_.parse_blind_crit(amb, msgs)["rows"]
+    check("blind-crit: every slide scored 8 — the verdicts are the canned report's",
+          [rows[n]["verdict"] for n in sorted(rows)] == [p["rows"][n]["verdict"] for n in sorted(p["rows"])],
+          {n: rows[n]["verdict"] for n in rows})
+    low = amb.replace("03 | says: 4.1% of fresh lines", "03 | says: 4.1% of fresh lines", 1)
+    low = _re.sub(r"(?m)^(03 \| says:.*\| )ambition: 8$", r"\1ambition: 6", low)
+    rows = re_.parse_blind_crit(low, msgs)["rows"]
+    check("blind-crit: an ambition score under 7 on a clean slide → revise, the score named",
+          rows[3]["verdict"] == "revise" and "ambition 6 < 7" in rows[3]["finding"], rows[3])
+    gap = _re.sub(r"(?m)^(03 \| says:.*) \| ambition: 8$", r"\1", amb)
+    rows = re_.parse_blind_crit(gap, msgs)["rows"]
+    check("blind-crit: in a report that scores ambition, an unscored slide → revise",
+          rows[3]["verdict"] == "revise" and "no score" in rows[3]["finding"], rows[3])
+    check("blind-crit: a report recorded before the ambition row (no scores at all) is graded as before",
+          re_.parse_blind_crit(BLIND, msgs)["rows"][3]["verdict"] == "pass")
 
 
 def test_fixture_rot():

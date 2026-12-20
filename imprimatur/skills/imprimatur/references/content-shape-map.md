@@ -1,11 +1,15 @@
 # Content-shape → layout map
 
-Used twice in the pipeline:
+Used three times in the pipeline:
 
 - **Orchestrator, phase 4a (design plan).** For every SLIDE BRIEF in `narrative-outline.md`,
   read the `Structure:` + `Visual:` lines, find the content shape below, and pick the pack
   template that provides that layout from `python3 {PLUGIN}/scripts/pack_inventory.py --deck-dir {DECK}`. Lock
   the choice in `design-decisions.md` before any designer is spawned.
+- **Motion (motion decks).** The same shapes key the story recipes in `motion.md`
+  § Story recipes — the beat order that tells each shape's point (a comparison's benchmark
+  falls first, a risk row's owner lands last). The narrative names the recipe per slide in
+  `motion-thesis.md`; the motion director stages it.
 - **Designer, only on escalation.** A designer re-maps a slide only when the locked template
   cannot hold the brief (density overflow, no focal point) — it says so in its report and
   proposes the alternative from this table; the orchestrator re-locks.

@@ -91,6 +91,30 @@ tailwind.config = {
   <div class="absolute left-[76px] top-[220px] w-[1780px]">
     <h1 class="text-acme-display text-acme-ink font-acme font-semibold leading-none">Same-day<br />orders</h1>
   </div>
+  <!-- The deck's motif: the order clock. The hand stands at 06:00, when the fresh order leaves;
+       the one filled hour, 05:00 to 06:00, is the morning's sales the order can now see. -->
+  <div class="absolute left-[1450px] top-[175px] w-[400px] h-[440px]">
+    <svg class="w-full h-full" viewBox="0 0 400 440" role="img" aria-label="A clock at 06:00, the hour before it filled: the morning the order now sees">
+      <circle cx="200" cy="190" r="176" class="fill-none stroke-acme-rule" stroke-width="18" />
+      <path d="M 200 190 L 200 356 A 166 166 0 0 0 283 333.8 Z" class="fill-acme-primary" />
+      <g class="stroke-acme-muted-soft" stroke-width="3">
+        <line x1="200" y1="32" x2="200" y2="54" />
+        <line x1="279" y1="53.2" x2="268" y2="72.2" />
+        <line x1="336.8" y1="111" x2="317.8" y2="122" />
+        <line x1="358" y1="190" x2="336" y2="190" />
+        <line x1="336.8" y1="269" x2="317.8" y2="258" />
+        <line x1="121" y1="326.8" x2="132" y2="307.8" />
+        <line x1="63.2" y1="269" x2="82.2" y2="258" />
+        <line x1="42" y1="190" x2="64" y2="190" />
+        <line x1="63.2" y1="111" x2="82.2" y2="122" />
+        <line x1="121" y1="53.2" x2="132" y2="72.2" />
+      </g>
+      <line x1="200" y1="190" x2="200" y2="306" class="stroke-acme-ink" stroke-width="7" stroke-linecap="square" />
+      <line x1="200" y1="190" x2="200" y2="74" class="stroke-acme-ink" stroke-width="4" stroke-linecap="square" />
+      <circle cx="200" cy="190" r="9" class="fill-acme-ink" />
+      <text x="200" y="420" text-anchor="middle" font-size="28" class="fill-acme-ink font-acme" font-weight="600">06:00</text>
+    </svg>
+  </div>
   <div class="absolute left-[80px] top-[820px] w-[480px]">
     <p class="text-acme-body-sm text-acme-body font-acme">For the operating committee.</p>
   </div>

@@ -35,4 +35,5 @@ def make_ready(deck, review=True, motion_pass=True):
         json.dump(state, f, indent=2)
     gates.record_pass(deck, "deck", True)
     if motion_pass and gates.motion_enabled(state):
-        gates.record_pass(deck, "motion", True)
+        for kind in gates.MOTION_RUNS:
+            gates.record_pass(deck, kind, True)

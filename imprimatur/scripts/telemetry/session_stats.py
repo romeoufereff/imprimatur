@@ -36,6 +36,19 @@ carrying `agentType` + `description`), reports:
                    (Edit payloads, Bash commands) — the honest answer to "is the output
                    cost in words or in HTML?"
 
+Usage is counted once per API message. The agent writes one response as several records (one
+per content block), each repeating the message id and the same usage; until 2026-12 this
+script summed every record, so a split message counted two or three times. Now, as the token
+audit's agg.py did: one turn and one usage per message id.
+
+  usage            fresh_in · cache_write · cache_read · out, and cost_eq: input-token units
+                   (fresh ×1, cache write ×1.25, cache read ×0.1, output ×5), so shares of the
+                   bill compare without a price list
+  by_kind          the same per role kind (main, deck-designer, …) with each kind's share
+  by_phase         cost_eq per pipeline phase, main session and roles apart: each message is
+                   placed by its time in the windows the main session opens (a role started,
+                   or plan_check / assemble_deck / choreograph / build_review / an exporter run)
+
 Plus a phase timeline derived from `Agent` spawns in the main transcript:
 narrative → design (first designer spawn → last designer chunk end before the
 audits) → audit (spawn → last auditor end), and the pipeline minutes from the
@@ -57,6 +70,90 @@ SLIDE_RE = re.compile(r"^\d{2}-[\w.-]*\.html$")
 STATIC_RE = re.compile(r"\bSTATIC (?:PASS|FAIL|SKIP)\b")
 IMAGE_EXT_RE = re.compile(r"\.(?:png|jpe?g|gif|webp)$", re.I)
 BIG_TEXT_CHARS = 80_000  # ≈ 20 K tokens
+
+# Cost-equivalent units: input-token prices, so a row's share of the bill can be compared
+# without a price list (fresh input ×1, cache write ×1.25, cache read ×0.1, output ×5).
+WEIGHTS = {"input_tokens": 1.0, "cache_creation_input_tokens": 1.25,
+           "cache_read_input_tokens": 0.1, "output_tokens": 5.0}
+
+# The pipeline's phases in order, and the first sign of each in the main transcript: a role
+# started, or a script run. A phase only ever moves forward; revisions after the audits stay in
+# "audits+revisions", as the phase-boundary sessions (pipeline.json → boundaries) split them.
+PHASES = ("intake", "narrative", "plan", "design", "audits+revisions", "assembly", "motion",
+          "review", "export")
+ROLE_PHASE = (("deck-narrative", "narrative"), ("deck-designer", "design"), ("brand-audit", "audits+revisions"),
+              ("design-crit", "audits+revisions"), ("blind-crit", "audits+revisions"),
+              ("motion-director", "motion"), ("motion-crit", "motion"))
+SCRIPT_PHASE = ((r"\bplan_check\.py\b|\bcheck plan\b", "plan"), (r"\bassemble_deck\.py\b", "assembly"),
+                (r"\bchoreograph\.py\b", "motion"), (r"\bbuild_review\.py\b", "review"),
+                (r"\bbatch_convert\.py\b|\bhtml2pptx\.py\b|\bexport_html\.py\b|\bimprimatur\S*\s+export\b",
+                 "export"))
+
+
+def usage_units(u):
+    """Token sums plus the cost-equivalent units they come to."""
+    out = {"fresh_in": u.get("input_tokens", 0), "cache_write": u.get("cache_creation_input_tokens", 0),
+           "cache_read": u.get("cache_read_input_tokens", 0), "out": u.get("output_tokens", 0)}
+    out["cost_eq"] = round(sum(WEIGHTS[k] * (u.get(k, 0) or 0) for k in WEIGHTS))
+    return out
+
+
+def phase_of(name, inp):
+    """The phase a main-session call starts, or None."""
+    if name in ("Agent", "Task"):
+        kind = str(inp.get("subagent_type") or "")
+        return next((p for role, p in ROLE_PHASE if role in kind), None)
+    if name == "Bash":
+        cmd = str(inp.get("command", ""))
+        return next((p for rx, p in SCRIPT_PHASE if re.search(rx, cmd)), None)
+    return None
+
+
+def phase_windows(marks):
+    """[(start, phase)] from a transcript's marks, in time order. A phase moves forward only (a
+    designer started after the audits is a revision, still "audits+revisions"), except that a
+    narrative or plan mark once assembly was reached starts the next deck version over."""
+    out, reached = [], -1
+    restart = PHASES.index("assembly")
+    for t, p in sorted(marks, key=lambda m: m[0]):
+        i = PHASES.index(p)
+        if i > reached or (p in ("narrative", "plan") and reached >= restart):
+            out.append((t, p))
+            reached = i
+    return out
+
+
+def split_by_phase(rows):
+    """Cost-equivalent units per phase, main session and roles apart, each message placed by its
+    time in the windows the main session's marks open."""
+    wins = phase_windows([(ts(t), p) for t, p in rows[0].get("phase_marks", []) if ts(t)])
+    split = {p: {"main": 0.0, "roles": 0.0} for p in PHASES}
+    for i, r in enumerate(rows):
+        side = "main" if i == 0 else "roles"
+        for t, u in r.get("_messages", []):
+            phase = "intake"
+            for start, p in wins:
+                if t and t >= start:
+                    phase = p
+            split[phase][side] += sum(WEIGHTS[k] * (u.get(k, 0) or 0) for k in WEIGHTS)
+    return {p: {k: round(v) for k, v in s.items()} for p, s in split.items() if s["main"] or s["roles"]}
+
+
+def split_by_kind(rows):
+    """Usage and cost-equivalent units per role kind (main, deck-designer, …), with each kind's share."""
+    acc = {}
+    for r in rows:
+        k = r["kind"]
+        a = acc.setdefault(k, {"n": 0, "turns": 0, "fresh_in": 0, "cache_write": 0, "cache_read": 0,
+                               "out": 0, "cost_eq": 0})
+        a["n"] += 1
+        a["turns"] += r["turns"]
+        for f in ("fresh_in", "cache_write", "cache_read", "out", "cost_eq"):
+            a[f] += r["usage"][f]
+    total = sum(a["cost_eq"] for a in acc.values()) or 1
+    for a in acc.values():
+        a["share_pct"] = round(100 * a["cost_eq"] / total, 1)
+    return dict(sorted(acc.items(), key=lambda kv: -kv[1]["cost_eq"]))
 
 
 def ts(s):
@@ -119,6 +216,8 @@ def analyze_transcript(path, is_main=False):
     sendmessage_bytes = 0
     flags = {"main_wrote_slide": 0, "main_read_image": 0, "main_wrote_outline": 0,
              "validate_by_hand": 0, "qa_runs": 0, "legacy_hook": 0}
+    by_message = {}       # message id → (usage, time): de-duplicated, as the 2026-12 audit's agg.py does
+    phase_marks = []      # (time, phase) — the first sign of each phase in this transcript
 
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -151,15 +250,14 @@ def analyze_transcript(path, is_main=False):
             content = msg.get("content")
 
             if rtype == "assistant":
-                turns += 1
-                if spans:
-                    spans[-1]["turns"] += 1
-                u = msg.get("usage") or {}
-                for k in usage_sum:
-                    usage_sum[k] += u.get(k, 0) or 0
-                ctx = (u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
-                       + u.get("cache_read_input_tokens", 0))
-                ctx_peak = max(ctx_peak, ctx)
+                # One API response is written as several records (one per content block),
+                # each carrying the same message id and the same usage: count it once.
+                mid = msg.get("id") or f"_record{len(by_message)}"
+                if mid not in by_message:
+                    turns += 1
+                    if spans:
+                        spans[-1]["turns"] += 1
+                by_message[mid] = (msg.get("usage") or {}, t)   # the last record's usage wins
                 if not isinstance(content, list):
                     continue
                 turn_text = 0
@@ -175,6 +273,9 @@ def analyze_transcript(path, is_main=False):
                     tool_calls += 1
                     name = block.get("name")
                     inp = block.get("input") or {}
+                    mark = phase_of(name, inp)
+                    if mark and t:
+                        phase_marks.append((t, mark))
                     try:
                         out_tool_chars += len(json.dumps(inp, ensure_ascii=False))
                     except Exception:
@@ -259,10 +360,19 @@ def analyze_transcript(path, is_main=False):
     # the last slide's share, so it is not corrected for.
     template_spans = [s for s in spans if not s["bespoke"]]
     bespoke_spans = [s for s in spans if s["bespoke"]]
+    for u, _ in by_message.values():
+        for k in usage_sum:
+            usage_sum[k] += u.get(k, 0) or 0
+        ctx_peak = max(ctx_peak, (u.get("input_tokens", 0) or 0) + (u.get("cache_creation_input_tokens", 0) or 0)
+                       + (u.get("cache_read_input_tokens", 0) or 0))
+    usage = usage_units(usage_sum)
 
     return {
         "turns": turns,
         "tool_calls": tool_calls,
+        "usage": usage,
+        "_messages": [(t, u) for u, t in by_message.values()],
+        "phase_marks": [(t.isoformat(), p) for t, p in phase_marks],
         "output_tok": usage_sum["output_tokens"],
         "cache_read_tok": usage_sum["cache_read_input_tokens"],
         "cache_creation_tok": usage_sum["cache_creation_input_tokens"],
@@ -349,12 +459,16 @@ def main():
         stats["path"] = path
         rows.append(stats)
     phases = phase_timeline(rows)
+    by_kind = split_by_kind(rows)
+    by_phase = split_by_phase(rows)
+    for r in rows:
+        r.pop("_messages", None)
 
     if args.json:
         for r in rows:
             r["spawns"] = [{**s, "t": s["t"].isoformat()} for s in r.get("spawns", [])]
-        print(json.dumps({"session": main_path, "phases": phases, "agents": rows},
-                         indent=2, ensure_ascii=False))
+        print(json.dumps({"session": main_path, "phases": phases, "by_kind": by_kind,
+                          "by_phase": by_phase, "agents": rows}, indent=2, ensure_ascii=False))
         return
 
     print(f"session: {main_path}")
@@ -385,6 +499,21 @@ def main():
     print(f"agents: validate_by_hand={agents_validate} "
           f"images={sum(r['images'] for r in rows[1:])}")
     print(f"phases: {json.dumps(phases)}")
+
+    total = sum(a["cost_eq"] for a in by_kind.values()) or 1
+    print()
+    print("cost by kind (input-token units: fresh ×1, cache write ×1.25, cache read ×0.1, output ×5)")
+    print(f"{'kind':30s} {'n':>3s} {'turns':>6s} {'fresh':>9s} {'c_write':>10s} {'c_read':>11s} "
+          f"{'out':>8s} {'cost_eq':>11s} {'share':>6s}")
+    for k, a in by_kind.items():
+        print(f"{k:30.30s} {a['n']:3d} {a['turns']:6d} {a['fresh_in']:9d} {a['cache_write']:10d} "
+              f"{a['cache_read']:11d} {a['out']:8d} {a['cost_eq']:11d} {a['share_pct']:5.1f}%")
+    print(f"{'TOTAL':30s} {'':3s} {'':6s} {'':9s} {'':10s} {'':11s} {'':8s} {total:11d}")
+    print()
+    print("cost by phase (main session · roles)")
+    for p, s in by_phase.items():
+        both = s["main"] + s["roles"]
+        print(f"  {p:18s} {s['main']:11d} · {s['roles']:11d}   {100 * both / total:5.1f}%")
 
 
 if __name__ == "__main__":

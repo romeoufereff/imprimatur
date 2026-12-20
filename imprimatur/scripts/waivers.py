@@ -15,11 +15,14 @@ record, specific to one finding, with its reason, and every gate prints it.
   check   the finding's id, as qa.py / check_copy.py print it (copy.banned, linebreak.straggler,
           collision, contrast, static.palette, …); or a blind-crit finding the evidence
           contradicts: `blind.major` (target: a piece of the major finding's text) or
-          `blind.mismatch` (target: a piece of the critic's "says:" reading). Only
+          `blind.mismatch` (target: a piece of the critic's "says:" reading) or
+          `blind.ambition` (target: a piece of "ambition N < 7"). Only
           `blind_crit.py verdict` reads the blind.* waivers; the gates read the rest, except
           `plan.cadence` (a storyline fixed in advance with no room for a breather; target:
           a piece of that violation, e.g. "5 consecutive non-breather slides starting at slide
-          03"; slide "deck"), which only `plan_check.py` reads
+          03"; slide "deck"), which only `plan_check.py` reads, and `ambition.bare` (a slide
+          the owner keeps as its template, e.g. a cover; target: "bare template"), which only
+          `ambition_score.py` reads
   slide   the slide file (or its NN number); "deck" for a deck-level finding (copy.device.*)
   target  a piece of the finding's text (≥ 3 characters, case-insensitive) that matches exactly
           ONE finding of that check on that slide. A target that matches several is ignored and
@@ -216,7 +219,7 @@ def _is_floor(check, floor):
 
 # Families only one caller can judge: blind_crit.py verdict reads blind.*, plan_check.py reads
 # plan.*. Every other caller skips them, so they are not reported stale where they cannot match.
-FAMILIES = ("blind", "plan")
+FAMILIES = ("blind", "plan", "ambition")
 
 
 def apply(deck_dir, ds, findings, scope=None, whole_deck=True, family=None):

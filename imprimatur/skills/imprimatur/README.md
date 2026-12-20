@@ -150,7 +150,7 @@ grep -rn -i "yourbrand" . --exclude-dir=design-system --exclude-dir=evals
 |---|---|
 | [`design-system`](design-system/SKILL.md) | The swappable brand pack — tokens, template library, typography, SVG/chart rules. Not a workflow step; every other skill reads it. |
 | [`deck-narrative`](deck-narrative/SKILL.md) | Story strategist — Pyramid/S-curve/SCQA framing, slide-by-slide visual concept briefs |
-| [`deck-designer`](deck-designer/SKILL.md) | Generates each slide by byte-copying a pack template (`new_slide.py`) and editing content — one chunk of ≤ 5 slides per agent, chunks in parallel |
+| [`deck-designer`](deck-designer/SKILL.md) | Generates each slide by byte-copying a pack template (`new_slide.py`) and editing content — one chunk of ≤ 3 slides (a bespoke, chart or pipeline slide alone) per agent, chunks in parallel |
 | [`brand-audit`](brand-audit/SKILL.md) | Compliance: consumes the whole-deck `qa.py --json` once, then the judgment rows (logo, eyebrow, acronyms, gradient contrast) |
 | [`design-crit`](design-crit/SKILL.md) | Principles-based design review (hierarchy, whitespace, assertion-evidence, anti-slop tells) + deck-level verdict from `plan_check.py` |
 | *(HTML preview)* | Orchestrator §8, inline — `http.server` over the deck folder plus one whole-deck `qa.py --json` |
@@ -191,6 +191,12 @@ export gate's allow/block cases; run `pytest hooks/ -q` after touching any of th
 See `INSTALL.md` at the repository root, and the agent's adapter under `adapters/<agent>/`.
 Without an adapter the skills still work: record `--set-runner sequential` at intake and the
 pipeline runs its role briefs one after another, gated by the engine.
+
+**Run lean.** A deck session re-reads on every turn whatever it loaded at the start: other
+servers, other plugins, the skill listing. Measured, deck sessions started at 70–94 K tokens of
+which imprimatur was 6–7 K. Start deck sessions with only what a deck uses (`INSTALL.md` § 6
+gives the commands per agent); `imprimatur doctor` warns when this session's first turn was
+over 40 K, where it can find the session log.
 
 ## Dependencies
 

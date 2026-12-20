@@ -41,16 +41,23 @@ THE VERDICT RULE (the word is derived, never felt; the orchestrator reports it v
                           the message carries a figure and the reading carries none of them
                           (not on a cover, closing or divider slide: its line is a title, a date or
                           a section name, not a claim — the orchestrator can still flag one by hand)
+                          — or its ambition score is under 7 (5 a template filled in, 6 the
+                          template with minor craft, 7 solid professional bespoke, 8 agency, 9 award
+                          shortlist), or it has none (an unscored slide is not passed). A deck mean
+                          under 7 needs a slide under 7, so the per-slide rule covers it; the mean
+                          is printed
                pass       otherwise
   re-check     recapture  as above
                revise     any earlier finding scored partial or unresolved, or missing from the
                           re-check report (unscored = unresolved), any major regression, or any
-                          mismatch still standing
+                          mismatch still standing; an ambition finding is re-scored from the
+                          number on its `F3 — 05 | ambition: N` line (≥ 7 resolved), else from
+                          the critic's resolved / partial / unresolved
                pass       otherwise — and a pass covers the scored findings, not the whole deck
   A critic whose own VERDICT line differs from the rule's is overruled, and the output says so.
 
 Report shapes the parser reads (one slide per line, findings indented under it):
-  03 | says: <one sentence> | eye: <what the eye lands on first>
+  03 | says: <one sentence> | eye: <what the eye lands on first> | ambition: <1–10>
      M <major finding> (framework / tell)
      m <minor finding>
   04 | recapture | <what is wrong with the render>
@@ -374,11 +381,16 @@ def cmd_evidence(args):
 
 # ── the report and the verdict rule ─────────────────────────────────────────
 
-SLIDE_LINE = re.compile(r"^\s*(?:(F\d+)\s*[—–-]\s*)?(\d{1,3})\s*\|\s*(.+)$", re.I)
+# A finding to score is F<n> (from the first pass) or R<n> (a major regression carried into the next
+# round, its id given in that round's findings.md): a score or a re-read line takes either.
+SLIDE_LINE = re.compile(r"^\s*(?:([FR]\d+)\s*[—–-]\s*)?(\d{1,3})\s*\|\s*(.+)$", re.I)
 FINDING_LINE = re.compile(r"^\s+([Mm])\s+(.+)$")
-SCORE_LINE = re.compile(r"^\s*(F\d+)\s+(resolved|partial|unresolved)\b\s*\|?\s*(.*)$", re.I)
+SCORE_LINE = re.compile(r"^\s*([FR]\d+)\s+(resolved|partial|unresolved)\b\s*\|?\s*(.*)$", re.I)
 REGRESSION_LINE = re.compile(r"^\s*R\d+\s+(\d{1,3})\s+([Mm])\s+(.+)$")
 VERDICT_LINE = re.compile(r"^\s*VERDICT\s*:\s*(\w+)", re.I | re.M)
+AMBITION_PART = re.compile(r"^\s*ambition\s*:?\s*(\d{1,2})\b", re.I)
+AMBITION_MIN = 7      # 5 a template filled in · 6 minor craft · 7 solid bespoke · 8 agency · 9 award shortlist
+AMBITION_WORDS = {5: "a template filled in", 6: "the template with minor craft"}
 
 
 def parse_report(text):
@@ -398,7 +410,7 @@ def parse_report(text):
         if m:
             n = int(m.group(2))
             parts = [p.strip() for p in m.group(3).split("|")]
-            entry = {"says": None, "eye": None, "recapture": None, "findings": [],
+            entry = {"says": None, "eye": None, "recapture": None, "findings": [], "ambition": None,
                      "finding": m.group(1).upper() if m.group(1) else None}
             for part in parts:
                 low = part.lower()
@@ -406,6 +418,9 @@ def parse_report(text):
                     entry["says"] = part[5:].strip()
                 elif low.startswith("eye:"):
                     entry["eye"] = part[4:].strip()
+                elif low.startswith("ambition"):
+                    a = AMBITION_PART.match(part)
+                    entry["ambition"] = int(a.group(1)) if a else None
                 elif low.startswith("recapture"):
                     entry["recapture"] = part[9:].strip(" :—-") or "recapture"
             if entry["recapture"] is None and len(parts) > 1 and parts[0].lower() == "recapture":
@@ -601,7 +616,7 @@ def cmd_verdict(args):
     lines, recap, revise_slides = [], [], {}
     if not evidence_ok:
         recap.append("evidence gate failed (evidence.json)")
-    mismatches = []
+    mismatches, scored = [], []
     for n, e in sorted(rep["slides"].items()):
         if e["recapture"]:
             recap.append(f"{n:02d}: {e['recapture']}")
@@ -627,6 +642,16 @@ def cmd_verdict(args):
         majors = [t for s, t in e["findings"] if s == "M"]
         if majors:
             revise_slides.setdefault(n, []).extend(majors)
+        if not args.recheck:
+            amb = e.get("ambition")
+            if amb is None:
+                revise_slides.setdefault(n, []).append(
+                    "ambition: no score (the slide line must end `| ambition: N`, 1–10) — an unscored slide is not passed")
+            else:
+                scored.append(amb)
+                if amb < AMBITION_MIN:
+                    revise_slides.setdefault(n, []).append(
+                        f"ambition {amb} < {AMBITION_MIN}: {AMBITION_WORDS.get(amb, 'below solid professional bespoke')}")
 
     if args.recheck:
         prev = load_findings(deck, args.round - 1)
@@ -641,6 +666,12 @@ def cmd_verdict(args):
                 # a mismatch is re-scored by comparison, not by the critic's word
                 status = "unresolved" if f["slide"] in mismatches else (
                     "resolved" if f["slide"] in rep["slides"] and rep["slides"][f["slide"]]["says"] else status)
+            elif f["kind"] == "ambition":
+                # ambition is re-scored from the new render's number (`F3 — 05 | ambition: N`), when given
+                amb = (rep["slides"].get(f["slide"]) or {}).get("ambition")
+                if amb is not None:
+                    status = "resolved" if amb >= AMBITION_MIN else "unresolved"
+                    note = f"ambition {amb}" + ("" if amb >= AMBITION_MIN else f" < {AMBITION_MIN}")
             f["status"], f["note"] = status, note
             if status != "resolved":
                 open_f.append(f)
@@ -648,7 +679,8 @@ def cmd_verdict(args):
         over = len(regs) > MAX_REGRESSIONS
         major_regs = [r for r in regs[:MAX_REGRESSIONS] if r[1] == "M"]
         says = lambda n: "mismatch: " + ((rep["slides"].get(n) or {}).get("says") or "")
-        items = ([{"check": "blind.mismatch" if f["kind"] == "mismatch" else "blind.major", "slide": f["slide"],
+        items = ([{"check": {"mismatch": "blind.mismatch", "ambition": "blind.ambition"}.get(f["kind"], "blind.major"),
+                   "slide": f["slide"],
                    "text": says(f["slide"]) if f["kind"] == "mismatch" else f["text"], "ref": ("f", k)}
                   for k, f in enumerate(open_f)]
                  + [{"check": "blind.major", "slide": r[0], "text": r[2], "ref": ("r", k)} for k, r in enumerate(major_regs)]
@@ -677,7 +709,8 @@ def cmd_verdict(args):
         nxt = [f for f in open_f] + [{"id": f"R{k}", "slide": r[0], "kind": "major", "text": r[2]}
                                      for k, r in enumerate(major_regs, 1)]
     else:
-        items = [{"check": "blind.mismatch" if w.startswith("mismatch") else "blind.major", "slide": n,
+        items = [{"check": "blind.mismatch" if w.startswith("mismatch") else (
+                      "blind.ambition" if w.startswith("ambition") else "blind.major"), "slide": n,
                   "text": ("mismatch: " + (rep["slides"][n]["says"] or "")) if w.startswith("mismatch") else w,
                   "why": w} for n, why in sorted(revise_slides.items()) for w in why]
         if items:
@@ -700,6 +733,10 @@ def cmd_verdict(args):
             if any(w.startswith("mismatch") for w in why) and len(why) == 1:
                 continue
             print(f"  {n:02d} REVISE  " + "; ".join(_clip(w, 80) for w in why if not w.startswith("mismatch")))
+        if scored:
+            mean = sum(scored) / len(scored)
+            print(f"  ambition: mean {mean:.1f} over {len(scored)} slide(s)"
+                  + (f" — under {AMBITION_MIN}: the deck is not passed" if mean < AMBITION_MIN else ""))
         nxt = []
         k = 0
         for n, why in sorted(revise_slides.items()):
@@ -708,6 +745,9 @@ def cmd_verdict(args):
                 if w.startswith("mismatch"):
                     nxt.append({"id": f"F{k}", "slide": n, "kind": "mismatch",
                                 "text": "write what this slide says; the comparison is the orchestrator's"})
+                elif w.startswith("ambition"):
+                    nxt.append({"id": f"F{k}", "slide": n, "kind": "ambition",
+                                "text": w.split(" — ")[0] + " — score this slide's ambition again from the new render"})
                 else:
                     nxt.append({"id": f"F{k}", "slide": n, "kind": "major", "text": w})
     for r in recap:

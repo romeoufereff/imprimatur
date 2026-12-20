@@ -18,8 +18,25 @@ series it reports, per slide, the findings a viewer notices:
                         would also fail)
   SNAP AT RESTORE       the completion changes the element (a transform removed from a layer)
   BEFORE ITS CONNECTOR  a node visible before the `draw` beat that leads to it has finished
+  EMPTY CONTAINER       (2026-12-19) a box that holds words at rest — a callout, a card — shows a
+                        quarter of its own paint or more while none of its words is a quarter in,
+                        for 0.2 s or longer (an outlined callout drawing round nothing). Only a box
+                        whose words are not its own children (an SVG rect under its labels): a card
+                        brings its words with its beat, a follow-through lag included. A line is
+                        absent while its box still looks as at t = 0; paint seen in the box before
+                        the box's own beat is another element's and is not judged. Not a container:
+                        an absolutely positioned overlay <div> with no words anywhere inside it that
+                        paints only decoration — a gradient or image wash, a fill under 50 % alpha,
+                        no border (OVERLAY_JS): words under a wash are not its words
   VISIBLE FROM FRAME 0  an element some beat targets that is already at rest at t = 0 (never
                         animated: the highlighted card nobody grouped)
+  PAINTS BEFORE ITS BEAT  (2026-12) an element its beat has hidden at t = 0 (opacity, or a wipe's
+                        clip not yet open) that still puts pixels on the screen: the frame at t = 0
+                        is shot again with the element alone set to visibility: hidden, and any
+                        pixel whose grey level changes by more than 16 / 255 is paint it should not
+                        have shown (a wipe-right's clip snapped to whole pixels let a bar's first
+                        column through: a 1 px sliver before the wipe began). Measured, not
+                        computed: a clip that is zero wide by the numbers painted that column
   DEAD STRETCH          inside the build, nothing new appears for longer than --dead-max (3 s):
                         the picture's change over 0.5 s stays under max(0.05 % of the frame,
                         ¼ of the slide's median change). The deliberate hold before the point
@@ -117,6 +134,18 @@ the key press until 1.6 s after the cut ends. Per cut it reports:
                      opaque incoming stage is hidden by it). The chrome strip is left out, as for
                      ink (a page number changing from 3 to 4 is not two slides at once). A finding
                      from 0.10 s.
+  split exposure     (2026-12-19) how long neither stage owns the frame on a moving cut — both
+                     translucent (under 95 %), one displaced by 2 % of the width or more — while a
+                     text of each slide is readable SIDE BY SIDE (15 % of its contrast: beside the
+                     other text over the dark ground, not on top of it). A whip-pan that shows the
+                     quote and the incoming title at once never intersects their boxes, so double
+                     exposure reads 0 there. A finding (SPLIT EXPOSURE) from 0.03 s. Measured, not
+                     one sample (2026-12-19): a cut whose 25 ms samples show a split is sampled again
+                     every 12.5 ms from one step before the split to one after (stage states and
+                     text blocks, no screenshot), and the row is the longest fine run × 12.5 ms. At
+                     25 ms the whip the critic flagged (X/Z 6→7, the quote beside the incoming
+                     title) read 0.05 s — two samples — and one it passed 0.025 s — one sample;
+                     at 12.5 ms they read 0.0375 s and 0.0125 s (a house-pack deck, 9→10).
   press-to-title     seconds from the key press — the viewer's wait before it posts `play` included
                      — to the incoming title being LEGIBLE: the title's box in the composited frame
                      is within 10 % of the way from the paper to the resting slide (nine tenths of
@@ -173,6 +202,11 @@ alone under that line is reported as `kept_alone_s`. Each carried element gets a
   over text         longest run of samples with the travelling stand-in on top of a readable text
                     (≥ 25 % contrast, the TEXT OVERLAP intersection rule) of the arriving slide that
                     is not its own words. From 0.10 s: TRAVELLER OVER TEXT
+  late              (2026-12-19) at rest later than CARRY_SETTLE (0.75 s) after the key press, one
+                    sample of slack: CARRIED ELEMENT LATE (choreograph caps a carried move to settle in time)
+  own ground        an element that paints an opaque chip over its whole border box on both stages:
+                    the pixels at the swap are compared inside the chip (1 px in), not 2 px around
+                    it — what lies around a chip is the two slides' grounds, which the cut changes anyway
 
 and the cut reports `text_scaled` of `text_hosts` (TEXT SCALED during the cut is a finding where
 the personality does not let text scale) and `end_mae`. `--viewport WxH` measures at another
@@ -227,8 +261,21 @@ Usage:
     motion_harness.py <deck-dir> --cuts [A-B] [--cut-step 0.025] [--no-back] [--viewport WxH] [--json]
     motion_harness.py <deck-dir> --steps [NN-slug.html …]      # the stepped timelines, frame by frame
     motion_harness.py <deck-dir> --cuts --steps                # cuts with the viewer's stepping on
+    motion_harness.py <deck-dir> --determinism [NN-slug.html …]   # H7: forward = reverse = cold seek; exit 1 if not
+    … --workers N      slides, steps and cuts across N worker processes, one browser each
+                       (default min(6, CPUs)); --workers 1 runs them one after another in one browser
+
+PARALLEL (2026-12): every slide, and every cut, is measured on its own — a slide's run starts with
+its own page load, a cut's with `rest(from)` — so the slides and the cuts are shared out over worker
+processes, one browser per worker, and the report is put back together in the serial order. The
+numbers and findings are the serial run's (the JSON of both, timings stripped, was diffed equal on
+the Ostwick Water deck). A sample costs less too: the viewport is captured by Chromium's own fast
+PNG encoder (lossless — the same pixels as page.screenshot(), at about half the cost). The sample
+rate is unchanged: every number this report gives is read at the times it always was.
 """
 import argparse
+import base64
+import contextlib
 import io
 import json
 import os
@@ -236,10 +283,35 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402
+import motion_parts  # noqa: E402  (GROUP FADE, SERIES AT ONCE, AGAINST READING, PART GRAMMAR)
+import result_cache  # noqa: E402  (the per-slide and per-cut cache: <deck>/.imprimatur-cache/)
 
 FLAGS = ["--disable-blink-features=AutomationControlled", "--deterministic-mode",
          "--run-all-compositor-stages-before-draw", "--disable-threaded-animation",
          "--font-render-hinting=none", "--force-color-profile=srgb"]
+def _png(page):
+    """The viewport as PNG bytes, captured by Chromium itself with its fast PNG encoder: lossless,
+    the same pixels as page.screenshot() (diffed identical), at about half the cost per sample.
+    page.screenshot() is the fallback when the protocol session cannot be had."""
+    s = getattr(page, "_imprimatur_cdp", None)
+    if s is None:
+        try:
+            s = page.context.new_cdp_session(page)
+        except Exception:      # noqa: BLE001 — not Chromium, or no session: the plain screenshot
+            s = False
+        try:
+            setattr(page, "_imprimatur_cdp", s)
+        except Exception:      # noqa: BLE001
+            pass
+    if s:
+        try:
+            return base64.b64decode(s.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})["data"])
+        except Exception:      # noqa: BLE001
+            pass
+    return page.screenshot()
+
+
 LAND = 0.6      # MAE below which an element is "at rest"
 MOVE = 2.0      # MAE above which, after landing, it has visibly changed (a real jump measured 11–38; a token crossing a landed spoke 1.8)
 MIN_PX = 12     # ignore boxes thinner than this (hairlines measure nothing)
@@ -261,6 +333,16 @@ INK_DELTA = 24        # a pixel is ink when its grey level differs from the pape
 BLANK_SHARE = 0.001   # near-blank: ink covers under 0.10 % of the content area
 GHOST_VIS = 0.25      # a text counts as readable from a quarter of its full contrast
 GHOST_S = 0.10        # two readable texts on top of each other for this long is a double exposure
+# (2026-12-19) A split exposure: a moving cut (whip-pan) where NEITHER stage owns the frame — both
+# translucent, at least one displaced — while each slide shows a readable text, side by side (the
+# blind critic's X/Z 6→7: the quote and the incoming title both read at +0.20 s, double exposure 0,
+# because their boxes never intersect). Beside each other over the viewer's dark ground, a large
+# text reads from a lower share of its contrast than one on top of another text, hence SPLIT_VIS.
+SPLIT_VIS = 0.15      # a text beside the other slide's text reads from this share of its contrast
+SPLIT_OPAQUE = 0.95   # a stage at this opacity or more owns the frame (a push: two opaque slides side by side is the cut)
+SPLIT_MOVE = 0.02     # a stage displaced by this share of the frame width or more is moving
+SPLIT_S = 0.03        # at least this long, measured at SPLIT_FINE (three fine samples): the whip the critic flagged (X/Z 6→7) reads 0.0375 s, the one it passed (a house-pack deck, 9→10) 0.0125 s
+SPLIT_FINE = 0.0125   # s: a cut that shows a split at the --cut-step is sampled again at this step around it (2026-12-19)
 LEGIBLE = 0.10        # the title is legible when its box is within 10 % of the paper → rest distance
 CUT_TAIL = 1.6        # s sampled after the cut's own duration
 RESIDUE_MAE = 0.02    # ARRIVAL RESIDUE: the arrived screen against the slide rendered alone (0–255); a clean arrival measures 0.000
@@ -278,6 +360,7 @@ JUMP_PX = 1.0         # the carried element's box may not jump by this much (sli
 SWAP_MAE = 0.5        # … nor its pixels differ by this much (MAE 0–255 inside its box) between the two
 CROSS_S = 0.10        # the traveller on top of a readable text of the incoming slide for this long is a finding
 REST_PX = 0.5         # at rest: within this of its resting place, at full opacity
+CARRY_SETTLE = 0.75   # s after the key press: a carried element is at rest by then (choreograph.CARRY_SETTLE_S; the motion critic's rubric)
 VIEW = [1920, 1080]   # the viewport the cuts are measured at (--viewport)
 
 # A beat's elements, for every probe that reads the spec's beats. The runtime resolves each selector
@@ -297,6 +380,59 @@ BEAT_ELS = r"""
 
 def _with_els(js):
     return js.replace("/*BEAT_ELS*/", BEAT_ELS)
+
+
+PARTS_JS = _with_els(motion_parts.PARTS_JS)     # the parts of a drawing at one moment (motion_parts.py)
+
+
+# Where a `turn` with `via` sweeps (2026-12, A14): the shape swings past its rest and back on
+# purpose, so what it passes over changes after it has landed. → [{id, at, end, x, y, x2, y2}]: the
+# union of the shape's boxes at fromDeg, at rest and at via (screen px), measured on the resting
+# slide by setting the rotate for a moment and putting it back.
+TURN_SWEEPS_JS = _with_els(r"""
+() => { const m = window.__imprimaturMotion; if (!m || !m.spec) return [];
+/*BEAT_ELS*/
+  const out = [];
+  (m.spec.beats || []).forEach(b => {
+    if (b.effect !== 'turn' || typeof b.via !== 'number') return;
+    elsOf(b.sel).filter(Boolean).forEach(el => {
+      const r0 = el.style.rotate, o0 = el.style.transformOrigin, rs = [];
+      if (typeof b.origin === 'string') el.style.transformOrigin = b.origin;
+      [+b.fromDeg || 0, 0, b.via].forEach(a => { el.style.rotate = a + 'deg'; rs.push(el.getBoundingClientRect()); });
+      el.style.rotate = r0; el.style.transformOrigin = o0;
+      const at = +b.at || 0;
+      out.push({id: b.id, at, end: at + (+b.dur || 0.4) + 0.05, x: Math.min(...rs.map(r => r.left)), y: Math.min(...rs.map(r => r.top)),
+                x2: Math.max(...rs.map(r => r.right)), y2: Math.max(...rs.map(r => r.bottom))});
+    });
+  });
+  return out; }
+""")
+
+
+# Where a morph changes the picture on purpose (2026-12, H8–H12): a morph-box's box travels from its
+# state before to its state after, a keyed morph's parts move between the two states, a copy flies
+# from its source to its target, an outline is drawn round a target and taken off again. What lies
+# under that path changes while the beat runs, after it may have landed: the same exemption as a
+# turn's sweep. → [{id, at, end, x, y, x2, y2}]: the union of the boxes involved (screen px, on the
+# resting slide — the state before is authored hidden there, and still has its box), padded by the
+# outline's reach.
+MORPH_EFFECTS = ("morph-box", "morph", "copy-to", "circumscribe")
+MORPH_ZONES_JS = _with_els(r"""
+() => { const m = window.__imprimaturMotion; if (!m || !m.spec) return [];
+/*BEAT_ELS*/
+  const out = [], EFF = ['morph-box', 'morph', 'copy-to', 'circumscribe'];
+  (m.spec.beats || []).forEach(b => {
+    if (EFF.indexOf(b.effect) < 0) return;
+    const els = elsOf(b.sel, b._els).concat(b.src !== undefined ? elsOf(b.src) : []).filter(Boolean);
+    if (!els.length) return;
+    const rs = els.map(e => e.getBoundingClientRect()), pad = b.effect === 'circumscribe' ? 24 : 2;
+    const dur = +b.dur || 0.6, span = (b.effect === 'morph-box' || b.effect === 'morph') ? 0.3 + (typeof b.hold === 'number' ? b.hold : 0.6) + dur : dur;
+    const u = (m.units || {})[b.id], at = u ? u[0] : +b.at || 0;      // (stepped: where the step clock put the beat)
+    out.push({id: b.id, at, end: (u ? u[1] : at + span) + 0.05, x: Math.min(...rs.map(r => r.left)) - pad, y: Math.min(...rs.map(r => r.top)) - pad,
+              x2: Math.max(...rs.map(r => r.right)) + pad, y2: Math.max(...rs.map(r => r.bottom)) + pad});
+  });
+  return out; }
+""")
 
 
 # Text blocks at one moment: every text node's line boxes (Range rects), grouped by the nearest
@@ -338,7 +474,9 @@ TEXT_BOXES_JS = r"""
   while (tw.nextNode()) {
     const tn = tw.currentNode, txt = tn.textContent.trim();
     if (!txt || /^(script|style)$/i.test(tn.parentNode.tagName)) continue;
-    const host = tn.parentElement; const [o, clips] = seen(host);
+    const host = tn.parentElement;
+    if (host.closest('[data-motion-copy]')) continue;        // (a copy in flight, explain's copy-to: the words it carries are the source's, on their way)
+    const [o, clips] = seen(host);
     if (o < 0.05) continue;
     const rg = document.createRange(); rg.selectNodeContents(tn);
     let rects = [...rg.getClientRects()].map(r => [r.left, r.top, r.right, r.bottom]);
@@ -370,6 +508,8 @@ TARGETS_JS = _with_els(r"""
     const els = elsOf(b.sel, b._els);
     els.forEach((el, k) => add(b, el, els.length > 1 ? k : null));
     (b.onVisit || []).forEach((v, k) => { if (!v) return; const vs = elsOf(v, (b._visits || [])[k]); vs.forEach((el, j) => add({id: b.id + '.visit' + (k + 1), role: 'visit', effect: b.visitEffect || 'fade', at: b.at, dur: b.dur}, el, vs.length > 1 ? j : null)); });
+    // a trace's event annotations (H2): they fire as the line's head passes them (the runtime writes ev._at)
+    (b.events || []).forEach((ev, k) => { if (!ev || !ev.sel) return; const vs = elsOf(ev.sel, (b._events || [])[k]); vs.forEach((el, j) => add({id: b.id + '.event' + (k + 1), role: 'visit', effect: ev.effect || 'fade', at: ev._at != null ? ev._at : b.at, dur: 0.3}, el, vs.length > 1 ? j : null)); });
   });
   // everything with ink that is not chrome: a leaf no beat covers sits on stage from frame one
   const never = new Set();
@@ -383,6 +523,7 @@ TARGETS_JS = _with_els(r"""
     const ink = shape || t === 'img' || (!e.ownerSVGElement && Array.from(e.childNodes).some(n => n.nodeType === 3 && n.textContent.trim().length > 1))
       || (!e.ownerSVGElement && !e.children.length && /^(div|span)$/.test(t) && (getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)' || getComputedStyle(e).borderTopWidth !== '0px'));
     if (!ink) return;
+    if (getComputedStyle(e).visibility === 'hidden') return;     // (a morph's state before, authored hidden: no ink at rest)
     const r = e.getBoundingClientRect();
     if (r.width < 6 || r.height < 6 || r.bottom > 980 || r.width * r.height > 0.5 * 1920 * 1080 || r.right <= 0 || r.left >= 1920) return;
     if (e.closest('defs, marker, clipPath, mask')) return;
@@ -411,7 +552,8 @@ TARGETS_JS = _with_els(r"""
         && !holds(R(el), tr) && !stops.concat(pass).some(x => holds(R(el), R(x))))
       .map(({o}) => ({id: o.id, text: o.text, x: o.x, y: o.y, w: o.w, h: o.h}));
     const runs = Math.max(wps.length, alongEls.length, 1);
-    tokens.push({id: b.id, at: +b.at || 0, end: (+b.at || 0) + runs * (leg * 1.6 + dwell) + leg + 0.1 + (b.straight || alongEls.length ? 4 : 0),
+    tokens.push({id: b.id, at: +b.at || 0, end: (+b.at || 0) + (Array.isArray(b.legS) ? b.legS.reduce((s, x) => s + (+x || 0), 0) + runs * dwell : runs * (leg * 1.6 + dwell) + leg) + 0.1 + (b.straight || alongEls.length ? 4 : 0),   // (legS: the hops choreograph measured, H4)
+
                  x: Math.min(...boxes.map(r => r.left)) - hw, y: Math.min(...boxes.map(r => r.top)) - hh,
                  x2: Math.max(...boxes.map(r => r.right)) + hw, y2: Math.max(...boxes.map(r => r.bottom)) + hh, walls});
   });
@@ -454,6 +596,45 @@ HIDDEN0_JS = _with_els(r"""
 """)
 
 
+# One element of a beat set to visibility: hidden (on) or given back its own value (off), for the
+# t = 0 paint check: the frame with and without it says what it paints. → its box, or null.
+HIDE_ONE_JS = _with_els(r"""
+([id, on]) => {
+  const m = window.__imprimaturMotion; if (!m || !m.spec) return null;
+/*BEAT_ELS*/
+  const [bid, k] = id.split('#'), b = (m.spec.beats || []).find(x => x.id === bid); if (!b) return null;
+  const els = elsOf(b.sel, b._els), el = els[k ? (+k - 1) : 0]; if (!el) return null;
+  const keep = (window.__hideKeep = window.__hideKeep || new Map());
+  if (on) { keep.set(el, [el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')]); el.style.setProperty('visibility', 'hidden', 'important'); }
+  else if (keep.has(el)) { const [v, pr] = keep.get(el); if (v) el.style.setProperty('visibility', v, pr); else el.style.removeProperty('visibility'); keep.delete(el); }
+  const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height};
+}
+""")
+PAINT0_GREY = 16      # PAINTS BEFORE ITS BEAT: a pixel whose grey level changes by more than this when the element is hidden
+
+
+def paints_before(page, ids):
+    """{id: (pixels, bbox)} for each element (its beat's ids) that still paints at the current time
+    although its beat has hidden it: the frame shot with and without the element."""
+    from PIL import Image, ImageChops
+    if not ids:
+        return {}
+    base = Image.open(io.BytesIO(_png(page))).convert("L")
+    out = {}
+    for i in ids:
+        if page.evaluate(HIDE_ONE_JS, [i, True]) is None:
+            continue
+        try:
+            shot = Image.open(io.BytesIO(_png(page))).convert("L")
+        finally:
+            page.evaluate(HIDE_ONE_JS, [i, False])
+        diff = ImageChops.difference(base, shot).point(lambda v: 255 if v > PAINT0_GREY else 0)
+        box = diff.getbbox()
+        if box:
+            out[i] = (sum(1 for v in diff.crop(box).getdata() if v), box)
+    return out
+
+
 # The parts of every marked chart at one moment (choreograph's chart-* beats): opacity down the
 # ancestor chain, the ink laid down so far, and the box. Ink is a <rect>'s area, a stroke's
 # revealed length (the inline dash array the runtime writes while it draws — every dash but the
@@ -493,6 +674,14 @@ CHART_STATE_JS = _with_els(r"""
       else if (el.getTotalLength && tag !== 'text' && getComputedStyle(el).fill === 'none') { fixed = false;
         if (el.style.strokeDasharray) { const a = el.style.strokeDasharray.split(/[\s,]+/).map(parseFloat); ink = 0; for (let i = 0; i < a.length - 1; i += 2) ink += a[i] || 0; }
         else ink = strokeInk(el); }
+      // a line (or the fill under it) traced along x (motion.js traceAlongX): a clip rect that opens
+      // left to right from the box's left edge less a pad; what it lets through is the share of the
+      // width it has opened (the rect is removed at rest, so the rest measure is the whole part)
+      const tm = /url\(#(imprimatur-trace-\d+)\)/.exec(el.getAttribute('clip-path') || ''), tc = tm && document.getElementById(tm[1]);
+      const tr = tc && tc.querySelector('rect');
+      if (tr && el.getBBox) { let bb = null; try { bb = el.getBBox(); } catch (e) { bb = null; }
+        if (bb && bb.width > 0) { const pad = bb.x - (parseFloat(tr.getAttribute('x')) || 0);
+          ink *= Math.max(0, Math.min(1, ((parseFloat(tr.getAttribute('width')) || 0) - pad) / bb.width)); fixed = false; } }
       out.push({id: b.id + (sels.length > 1 ? '#' + (k + 1) : ''), role: b.role, effect: b.effect, chart: b.chart || 0, o, ink, fixed, x: r.left, y: r.top,
                 tag, text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)});
     });
@@ -556,7 +745,7 @@ TRAVEL_JS = _with_els(r"""
     if (el.hasAttribute('data-motion-token')) return;
     // (the stand-in of an element carried across the cut goes along the line that joins its two
     //  places, whatever the slide's axis: it is not an arrival of this slide, never a second axis)
-    if (el.closest('[data-motion-standin]')) return;
+    if (el.closest('[data-motion-standin], [data-motion-morph], [data-motion-copy], [data-motion-outline]')) return;     // (a morph's box: the change between two states, not an arrival)
     // (an inline top / left counts only on the spans the runtime splits a title into: a layout's own `top: 40px` is not motion)
     const st = el.style || {}, cp = st.clipPath || '', split = el.tagName === 'SPAN' && el.getAttribute('aria-hidden') === 'true' && st.position === 'relative';
     const top = split ? (parseFloat(st.top) || 0) : 0, left = split ? (parseFloat(st.left) || 0) : 0;
@@ -845,6 +1034,90 @@ def hold_windows(spec_beats, emphasis):
              float(f.get("at") or 0)) for f in focal]
 
 
+EMPTY_S = 0.2         # a box on screen with nothing in it for this long is an empty container
+EMPTY_SHOWN = 0.75    # the box shows once a quarter of its own paint is in (within this share of the way from t = 0 to rest): a frame half drawn already reads as an empty frame
+EMPTY_ABSENT = 0.25   # a text line is absent while its box still looks like t = 0: within this share of its t = 0 → rest distance
+                      # (judged against t = 0, not against rest: a line in flight beside its place is ink, not absence)
+
+
+# Beat targets that are overlays, not containers (EMPTY CONTAINER skips them): an HTML <div> laid
+# over the slide (position absolute or fixed) with no words anywhere inside it, whose paint is only
+# decoration — a background image (a gradient, a texture), or a fill under 50 % alpha — and no
+# border. A border or a solid fill draws a box round what it holds: that is a container. → {id: true}
+OVERLAY_JS = _with_els(r"""
+() => { const m = window.__imprimaturMotion; if (!m || !m.spec) return {};
+/*BEAT_ELS*/
+  const out = {};
+  const alpha = c => { const mm = /rgba?\(([^)]+)\)/.exec(c || ''); if (!mm) return 0; const v = mm[1].split(/[\s,\/]+/).filter(Boolean); return v.length > 3 ? parseFloat(v[3]) : 1; };
+  (m.spec.beats || []).forEach(b => { const els = elsOf(b.sel, b._els);
+    els.forEach((el, k) => { if (!el || el.ownerSVGElement || el.tagName.toLowerCase() !== 'div') return;
+      const cs = getComputedStyle(el);
+      if (!/^(absolute|fixed)$/.test(cs.position) || (el.textContent || '').trim()) return;
+      const border = ['Top', 'Right', 'Bottom', 'Left'].some(s => parseFloat(cs['border' + s + 'Width']) > 0 && cs['border' + s + 'Style'] !== 'none' && alpha(cs['border' + s + 'Color']) > 0);
+      const wash = cs.backgroundImage && cs.backgroundImage !== 'none', faint = alpha(cs.backgroundColor) < 0.5;
+      if (!border && (wash || faint)) out[b.id + (els.length > 1 ? '#' + (k + 1) : '')] = true; }); });
+  return out; }
+""")
+
+
+def empty_containers(targets, rest_text, frames, times, rest, overlays=None):
+    """(2026-12-19, from the blind critic: X-08's Alpha callout, a pink frame with no words in it for
+    0.3–0.7 s) A box — a beat target, `<rect>` or `<div>`, at least 60 × 60 and under 40 % of the
+    frame — that holds text at rest, whose OWN paint (its box with the text lines masked) reads
+    (EMPTY_SHOWN) while every text line inside it is still absent (EMPTY_ABSENT), for EMPTY_S or
+    longer: EMPTY CONTAINER. Pixels only, so a card that arrives whole with its words never fires."""
+    out = []
+    if not frames:
+        return out
+    lines = [{"x": r[0], "y": r[1], "w": r[2] - r[0], "h": r[3] - r[1], "t": b.get("t") or ""}
+             for b in (rest_text or {}).values() if (b.get("t") or "").strip() for r in b.get("r") or []]
+    lines = [ln for ln in lines if ln["w"] >= 4 and ln["h"] >= 4]
+    seen = set()
+    for tt in targets:
+        if tt["tag"] not in ("rect", "div") or tt["w"] < 60 or tt["h"] < 60 or tt["w"] * tt["h"] > 0.4 * 1920 * 1080:
+            continue
+        if (overlays or {}).get(tt["id"]):
+            continue                      # an overlay that paints only decoration: the words under it are not its words
+        if (tt.get("text") or "").strip():
+            continue                      # its words are its own children: they arrive with its beat (a follow-through lag is the card's own motion)
+        key = (int(tt["x"]), int(tt["y"]), int(tt["w"]), int(tt["h"]))
+        if key in seen:
+            continue
+        inside = [ln for ln in lines if ln["x"] >= tt["x"] - 1 and ln["y"] >= tt["y"] - 1
+                  and ln["x"] + ln["w"] <= tt["x"] + tt["w"] + 1 and ln["y"] + ln["h"] <= tt["y"] + tt["h"] + 1]
+        if not inside:
+            continue
+        seen.add(key)
+        ref = crop(rest, tt, inside)
+        box0 = mae(crop(frames[0], tt, inside), ref)
+        if box0 < 2 * LAND:
+            continue                      # its own paint is there from frame 0, or it has none
+        refs = [crop(rest, ln) for ln in inside]
+        zeros = [crop(frames[0], ln) for ln in inside]
+        line0 = [mae(z, r) for z, r in zip(zeros, refs)]
+        if max(line0) < 2 * LAND:
+            continue                      # its words are there from frame 0
+        bd = [mae(crop(f, tt, inside), ref) for f in frames]
+        own_at = float(tt.get("at") or 0)
+        if any(d <= EMPTY_SHOWN * box0 for d, tm in zip(bd, times) if isinstance(tm, (int, float)) and tm < own_at - 0.05):
+            continue                      # what shows in its box before its own beat is someone else's paint (a row band, a panel)
+        run, best, at = 0, 0, None
+        for i, f in enumerate(frames):
+            shown = bd[i] <= EMPTY_SHOWN * box0
+            absent = shown and all(d0 < 2 * LAND or mae(crop(f, ln), z) <= EMPTY_ABSENT * d0
+                                   for ln, z, d0 in zip(inside, zeros, line0))
+            run = run + 1 if absent else 0
+            if run > best:
+                best, at = run, times[i - run + 1]
+        step = (times[1] - times[0]) if len(times) > 1 and isinstance(times[1], (int, float)) else 0.05
+        if best * step >= EMPTY_S - 1e-9:
+            words = next((ln["t"] for ln in inside), "")
+            out.append({"kind": "EMPTY CONTAINER", "el": f"{tt['id']} {tt['role']}:{tt['effect']} <{tt['tag']}>", "t": at,
+                        "detail": f"{round(best * step, 3)} s with its box on screen and none of its words (“{words[:30]}”) in it yet — "
+                                  "bring the words with the box, or start them before the box has landed"})
+    return out
+
+
 def contained(outer, inner):
     return (inner is not outer and inner["x"] >= outer["x"] - 1 and inner["y"] >= outer["y"] - 1
             and inner["x"] + inner["w"] <= outer["x"] + outer["w"] + 1 and inner["y"] + inner["h"] <= outer["y"] + outer["h"] + 1
@@ -942,7 +1215,7 @@ def analyze_steps(page, path, rest, rest_text, paper, title, rest_boxes=None):
     → {"steps", "presses", "step_s", "findings"}; a slide without steps costs nothing but one load less."""
     from PIL import Image
     url = "file://" + os.path.abspath(path)
-    page.goto(url + "?step=1", wait_until="networkidle")
+    goto_ready(page, url + "?step=1")
     page.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
     info = page.evaluate("window.__imprimaturMotion.info")
     stages = info.get("stages") or []
@@ -955,10 +1228,10 @@ def analyze_steps(page, path, rest, rest_text, paper, title, rest_boxes=None):
     span = mae(crop(paper, title), crop(rest, title)) if title and title["w"] >= MIN_PX and title["h"] >= MIN_PX else None
     for k in range(1, n + 1):
         if k > 1:
-            page.goto(url + f"?step={k}", wait_until="networkidle")
+            goto_ready(page, url + f"?step={k}")
             page.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
         page.wait_for_timeout(60)
-        frame = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+        frame = Image.open(io.BytesIO(_png(page))).convert("RGB")
         blocks = page.evaluate(TEXT_BOXES_JS)
         at = round(stages[k - 1]["settle"], 3)
         if not title:
@@ -982,25 +1255,32 @@ def analyze_steps(page, path, rest, rest_text, paper, title, rest_boxes=None):
 def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     from PIL import Image
     url = "file://" + os.path.abspath(path)
-    page.goto(url + "?static=1", wait_until="networkidle")
-    page.wait_for_timeout(350)
+    goto_ready(page, url + "?static=1")     # load, then the styles, fonts, images and charts are in (page_ready.py)
     # a drawn chart whose fingerprint does not match is played as one block: judge the beats the runtime plays
     page.evaluate("(() => { const m = window.__imprimaturMotion; if (m && m.checkCharts) m.checkCharts(); })()")
-    rest = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    rest = Image.open(io.BytesIO(_png(page))).convert("RGB")
     rest_text = page.evaluate(TEXT_BOXES_JS)
     tg = page.evaluate(TARGETS_JS)          # boxes measured on the RESTING slide (at t = 0 an enter-from sits off-canvas)
     title_box = page.evaluate(TITLE_JS)     # the title beat's box at rest (None: the slide has no title beat)
     rest_boxes = page.evaluate(REST_BOXES_JS)
     rest_chart, rest_scale = page.evaluate(CHART_STATE_JS), page.evaluate(TEXT_SCALE_JS, True)
     rest_tf = page.evaluate(TRAVEL_JS, True)
+    overlays = page.evaluate(OVERLAY_JS) or {}      # (EMPTY CONTAINER: decoration laid over the slide is not a box that holds words)
     if tg.get("error"):
         return {"file": os.path.basename(path), "error": tg["error"], "findings": []}
-    page.goto(url + ("?steps=1&t=0" if stepped else "?t=0"), wait_until="networkidle")
+    goto_ready(page, url + ("?steps=1&t=0" if stepped else "?t=0"))
     page.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
     info = page.evaluate("window.__imprimaturMotion.info")
     if info.get("error"):
         return {"file": os.path.basename(path), "error": info["error"], "findings": []}
     stages = (info.get("stages") or []) if stepped else []
+    # a trace's event annotations (H2) fire when the line's head passes them: a time only the build knows
+    ev_at = dict(page.evaluate("() => [].concat(...(window.__imprimaturMotion.spec.beats || []).map(b => (b.events || [])"
+                               ".map((ev, k) => [b.id + '.event' + (k + 1), ev && ev._at != null ? ev._at : null])))") or [])
+    for tt in tg["targets"]:
+        a_ = ev_at.get(tt["id"].split("#")[0])
+        if a_ is not None:
+            tt["at"] = a_
     if stepped:
         # the stepped clock: where each element's own tweens sit once the steps are laid end to end
         units = page.evaluate("window.__imprimaturMotion.units") or {}
@@ -1011,8 +1291,14 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     on_canvas = [t for t in tg["targets"] if t["x"] < 1920 and t["y"] < 1080 and t["x"] + t["w"] > 0 and t["y"] + t["h"] > 0]
     targets = [t for t in on_canvas if t["w"] >= MIN_PX and t["h"] >= MIN_PX]
     tokens = tg.get("tokens") or []
+    sweeps = page.evaluate(TURN_SWEEPS_JS) or []        # (a turn past rest: what it passes over changes while it sweeps)
+    sweeps += page.evaluate(MORPH_ZONES_JS) or []       # (a morph, a copy in flight, an outline drawn and taken off: the same)
     duration = float(page.evaluate("window.__imprimaturMotion.tl.duration()"))
     hidden0 = page.evaluate(HIDDEN0_JS) or {}
+    # at t = 0 nothing hidden by its beat may paint (a wipe's snapped clip let a 1 px column through)
+    page.evaluate("() => { const m = window.__imprimaturMotion; m.tl.pause(); if (m.idle) m.idle.pause(0); m.tl.time(0, true); }")
+    page.wait_for_timeout(25)
+    paint0 = paints_before(page, [tt["id"] for tt in targets if hidden0.get(tt["id"]) and tt["role"] != "emphasis"])
     scene = bool(page.evaluate("!!window.__imprimaturMotion.spec.scene"))
     spec = page.evaluate("(() => { const s = window.__imprimaturMotion.spec; return {beats: (s.beats || []).map(b => ({role: b.role, sel: JSON.stringify(b.sel), at: b.at, dur: b.dur, n: b.n, stagger: b.stagger, order: b.order})), emphasis: s.emphasis ? Object.assign({sel: JSON.stringify(s.emphasis.sel)}, s.emphasis.via ? {via: JSON.stringify(s.emphasis.via)} : {}) : null, steps: Array.isArray(s.steps) && s.steps.every(Array.isArray) ? s.steps.length : 0, axis: s.axis || null}; })()")
     times, frames, text_series = [], [], []
@@ -1021,15 +1307,16 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     def sample(t):
         page.evaluate("t => { const m = window.__imprimaturMotion; m.tl.pause(); if (m.idle) m.idle.pause(0); m.tl.time(Math.min(t, m.tl.duration()), true); }", t)
         page.wait_for_timeout(25)
-        frames.append(Image.open(io.BytesIO(page.screenshot())).convert("RGB")); times.append(round(t, 3))
+        frames.append(Image.open(io.BytesIO(_png(page))).convert("RGB")); times.append(round(t, 3))
         text_series.append(page.evaluate(TEXT_BOXES_JS))
         chart_series.append(page.evaluate(CHART_STATE_JS) if rest_chart else None)
         scale_series.append(page.evaluate(TEXT_SCALE_JS, False))
         travel_series.append(page.evaluate(TRAVEL_JS, rest_tf))
         if tokens:
             token_series.append(page.evaluate(TOKEN_RECTS_JS))
+        parts_series.append(page.evaluate(PARTS_JS, {"mode": "sample"}))
 
-    token_series = []
+    token_series, parts_series = [], []
     t = 0.0
     while t <= duration + 1e-6:
         sample(t)
@@ -1046,12 +1333,20 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     #  slide with drift changed from run to run. It is held at its first frame, as during the samples.)
     page.evaluate("() => { const m = window.__imprimaturMotion; m.tl.progress(1); if (m.idle) m.idle.pause(0); }")
     page.wait_for_timeout(60)
-    frames.append(Image.open(io.BytesIO(page.screenshot())).convert("RGB")); times.append("complete")
+    frames.append(Image.open(io.BytesIO(_png(page))).convert("RGB")); times.append("complete")
+    parts_rest = parts_at_rest(page, parts_series)
     page.evaluate("() => window.__imprimaturMotion.toEnd()")
     page.wait_for_timeout(60)
-    frames.append(Image.open(io.BytesIO(page.screenshot())).convert("RGB")); times.append("left")
+    frames.append(Image.open(io.BytesIO(_png(page))).convert("RGB")); times.append("left")
 
     findings, rows = [], []
+    for tt in targets:
+        if tt["id"] in paint0:
+            px, box = paint0[tt["id"]]
+            label = f"{tt['id']} {tt['role']}:{tt['effect']} <{tt['tag']}>" + (f" “{tt['text']}”" if tt["text"] else "")
+            findings.append({"kind": "PAINTS BEFORE ITS BEAT", "el": label, "t": 0.0,
+                             "detail": f"{px} px on show at t = 0 although its beat (at {tt['at']} s) has it hidden; "
+                                       f"at {box[0]},{box[1]} {box[2] - box[0]}×{box[3] - box[1]} px"})
     for o in (tg.get("orphans") or [])[:8]:
         findings.append({"kind": "NEVER ANIMATED", "el": f"<{o['tag']}> at {int(o['x'])},{int(o['y'])} {int(o['w'])}×{int(o['h'])}" + (f" “{o['text']}”" if o["text"] else ""), "t": 0.0,
                          "detail": "visible from frame 0 — no beat covers it (a marker, a line, an unclassified block)"})
@@ -1090,13 +1385,13 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
             continue
         planned_end = float(tt["at"] or 0) + float(tt["dur"] or 0) + float(tt.get("stagger") or 0) * max(0, int(tt.get("n") or 1) - 1)
         # (what a token travel moves, or passes over, is at rest only once the travel is over: from `start`, or turning solid as it lands)
-        zones_ = [z for z in tokens if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
+        zones_ = [z for z in tokens + sweeps if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
         planned_end = max([planned_end] + [z["end"] for z in zones_])
         if landed >= int(0.9 * n_ent) and tt["role"] != "emphasis" and times[landed] > planned_end + 0.35:
             findings.append({"kind": "LANDS AT THE END", "el": label, "t": times[landed], "detail": f"planned to land by {planned_end:.2f} s; entrance ends at {duration:.2f} s"})
         thr = MOVE * 2 if tt["draws"] else MOVE     # a drawn stroke's box overlaps its sibling rays; a real jump of a line reads far above 4
         # (inside a token travel's zone while it runs, a change is the travel: the element it moves, what it passes over)
-        moved_by = [z for z in tokens if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
+        moved_by = [z for z in tokens + sweeps if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
         later = [(times[i], round(d[i], 2)) for i in range(landed + 1, n_ent) if d[i] > thr and (d[i - 1] > thr or (i + 1 < n_ent and d[i + 1] > thr))
                  and not any(z["at"] - 1e-6 <= times[i] <= z["end"] for z in moved_by)]
         if later:
@@ -1130,6 +1425,11 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
             findings.append({"kind": "TOKEN THROUGH A WALL", "el": f"{z['id']} × {wid}" + (f" “{w['text'][:30]}”" if w.get("text") else ""), "t": tm,
                              "detail": "the travelling element drives over another element of the slide — route it round (straight legs, `via` corners, "
                                        "`along` a lane) or mark it `passable` if it may cross it"})
+    findings += empty_containers(targets, rest_text, frames[:len(frames) - 2], times, rest, overlays)
+    # the parts of a drawing: one fade for many parts, a row at once, a mark drawn against reading
+    part_f, part_gram = motion_parts.part_findings(parts_series, times[:len(parts_series)], parts_rest,
+                                                   directed=scene, recipe=motion_parts.director_recipe(path))
+    findings += part_f
     # the hook and the counters, as numbers every run reports
     t_rows = [r["landed_at"] for r in rows if r["role"] == "title"]
     title_at = (max(t_rows) if all(isinstance(x, (int, float)) for x in t_rows) else None) if t_rows else None
@@ -1201,7 +1501,18 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
             "charts": charts, "charts_drawn": info.get("charts") or [], "text_scaled": len(scaled), "text_hosts": len(rest_scale),
             "axis": axis, "axis_planned": f"{pl.get('axis')}/{pl.get('dir')}" if pl else None, "travel": {d: len(v) for d, v in travel.items()},
             "findings": findings, "rows": rows, "pace": {"median_change": round(med, 5), "floor": round(floor, 5), "holds": holds},
-            "hashes": hashes, "_frames": frames, "_times": times, "_targets": targets}
+            "parts_grammar": part_gram, "hashes": hashes, "_frames": frames, "_times": times, "_targets": targets}
+
+
+def parts_at_rest(page, parts_series):
+    """PARTS_JS at rest (the completed timeline, before the restore): the parts' facts, their
+    owners, the revealed elements' facts, and every part's resting state `p`."""
+    try:
+        r = page.evaluate(PARTS_JS, {"mode": "rest", "ids": motion_parts.revealed_ids(parts_series)}) or {}
+        r["p"] = (page.evaluate(PARTS_JS, {"mode": "sample"}) or {}).get("p") or []
+        return r
+    except Exception as e:      # noqa: BLE001 — a probe that fails judges nothing; the other findings stand
+        return {"error": str(e)[:120]}
 
 
 def sheet(result, out_dir):
@@ -1296,14 +1607,13 @@ def paper_frame(size, layers):
 
 def _shot(page):
     from PIL import Image
-    return Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    return Image.open(io.BytesIO(_png(page))).convert("RGB")
 
 
 def slide_facts(page, path):
     """One slide alone: its resting frame, its paper (`?t=0`: nothing built yet) and its title box."""
     url = "file://" + os.path.abspath(path)
-    page.goto(url + "?static=1", wait_until="networkidle")
-    page.wait_for_timeout(350)
+    goto_ready(page, url + "?static=1")     # load, then the styles, fonts, images and charts are in (page_ready.py)
     rest = _shot(page)
     title = page.evaluate(TITLE_JS)
     try:
@@ -1313,7 +1623,7 @@ def slide_facts(page, path):
     has = 'id="imprimatur-motion"' in open(path, encoding="utf-8").read()
     paper = rest
     if has:
-        page.goto(url + "?t=0", wait_until="networkidle")
+        goto_ready(page, url + "?t=0")
         try:
             page.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
             page.wait_for_timeout(60)
@@ -1360,7 +1670,72 @@ def ghost_pairs(out_blocks, in_blocks):
     return pairs
 
 
-LEGACY_MS = {"crossfade": 450, "push": 500, "zoom-through": 550, "zoom-blur": 650, "whip-pan": 420, "light-leak": 700, "push-depth": 560, "none": 0}
+def split_pair(s_out, s_in, out_blocks, in_blocks):
+    """(out text, in text) when the frame is split (SPLIT_*): both stages translucent, one at least
+    displaced, and a text of each slide readable; else None."""
+    ops = (s_out["opacity"], s_in["opacity"])
+    if not all(0.0 < o < SPLIT_OPAQUE for o in ops):
+        return None
+    w = float(VIEW[0])
+    if not any(max(abs(s["x"]), abs(s["y"])) >= SPLIT_MOVE * w for s in (s_out, s_in)):
+        return None
+    a = max((b for b in out_blocks if b["v"] >= SPLIT_VIS), key=lambda b: b["v"], default=None)
+    b = max((b for b in in_blocks if b["v"] >= SPLIT_VIS), key=lambda b: b["v"], default=None)
+    return (a["t"], b["t"]) if a and b else None
+
+
+def split_windows(times, splits, step):
+    """The stretches to sample again finely: from one coarse step before the first split sample of a
+    run to one after its last. → [(t0, t1)]; nothing when no coarse sample shows a split."""
+    out, i = [], 0
+    while i < len(splits):
+        if splits[i]:
+            j = i
+            while j + 1 < len(splits) and splits[j + 1]:
+                j += 1
+            out.append((round(max(0.0, times[i] - step), 4), round(times[j] + step, 4)))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def longest_run(flags, times, dt):
+    """(seconds, start time, item) of the longest run of truthy flags, each sample worth dt."""
+    run, best, at, item = 0, 0, None, None
+    for i, g in enumerate(flags):
+        run = run + 1 if g else 0
+        if run > best:
+            best, at, item = run, times[i - run + 1], g
+    return round(best * dt, 4), at, item
+
+
+def split_fine(page, viewer, plan, stage_of, times, splits, step):
+    """(2026-12-19) SPLIT EXPOSURE measured, not one sample: a see-through moving cut whose coarse
+    samples show a split is sampled again every SPLIT_FINE (12.5 ms) round the opacity handover —
+    DOM only (stage states and text blocks), no screenshot. → (split_s, at, pair) from the fine
+    samples, or None when no coarse sample showed a split (or the step is already as fine)."""
+    wins = split_windows(times, splits, step)
+    if not wins or step <= SPLIT_FINE + 1e-9:
+        return None
+    ts, flags = [], []
+    for t0, t1 in wins:
+        t = t0
+        while t <= t1 + 1e-9:
+            viewer.seek(t * 1000.0)
+            st = {x["id"]: x for x in page.evaluate(STAGES_JS)}
+            s_in, s_out = st[plan["inStage"]], st[plan["outStage"]]
+            ob = _stage_blocks(stage_of.get(plan["outStage"]), s_out, cover=s_in) if plan["outStage"] in stage_of else []
+            ib = _stage_blocks(stage_of.get(plan["inStage"]), s_in) if plan["inStage"] in stage_of else []
+            ts.append(round(t, 4))
+            flags.append(split_pair(s_out, s_in, ob, ib))
+            t += SPLIT_FINE
+        ts.append(None)
+        flags.append(None)          # (windows are not joined)
+    return longest_run(flags, ts, SPLIT_FINE)
+
+
+LEGACY_MS ={"crossfade": 450, "push": 500, "zoom-through": 550, "zoom-blur": 650, "whip-pan": 420, "light-leak": 700, "push-depth": 560, "none": 0}
 
 
 class LegacyViewer:
@@ -1476,8 +1851,20 @@ CARRY_EL_JS = r"""
     if (tn.length) { const rg = document.createRange(); rg.setStartBefore(tn[0]); rg.setEndAfter(tn[tn.length - 1]);
       const rs = [...rg.getClientRects()].filter(q => q.width > 1 && q.height > 1); if (rs.length) { r = rs[0]; text = true; } }
     const b = el.getBoundingClientRect();
+    if (el.hasAttribute('data-motion-morph')) {     // a morph's box (H8): what shows is the clip's window, moved with the box
+      const cp = cs0.clipPath || '', mm = /^inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px ([-\d.]+)px/.exec(cp), q = mm ? mm.slice(1).map(parseFloat) : [0, 0, 0, 0];
+      const kk = root.getBoundingClientRect().width / (root.offsetWidth || 1920) || 1;
+      const x = b.left + q[3] * kk, y = b.top + q[0] * kk, w = Math.max(0, b.width - (q[1] + q[3]) * kk), h = Math.max(0, b.height - (q[0] + q[2]) * kk);
+      return { x, y, w, h, op, vis: cs0.visibility !== 'hidden' && cs0.display !== 'none', text: false, morph: true, words: '', bx: x, by: y, bw: w, bh: h };
+    }
     return { x: r.left, y: r.top, w: r.width, h: r.height, op, vis: cs0.visibility !== 'hidden' && cs0.display !== 'none', text,
-             words: text ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) : '', bx: b.left, by: b.top, bw: b.width, bh: b.height }; };
+             words: text ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) : '', bx: b.left, by: b.top, bw: b.width, bh: b.height, own: own(el, b) }; };
+  // its own ground (choreograph.CARRY_JS `own`, 2026-12-19): an opaque fill of the element or a part of it covering its border box
+  const alpha = c => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return 0; const p = m[1].split(',').map(parseFloat); return p.length > 3 ? p[3] : 1; };
+  const own = (el, b) => [el, ...el.querySelectorAll('*')].some(n => { const c = getComputedStyle(n);
+    if (n instanceof SVGElement) { if (!/^(rect|path|circle|ellipse|polygon)$/i.test(n.tagName) || alpha(c.fill) < 0.98 || parseFloat(c.fillOpacity) < 0.98) return false; }
+    else if (alpha(c.backgroundColor) < 0.98) return false;
+    const q = n.getBoundingClientRect(); return q.left <= b.left + 0.5 && q.top <= b.top + 0.5 && q.right >= b.right - 0.5 && q.bottom >= b.bottom - 0.5; });
   const k = root.getBoundingClientRect().width / (root.offsetWidth || 1920) || 1;
   const ids = new Set([...root.querySelectorAll('[data-carry]')].map(e => e.getAttribute('data-carry')));
   [...root.querySelectorAll('[data-motion-standin]')].forEach(e => { if (e.getAttribute('data-motion-standin')) ids.add(e.getAttribute('data-motion-standin')); });
@@ -1555,10 +1942,19 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
         k = last.get("k") or 1.0
         row = {"id": i, "text": bool(last.get("text")), "rest": [round(last["x"], 2), round(last["y"], 2)]}
         b0, b1 = (swap.get("before") or (None, {}))[1].get(i), (swap.get("after") or (None, {}))[1].get(i)
+        # a morph (H8): the BOX is what continues through the cut — its border box against the box of the element
+        # left; its content does not (the old one leaves with its stage, the new one is wiped in): no pixel check
+        morph = any((v or {}).get("morph") for _t, v in seen) or bool((b1 or {}).get("morph"))
+        row["morph"] = morph
+        if morph and b0 and b1:
+            b0 = dict(b0, x=b0["bx"], y=b0["by"], w=b0["bw"], h=b0["bh"])
         if b0 and b1:
             row["box_jump_px"] = round(((b1["x"] - b0["x"]) ** 2 + (b1["y"] - b0["y"]) ** 2) ** 0.5 / k, 3)
             row["size_jump_px"] = [round((b1["w"] - b0["w"]) / k, 2), round((b1["h"] - b0["h"]) / k, 2)]
-            row["swap_mae"], row["swap_max"] = _box_mae(swap["before"][0], swap["after"][0], _union(b0, b1))
+            # (2026-12-19) an element on an opaque chip of its own on both stages: what lies around the chip is the
+            # two slides' grounds, not the element — the pixels are compared inside the chip (1 px in from its edge)
+            row["own_ground"] = bool(b0.get("own") and b1.get("own"))
+            row["swap_mae"], row["swap_max"] = _box_mae(swap["before"][0], swap["after"][0], _union(b0, b1), pad=-1 if row["own_ground"] else 2)
         else:
             row["box_jump_px"] = None
             row["visible_at_swap"] = [bool(b0), bool(b1)]
@@ -1599,6 +1995,8 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
             over = None
             if v and v["which"] == "clone" and tr["top"] == "in" and ((v["x"] - last["x"]) ** 2 + (v["y"] - last["y"]) ** 2) ** 0.5 > REST_PX * k:
                 mine = [v["bx"] - 2, v["by"] - 2, v["bx"] + v["bw"] + 2, v["by"] + v["bh"] + 2]
+                if morph:           # (a morph's box opens over the element's own words at its resting place: they are its own)
+                    mine = [min(mine[0], last["bx"] - 2), min(mine[1], last["by"] - 2), max(mine[2], last["bx"] + last["bw"] + 2), max(mine[3], last["by"] + last["bh"] + 2)]
                 box = [v["x"], v["y"], v["x"] + v["w"], v["y"] + v["h"]]
                 for b in in_blocks[j]:
                     own = all(r[0] >= mine[0] and r[1] >= mine[1] and r[2] <= mine[2] and r[3] <= mine[3] for r in b["r"]) or \
@@ -1623,10 +2021,19 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
             if row["box_jump_px"] >= JUMP_PX:
                 findings.append({"kind": "CARRIED ELEMENT JUMPS", "el": name, "t": ms / 1000.0,
                                  "detail": f"its box moves {row['box_jump_px']} px between the stage being left and the one arriving (limit {JUMP_PX} px)"})
-            if row["swap_mae"] is not None and row["swap_mae"] >= SWAP_MAE:
+            if row["swap_mae"] is not None and row["swap_mae"] >= SWAP_MAE and not morph:
                 findings.append({"kind": "CARRIED ELEMENT POPS", "el": name, "t": ms / 1000.0,
                                  "detail": f"its pixels differ by MAE {row['swap_mae']} (largest {row['swap_max']} / 255) between the two stages (limit {SWAP_MAE}): "
                                            "the stand-in is not painted where the element was"})
+        # (2026-12-19) a carried element the arriving slide drives on (a travel token) is still moving
+        # long after the carry handed it over: the carry's own settle is the hand-over (stand-in → element)
+        settle = row["at_rest_s"]
+        if settle is not None and row.get("flip_at") is not None and settle > row["flip_at"] + step + 1e-6:
+            settle = row["flip_at"]
+        if not morph and settle is not None and settle > CARRY_SETTLE + step + 1e-6:
+            findings.append({"kind": "CARRIED ELEMENT LATE", "el": name, "t": settle,
+                             "detail": f"at rest {settle} s after the key press, {row['travel_px']} px travelled (limit {CARRY_SETTLE} s): "
+                                       "a carried move is capped to settle in time (choreograph.CARRY_MOVE_MAX_S) — plan the deck again with this engine"})
         if row.get("standin_mae") is not None and row["standin_mae"] >= SWAP_MAE:
             findings.append({"kind": "STAND-IN DIFFERS", "el": name, "t": 0.0,
                              "detail": f"the stand-in differs from the element it replaces by MAE {row['standin_mae']} at the key press (limit {SWAP_MAE}) — a style the element takes from an ancestor is lost on the clone"})
@@ -1692,7 +2099,7 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
     judged = min(fa["ink_rest"], fb["ink_rest"]) >= 3 * BLANK_SHARE      # a near-empty slide cannot be told from its paper
     carry = plan.get("carry")
     total = plan["ms"] / 1000.0 + CUT_TAIL
-    times, frames, inks, ghosts, tracks, in_blocks, kept = [], [], [], [], [], [], []
+    times, frames, inks, ghosts, tracks, in_blocks, kept, splits = [], [], [], [], [], [], [], []
     scale_series = {plan["inStage"]: [], plan["outStage"]: []}
     may_scale = True
     try:
@@ -1714,6 +2121,7 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
             tag.evaluate("e => e.remove()")
         ink = ink_share(plain, paper_frame(im.size, [(s_out, fa["paper"]), (s_in, fb["paper"])]))
         times.append(round(t, 3)); frames.append(im); inks.append(ink); ghosts.append(ghost_pairs(ob, ib))
+        splits.append(split_pair(s_out, s_in, ob, ib))
         for sid, sx in ((plan["inStage"], s_in), (plan["outStage"], s_out)):
             hosts = {}
             if (carry or plan.get("back")) and sx["opacity"] >= 0.02 and sid in stage_of:
@@ -1730,6 +2138,7 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
         else:
             kept.append(False)
         t += step
+    fine_split = split_fine(page, viewer, plan, stage_of, times, splits, step)
     swap = {}
     if carry:
         # the frame the stage being left would show alone 1 ms before the cut ends, and the arriving one as the cut ends
@@ -1753,6 +2162,14 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
         if run > best:
             best, g_at, g_pair = run, times[i - run + 1], g[0]
     ghost_s = round(best * step, 3) if best >= 2 else 0.0
+    run, s_best, s_at, s_pair = 0, 0, None, None
+    for i, g in enumerate(splits):
+        run = run + 1 if g else 0
+        if run > s_best:
+            s_best, s_at, s_pair = run, times[i - run + 1], g
+    split_s = round(s_best * step, 3)
+    if fine_split is not None:
+        split_s, s_at, s_pair = fine_split[0], (fine_split[1] if fine_split[1] is not None else s_at), (fine_split[2] or s_pair)
     # press-to-title: the incoming title's box, from the paper to the resting slide
     legible = landed = None
     tb = fb["title"]
@@ -1782,10 +2199,13 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
            "ink_before": round(fa["ink_rest"] * 100, 3), "ink_after": round(fb["ink_rest"] * 100, 3),
            "min_ink": round(inks[i_min] * 100, 3), "min_ink_at": times[i_min],
            "near_blank_s": round(len(blank) * step, 3), "near_blank_from": times[blank[0]] if blank else None,
-           "double_exposure_s": ghost_s, "double_exposure_pair": list(g_pair) if g_pair and ghost_s else None, "press_to_title_s": legible, "press_to_title_landed_s": landed,
+           "double_exposure_s": ghost_s, "double_exposure_pair": list(g_pair) if g_pair and ghost_s else None,
+           "split_exposure_s": split_s, "press_to_title_s": legible, "press_to_title_landed_s": landed,
            "title": (tb or {}).get("text"), "findings": [], "_frames": frames, "_times": times}
     if plan.get("back"):
         res["dir"] = "back"
+    if plan.get("dir"):
+        res["cut_dir"] = plan["dir"]       # a directional cut (`push:down`): the way the deck travels
     if carry or plan.get("back"):
         res["text_scaled"], res["text_hosts"], res["samples"] = len(scaled), hosts_n, len(times)
     res["end_mae"] = round(mae(final.crop((0, 0, final.width, final.height - _chrome(final.height))),
@@ -1803,6 +2223,10 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
     if ghost_s >= GHOST_S:
         res["findings"].append({"kind": "DOUBLE EXPOSURE", "el": f"“{g_pair[0][:30]}” × “{g_pair[1][:30]}”", "t": g_at,
                                 "detail": f"{ghost_s} s with both slides' text readable on top of each other ({plan['from']} → {plan['to']}, {plan['type']})"})
+    if split_s >= SPLIT_S - 1e-9:
+        res["findings"].append({"kind": "SPLIT EXPOSURE", "el": f"“{s_pair[0][:30]}” | “{s_pair[1][:30]}”", "t": s_at,
+                                "detail": f"{split_s} s with both stages see-through and moving and a readable text of each slide side by side "
+                                          f"({plan['from']} → {plan['to']}, {plan['type']}): neither slide owns the frame"})
     if carry:
         res["carry"] = carry
         res["kept_alone_s"] = round(sum(1 for i, k in enumerate(inks) if k < BLANK_SHARE and kept[i]) * step, 3)
@@ -1867,7 +2291,8 @@ def _print_cut(r):
         return
     print(f"== {r['cut']:7s} {r['type']:11s} {r['ms']:4d} ms  play +{r['play_at_ms']} ms  near-blank {r['near_blank_s']:.3f} s"
           f"{'' if r['judged'] else ' (not judged: a slide is nearly empty)'}  min ink {r['min_ink']:.3f} % at {r['min_ink_at']} s"
-          f"  double exposure {r['double_exposure_s']:.3f} s  press→title {r['press_to_title_s']} s (landed {r['press_to_title_landed_s']})  arrived MAE {r.get('arrived_mae')} (held {r.get('end_mae')})  {r['to']}")
+          f"  double exposure {r['double_exposure_s']:.3f} s  split {r.get('split_exposure_s', 0):.3f} s  press→title {r['press_to_title_s']} s (landed {r['press_to_title_landed_s']})  arrived MAE {r.get('arrived_mae')} (held {r.get('end_mae')})  {r['to']}"
+          + ("  (cached)" if r.get("cached") else ""))
     for c in r.get("carried") or []:
         print(f"   carried `{c['id']}`: box jump {c.get('box_jump_px')} px · pixels in its box at the swap MAE {c.get('swap_mae')} (max {c.get('swap_max')}) · "
               f"dissolve step {c.get('dissolve_step_mae')} · flip {c.get('flip_mae')} · stand-in {c.get('standin_mae')} · travels {c.get('travel_px')} px · "
@@ -1879,61 +2304,282 @@ def _print_cut(r):
         print(f"   {fd['kind']:22s} t={fd['t']:<9} {fd['el']}  — {fd['detail']}")
 
 
-def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport=None):
+def _open_cuts(b, deck, steps):
+    """The deck's viewer on a page of its own, ready to hold cuts: → (page, viewer, stage_of, hooked)."""
+    index = os.path.join(deck, "index.html")
+    page = b.new_page(viewport={"width": VIEW[0], "height": VIEW[1]})
+    still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
+    page.goto("file://" + index + ("?steps=1" if steps else ""), wait_until="networkidle")    # ?steps=1: the viewer's presenter-steps toggle, on
+    if not page.evaluate("!!(window.__DECK && document.getElementById('stage-a'))"):
+        sys.exit("error: this deck has the plain viewer (motion is off) — there is no cut to measure")
+    page.add_style_tag(content="#nav{display:none !important}")
+    page.wait_for_timeout(500)
+    stage_of = {}
+    for fr in page.frames:
+        if fr is not page.main_frame:
+            try:
+                stage_of[fr.frame_element().evaluate("e => e.parentElement.id")] = fr
+            except Exception:
+                pass
+    hooked = page.evaluate("!!window.__imprimaturViewer")
+    viewer = HookViewer(page) if hooked else LegacyViewer(page, stage_of)
+    return page, viewer, stage_of, hooked
+
+
+def _facts_of(b, deck, names):
+    """slide_facts for these slides, on a page of their own (closed again)."""
+    solo = b.new_page(viewport={"width": VIEW[0], "height": VIEW[1]})
+    still_charts(solo)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
+    facts = {n: slide_facts(solo, os.path.join(deck, n)) for n in names}
+    solo.close()
+    return facts
+
+
+def _cut_jobs(slides, rng, back, hooked):
+    """The cuts of a run, in the order they are reported: every forward cut, then the same cuts going back."""
+    lo, hi = (rng[0] - 1, rng[1] - 1) if rng else (0, len(slides) - 1)
+    lo, hi = max(0, lo), min(len(slides) - 1, hi)
+    jobs = [(i, i + 1) for i in range(lo, hi)]
+    # the same cuts going back (the hold / seek hook knows the direction; a viewer without it cannot be walked back)
+    if back and hooked:
+        jobs += [(i, i - 1) for i in range(hi, lo, -1)]
+    return lo, hi, jobs
+
+
+def _public(r):
+    return {k: v for k, v in r.items() if not k.startswith("_")}
+
+
+# ── workers: one browser per process (--workers N) ────────────────────────────
+_W = {}
+
+
+def _worker_init(view):
+    import atexit
+    from playwright.sync_api import sync_playwright
+    VIEW[0], VIEW[1] = int(view[0]), int(view[1])
+    pw = sync_playwright().start()
+    b = pw.chromium.launch(args=FLAGS)
+    _W.update(pw=pw, b=b)
+
+    def _close():
+        try:
+            b.close()
+            pw.stop()
+        except Exception:      # noqa: BLE001 — the process is ending anyway
+            pass
+    atexit.register(_close)
+
+
+def _slide_job(f, step, trace, dead_max, stepped, out_dir):
+    """One slide in a worker: analyze() on the worker's page, its sheet, and what it printed (--trace)."""
+    page = _W.get("page")
+    if page is None:
+        page = _W["page"] = _W["b"].new_page(viewport={"width": 1920, "height": 1080})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = analyze(page, f, step, trace=trace, dead_max=dead_max, stepped=stepped)
+        r["sheet"] = sheet(r, out_dir) if r.get("findings") else None
+    return _public(r), buf.getvalue()
+
+
+def _cut_job(deck, steps, n_from, n_to, step, out_dir, arrive):
+    """One cut in a worker: the worker's own viewer page, the facts of the two slides (computed once per
+    worker), then analyze_cut exactly as the serial run calls it."""
+    st = _W.get("cuts")
+    if st is None:
+        page, viewer, stage_of, _ = _open_cuts(_W["b"], deck, steps)
+        st = _W["cuts"] = {"page": page, "viewer": viewer, "stage_of": stage_of, "facts": {}, "first": True}
+    slides = st["viewer"].slides
+    need = [n for n in dict.fromkeys((slides[n_from], slides[n_to])) if n not in st["facts"]]
+    if need:
+        st["facts"].update(_facts_of(_W["b"], deck, need))
+    if st.pop("first", False):
+        st["page"].wait_for_timeout(600)
+    with Watchdog(f"cut {n_from + 1}→{n_to + 1} of {os.path.basename(deck)}"):
+        r = analyze_cut(st["page"], st["facts"], deck, n_from, n_to, step, viewer=st["viewer"], stage_of=st["stage_of"], arrive=arrive)
+    r["sheet"] = cut_sheet(r, out_dir)
+    return _public(r)
+
+
+def n_workers(asked, jobs):
+    """--workers: the number asked for (default min(6, CPUs)), never more than there are jobs."""
+    n = asked if asked else min(6, os.cpu_count() or 1)
+    return max(1, min(int(n), jobs))
+
+
+def in_workers(n, fn, jobs):
+    """Run fn(*job) for every job across n worker processes (one browser each); yield the results in
+    job order. A worker that dies (the Watchdog ends a stalled cut with exit 3) ends the run with 3."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    with ProcessPoolExecutor(max_workers=n, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_worker_init, initargs=(list(VIEW),)) as ex:
+        futs = [ex.submit(fn, *job) for job in jobs]
+        try:
+            for fu in futs:
+                yield fu.result()
+        except BrokenProcessPool:
+            sys.stdout.flush()
+            sys.stderr.write("error: a harness worker stopped (see above)\n")
+            sys.stderr.flush()
+            os._exit(3)
+        finally:
+            for fu in futs:
+                fu.cancel()
+
+
+def _deck_list(deck):
+    """(slides, hooked) as index.html declares them, read without a browser: window.__DECK's slide
+    list, and whether the viewer (index.html or motion/viewer.js) carries the hold / seek hook.
+    None when index.html cannot be read that way (the cut cache is then off for the run)."""
+    try:
+        html = open(os.path.join(deck, "index.html"), encoding="utf-8").read()
+        at = html.index("window.__DECK")
+        data, _ = json.JSONDecoder().raw_decode(html[html.index("{", at):])
+        slides = [str(s) for s in data["slides"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    code = html
+    vj = os.path.join(deck, "motion", "viewer.js")
+    if os.path.isfile(vj):
+        code += open(vj, encoding="utf-8", errors="replace").read()
+    return slides, "window.__imprimaturViewer" in code
+
+
+def _env_key(deck, mode, flags, with_index=False):
+    """What every cached result of one kind of run shares: the engine, the pack, the deck's shared
+    files and the flags that change the measurement (result_cache.py)."""
+    return result_cache.key(mode, result_cache.engine_hash(), result_cache.pack_hash(deck),
+                            result_cache.deck_env(deck, with_index), flags, list(FLAGS))
+
+
+def _cache_put(store, k, r):
+    """Store a measured result (never one with an error), with the hash of the contact sheet it names."""
+    if r.get("error"):
+        return
+    sheet = r.get("sheet")
+    store.put(k, {"r": _public(r), "sheet": result_cache.sha_file(sheet) if sheet else None})
+
+
+def _cache_get(store, k):
+    """A cached result, marked `cached`, or None. Used only when its contact sheet (if it names one)
+    is still the one written with it (a later run of the same slide overwrites the file)."""
+    e = store.get(k) if store.enabled else None
+    if not isinstance(e, dict) or not isinstance(e.get("r"), dict) or e["r"].get("error"):
+        return None
+    sheet = e["r"].get("sheet")
+    if sheet and result_cache.sha_file(sheet) != e.get("sheet"):
+        return None
+    return dict(e["r"], cached=True)
+
+
+def _cache_line(what, hits, measured, store, out=sys.stdout):
+    """The run's account of the cache: which results came from it, which were measured."""
+    if not store.enabled:
+        print(f"cache: off — every {what} measured", file=out)
+        return
+    print(f"cache: {len(hits)} {what}(s) from {os.path.relpath(store.path, os.path.dirname(os.path.dirname(store.path)))}"
+          + (f" ({', '.join(hits)})" if hits else "")
+          + f"; {len(measured)} measured" + (f" ({', '.join(measured)})" if measured else ""), file=out)
+
+
+def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport=None, workers=None, use_cache=True):
     from playwright.sync_api import sync_playwright
     index = os.path.join(deck, "index.html")
     if not os.path.isfile(index):
         sys.exit(f"error: no index.html in {deck} — assemble the deck first")
     results = []
-    with sync_playwright() as pw:
-        b = pw.chromium.launch(args=FLAGS)
-        if viewport:
-            VIEW[0], VIEW[1] = int(viewport[0]), int(viewport[1])
-        page = b.new_page(viewport={"width": VIEW[0], "height": VIEW[1]})
-        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
-        page.goto("file://" + index + ("?steps=1" if steps else ""), wait_until="networkidle")    # ?steps=1: the viewer's presenter-steps toggle, on
-        if not page.evaluate("!!(window.__DECK && document.getElementById('stage-a'))"):
-            sys.exit("error: this deck has the plain viewer (motion is off) — there is no cut to measure")
-        page.add_style_tag(content="#nav{display:none !important}")
-        page.wait_for_timeout(500)
-        stage_of = {}
-        for fr in page.frames:
-            if fr is not page.main_frame:
-                try:
-                    stage_of[fr.frame_element().evaluate("e => e.parentElement.id")] = fr
-                except Exception:
-                    pass
-        hooked = page.evaluate("!!window.__imprimaturViewer")
-        viewer = HookViewer(page) if hooked else LegacyViewer(page, stage_of)
-        if not hooked and not as_json:
-            print("(viewer without the hold / seek hook: held from outside, `play` at 70 % of the cut as that viewer schedules it)")
-        slides = viewer.slides
-        lo, hi = (rng[0] - 1, rng[1] - 1) if rng else (0, len(slides) - 1)
-        lo, hi = max(0, lo), min(len(slides) - 1, hi)
-        solo = b.new_page(viewport={"width": VIEW[0], "height": VIEW[1]})
-        still_charts(solo)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
-        facts = {slides[i]: slide_facts(solo, os.path.join(deck, slides[i])) for i in range(lo, hi + 1)}
-        solo.close()
-        page.wait_for_timeout(600)
-        for i in range(lo, hi):
-            with Watchdog(f"cut {i + 1}→{i + 2} of {os.path.basename(deck)}"):
-                r = analyze_cut(page, facts, deck, i, i + 1, step, viewer=viewer, stage_of=stage_of, arrive=not steps)
-            r["sheet"] = cut_sheet(r, out_dir)
-            results.append(r)
-            if not as_json:
-                _print_cut(r)
-        # the same cuts going back (the hold / seek hook knows the direction; a viewer without it cannot be walked back)
-        if back and hooked:
-            if not as_json and hi > lo:
-                print("-- going back")
-            for i in range(hi, lo, -1):
-                with Watchdog(f"cut {i + 1}→{i} of {os.path.basename(deck)}"):
-                    r = analyze_cut(page, facts, deck, i, i - 1, step, viewer=viewer, stage_of=stage_of, arrive=not steps)
-                r["sheet"] = cut_sheet(r, out_dir)
-                results.append(r)
-                if not as_json:
-                    _print_cut(r)
-        b.close()
+    if viewport:
+        VIEW[0], VIEW[1] = int(viewport[0]), int(viewport[1])
+    # THE CUT CACHE: a cut is keyed by both of its slides (with what they name), its place in the deck,
+    # the viewer (index.html, motion/*.js), vendor/, fonts/, the pack, the engine and the flags. A
+    # cut between N and N+1 is measured again when either side changed. The slide list and the hook
+    # are read from index.html first, so a run whose every cut is cached opens no browser.
+    declared = _deck_list(deck)
+    store = result_cache.Store(deck, "harness-cuts", enabled=use_cache and declared is not None)
+    env = _env_key(deck, "cuts", {"step": step, "steps": bool(steps), "view": list(VIEW), "out": os.path.abspath(out_dir),
+                                  "arrive": not steps}, with_index=True) if store.enabled else None
+
+    def cut_key(slides, i, j):
+        return result_cache.key(env, i, j, len(slides), slides[i], slides[j],
+                                result_cache.slide_hash(os.path.join(deck, slides[i])),
+                                result_cache.slide_hash(os.path.join(deck, slides[j])))
+
+    def plan(slides, hooked):
+        lo, hi, jobs = _cut_jobs(slides, rng, back, hooked)
+        hits = {}
+        if store.enabled:
+            for i, j in jobs:
+                r = _cache_get(store, cut_key(slides, i, j))
+                if r:
+                    hits[(i, j)] = r
+        return lo, hi, jobs, hits
+
+    def report(i, j, r):
+        if not as_json and j < i and (i, j) == first_back and hi > lo:
+            print("-- going back")
+        results.append(r)
+        if not as_json:
+            _print_cut(r)
+
+    slides, hooked = declared if declared else (None, None)
+    if slides is not None:
+        lo, hi, jobs, hits = plan(slides, hooked)
+    else:
+        lo = hi = 0
+        jobs, hits = None, {}
+    first_back = next(((i, j) for i, j in jobs or [] if j < i), None)
+    fresh = {}
+    n = 1
+    if jobs is None or len(hits) < len(jobs):
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(args=FLAGS)
+            page, viewer, stage_of, hooked_now = _open_cuts(b, deck, steps)
+            if not hooked_now and not as_json:
+                print("(viewer without the hold / seek hook: held from outside, `play` at 70 % of the cut as that viewer schedules it)")
+            if jobs is None or list(viewer.slides) != slides or hooked_now != hooked:
+                # index.html read one way, the viewer says another: nothing from the cache this run
+                store.enabled = False
+                slides, hooked = list(viewer.slides), hooked_now
+                lo, hi, jobs, hits = plan(slides, hooked)
+                first_back = next(((i, j) for i, j in jobs if j < i), None)
+            todo = [(i, j) for i, j in jobs if (i, j) not in hits]
+            n = n_workers(workers, len(todo)) if hooked else 1     # a viewer without the hook keeps its own count of where it is: one page
+            if n <= 1:
+                facts = _facts_of(b, deck, list(dict.fromkeys(slides[k] for ij in todo for k in ij)))
+                page.wait_for_timeout(600)
+                for i, j in jobs:
+                    if (i, j) in hits:
+                        report(i, j, hits[(i, j)])
+                        continue
+                    with Watchdog(f"cut {i + 1}→{j + 1} of {os.path.basename(deck)}"):
+                        r = analyze_cut(page, facts, deck, i, j, step, viewer=viewer, stage_of=stage_of, arrive=not steps)
+                    r["sheet"] = cut_sheet(r, out_dir)
+                    fresh[(i, j)] = r
+                    report(i, j, r)
+            b.close()
+    else:
+        todo = []
+    if n > 1:
+        gen = in_workers(n, _cut_job, [(deck, steps, i, j, step, out_dir, not steps) for i, j in todo])
+        for i, j in jobs:
+            r = hits[(i, j)] if (i, j) in hits else next(gen)
+            if (i, j) not in hits:
+                fresh[(i, j)] = r
+            report(i, j, r)
+    elif not todo:
+        for i, j in jobs:
+            report(i, j, hits[(i, j)])
+    if store.enabled:
+        for (i, j), r in fresh.items():
+            _cache_put(store, cut_key(slides, i, j), r)
+    store.save()
+    _cache_line("cut", [f"{i + 1}→{j + 1}" for i, j in jobs if (i, j) in hits],
+                [f"{i + 1}→{j + 1}" for i, j in jobs if (i, j) not in hits], store,
+                out=sys.stderr if as_json else sys.stdout)
     total = sum(len(r.get("findings") or []) for r in results)
     if as_json:
         print(json.dumps([{k: v for k, v in r.items() if not k.startswith("_")} for r in results], indent=1, ensure_ascii=False))
@@ -1946,6 +2592,7 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
             pt = sorted(r["press_to_title_s"] for r in ok if isinstance(r.get("press_to_title_s"), (int, float)))
             print(f"{label}{len(ok)} cut(s): near-blank on {sum(1 for r in ok if r['near_blank_s'] > 0)}, longest {max([r['near_blank_s'] for r in ok] or [0]):.3f} s; "
                   f"double exposure on {sum(1 for r in ok if r['double_exposure_s'] >= GHOST_S)}; "
+                  f"split exposure on {sum(1 for r in ok if r.get('split_exposure_s', 0) >= SPLIT_S - 1e-9)}; "
                   f"press→title median {pt[len(pt) // 2] if pt else '-'} s, worst {pt[-1] if pt else '-'} s ({len(pt)} with a title beat); "
                   f"{sum(len(r.get('findings') or []) for r in ok) if label else total} finding(s)")
         cs = [(r, c) for r in results for c in r.get("carried") or []]
@@ -1956,6 +2603,139 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
                   f"largest pixel change in the box at the swap MAE {max(maes) if maes else '-'}; text scaled at any sample: "
                   f"{sum(r.get('text_scaled') or 0 for r in results if r.get('carry'))}")
     return 1 if total else 0
+
+
+def _slide_runs(files, step, trace, dead_max, stepped, out_dir, workers=None):
+    """(result, what it printed) per slide, in the order of `files`: across worker processes when
+    --workers allows, else one page in one browser, one slide after another (--workers 1)."""
+    n = n_workers(workers, len(files))
+    if n > 1:
+        yield from in_workers(n, _slide_job, [(f, step, trace, dead_max, stepped, out_dir) for f in files])
+        return
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(args=FLAGS)
+        page = b.new_page(viewport={"width": 1920, "height": 1080})
+        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
+        for f in files:
+            r = analyze(page, f, step, trace=trace, dead_max=dead_max, stepped=stepped)
+            r["sheet"] = sheet(r, out_dir) if r.get("findings") else None
+            yield r, ""
+        b.close()
+
+
+# ── the determinism gate (H7) ────────────────────────────────────────────────────────────────
+# A slide's timeline is a function of time: any moment seeked forward, seeked back to, or loaded
+# cold at that time (?t=) is the same picture. Math.random, a wall clock or a late style in a
+# timeline breaks it (the cold load differs). Hash first, PSNR as the fallback.
+PSNR_MIN = 45.0
+
+
+def _psnr(a, b):
+    import math
+    from PIL import ImageChops, ImageStat
+    if a.size != b.size:
+        return 0.0
+    mse = sum(v * v for v in ImageStat.Stat(ImageChops.difference(a, b)).rms) / 3.0
+    return float("inf") if mse == 0 else 10 * math.log10(255.0 ** 2 / mse)
+
+
+def compare_seeks(pw, deck, files):
+    """The determinism gate (H7): per slide, seven sample times seeked forward, then in reverse on the
+    same page, then each loaded cold (?t=) on a fresh page; every frame compared with its forward
+    twin — a hash first, PSNR as the fallback. → ({(file, pass): worst PSNR}, rows)."""
+    import hashlib
+    import io
+    from PIL import Image
+    br = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled"])
+    shot = lambda pg: Image.open(io.BytesIO(pg.screenshot())).convert("RGB")
+
+    def page():
+        pg = br.new_page(viewport={"width": 1920, "height": 1080})
+        pg.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>false})")
+        return pg
+
+    def ready(pg, url):
+        pg.goto(url)
+        pg.wait_for_function("() => window.__imprimaturMotion && window.__imprimaturMotion.built", timeout=15000)
+        pg.evaluate("() => document.fonts.ready")
+    worst, rows = {}, []
+    try:
+        for f in files:
+            url = "file://" + os.path.join(deck, f)
+            pg = page()
+            ready(pg, url + "?t=0")
+            d = pg.evaluate("() => window.__imprimaturMotion.tl.duration()")
+            ts = sorted({round(x, 3) for x in (0.0, 0.15 * d, 0.3 * d, 0.5 * d, 0.7 * d, 0.9 * d, d)})
+            fwd, back = {}, {}
+            for t in ts:
+                pg.evaluate(f"() => window.__imprimaturMotion.seek({t})")
+                fwd[t] = shot(pg)
+            for t in reversed(ts):
+                pg.evaluate(f"() => window.__imprimaturMotion.seek({t})")
+                back[t] = shot(pg)
+            pg.close()
+            for t in ts:
+                cold = page()
+                ready(cold, f"{url}?t={t}")
+                img = shot(cold)
+                cold.close()
+                for name, other in (("reverse", back[t]), ("cold", img)):
+                    same = hashlib.sha1(fwd[t].tobytes()).digest() == hashlib.sha1(other.tobytes()).digest()
+                    p_ = float("inf") if same else _psnr(fwd[t], other)
+                    worst[(f, name)] = min(worst.get((f, name), float("inf")), p_)
+                    rows.append((f, name, t, "hash" if same else round(p_, 1)))
+    finally:
+        br.close()
+    return worst, rows
+
+
+def run_determinism(deck, files, as_json=False, use_cache=True):
+    """`--determinism`: compare_seeks on every motion slide; exit 1 when any slide's reverse or cold
+    frames fall to PSNR_MIN dB or below against the forward ones (a nondeterministic slide). A slide
+    whose inputs are unchanged (the slide cache's key) comes from <deck>/.imprimatur-cache/."""
+    from playwright.sync_api import sync_playwright
+    names = [os.path.basename(f) for f in files]
+    store = result_cache.Store(deck, "harness-determinism", enabled=use_cache)
+    env = _env_key(deck, "determinism", {"psnr_min": PSNR_MIN}) if store.enabled else None
+    keys = {f: result_cache.key(env, f, result_cache.slide_hash(os.path.join(deck, f))) for f in names} if store.enabled else {}
+    hits = {}
+    for f in names:
+        e = store.get(keys[f]) if store.enabled else None
+        if isinstance(e, dict) and e.get("file") == f:
+            hits[f] = dict(e, cached=True)
+    todo = [f for f in names if f not in hits]
+    worst, rows = {}, []
+    if todo:
+        with sync_playwright() as pw:
+            worst, rows = compare_seeks(pw, deck, todo)
+    out = []
+    for f in names:
+        if f in hits:
+            out.append(hits[f])
+            continue
+        w = {k: worst.get((f, k), float("inf")) for k in ("reverse", "cold")}
+        bad = {k: v for k, v in w.items() if v <= PSNR_MIN}
+        out.append({"file": f, "reverse_psnr": None if w["reverse"] == float("inf") else round(w["reverse"], 1),
+                    "cold_psnr": None if w["cold"] == float("inf") else round(w["cold"], 1),
+                    "samples": sum(1 for r in rows if r[0] == f) // 2, "deterministic": not bad,
+                    "differs": [[r[1], r[2], r[3]] for r in rows if r[0] == f and r[3] != "hash" and r[3] <= PSNR_MIN][:4]})
+        if store.enabled and out[-1]["samples"]:
+            store.put(keys[f], out[-1])
+    store.save()
+    failed = [r for r in out if not r["deterministic"]]
+    _cache_line("slide", [f for f in names if f in hits], todo, store, out=sys.stderr if as_json else sys.stdout)
+    if as_json:
+        print(json.dumps(out, indent=1))
+    else:
+        for r in out:
+            fmt = lambda v: "hash" if v is None else f"{v} dB"
+            print(f"== {r['file']}  {'deterministic' if r['deterministic'] else 'NONDETERMINISTIC'} · reverse {fmt(r['reverse_psnr'])}"
+                  f" · cold {fmt(r['cold_psnr'])} · {r['samples']} samples" + ("  (cached)" if r.get("cached") else ""))
+            for kind, t, p_ in r["differs"]:
+                print(f"   {kind.upper()} SEEK DIFFERS   at {t} s: PSNR {p_} dB (<= {PSNR_MIN:g}) — a random, a clock or a late style in the timeline")
+        print(f"determinism: {len(out) - len(failed)}/{len(out)} slide(s) the same forward, reverse and cold (hash, else PSNR > {PSNR_MIN:g} dB)")
+    return 1 if failed else 0
 
 
 def main():
@@ -1976,6 +2756,16 @@ def main():
     ap.add_argument("--viewport", default=None, metavar="WxH", help="With --cuts: measure at this viewport instead of 1920x1080 (the slide is scaled to it)")
     ap.add_argument("--steps", action="store_true",
                     help="Presenter steps on: analyse the stepped timeline of the stepped slides frame by frame (with --cuts: the viewer's stepping toggle on)")
+    ap.add_argument("--determinism", action="store_true",
+                    help="The H7 determinism gate instead of the slides: per slide, seven times seeked forward, then in reverse, then "
+                         "loaded cold (?t=); exit 1 when any frame differs (hash, else PSNR <= 45 dB)")
+    ap.add_argument("--workers", type=int, default=None, metavar="N",
+                    help="Measure the slides (or the cuts) across N worker processes, one browser each (default min(6, CPUs)); 1 = one after another")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="Measure every slide (or cut) again: ignore <deck>/.imprimatur-cache/ and do not write it. By default a "
+                         "slide, a cut or a determinism row whose inputs are unchanged (the slide or both slides of a cut and "
+                         "every file they name, the runtime, the viewer, vendor/, fonts/, the pack, the engine, the flags) "
+                         "comes from the cache, and the run says which (result_cache.py)")
     args = ap.parse_args()
     deck = os.path.abspath(args.deck_dir)
     if args.cuts:
@@ -1986,9 +2776,19 @@ def main():
         out_c = args.out or os.path.join(deck, "motion", "harness")
         os.makedirs(out_c, exist_ok=True)
         vp = [int(x) for x in args.viewport.lower().split("x")] if args.viewport else None
-        return run_cuts(deck, rng, args.cut_step, out_c, args.json, steps=args.steps, back=not args.no_back, viewport=vp)
+        rc = run_cuts(deck, rng, args.cut_step, out_c, args.json, steps=args.steps, back=not args.no_back, viewport=vp, workers=args.workers,
+                      use_cache=not args.no_cache)
+        if rng is None and not args.steps and not args.no_back and not vp:
+            # every cut, both ways, at the slide's own size: the export door accepts this pass (gates.motion-cuts)
+            _record(deck, "motion-cuts", rc == 0)
+        return rc
     files = [os.path.join(deck, s) for s in args.slides] if args.slides else sorted(
         os.path.join(deck, f) for f in os.listdir(deck) if f.endswith(".html") and f[:2].isdigit() and 'id="imprimatur-motion"' in open(os.path.join(deck, f), encoding="utf-8").read())
+    if args.determinism:
+        rc = run_determinism(deck, files, args.json, use_cache=not args.no_cache)
+        if not args.slides:
+            _record(deck, "motion-determinism", rc == 0)      # every slide: the export door accepts this pass
+        return rc
     if args.steps:
         import choreograph
         def n_steps(f):
@@ -2000,29 +2800,50 @@ def main():
             print(f"(--steps: the stepped timeline of {len(files)} stepped slide(s); {len(skipped)} slide(s) without steps play the auto timeline and are not re-measured)")
     out_dir = args.out or os.path.join(deck, "motion", "harness")
     os.makedirs(out_dir, exist_ok=True)
-    from playwright.sync_api import sync_playwright
     results, total = [], 0
-    with sync_playwright() as pw:
-        b = pw.chromium.launch(args=FLAGS)
-        page = b.new_page(viewport={"width": 1920, "height": 1080})
-        still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
+    # THE SLIDE CACHE: a slide is keyed by its HTML, every file it names, its director.json entry, the
+    # runtime, vendor/, fonts/, the pack, the engine and the flags; only the slides whose key is new
+    # are measured (--trace prints the series as it measures: never from the cache)
+    store = result_cache.Store(deck, "harness-slides", enabled=not args.no_cache and not args.trace)
+    env = _env_key(deck, "slides", {"step": args.step, "dead_max": args.dead_max, "steps": bool(args.steps),
+                                    "out": os.path.abspath(out_dir)}) if store.enabled else None
+    keys = {f: result_cache.key(env, os.path.basename(f), result_cache.slide_hash(f)) for f in files} if store.enabled else {}
+    hits = {}
+    for f in files:
+        r = _cache_get(store, keys[f]) if store.enabled else None
+        if r:
+            hits[f] = r
+    todo = [f for f in files if f not in hits]
+    gen = _slide_runs(todo, args.step, args.trace, args.dead_max, args.steps, out_dir, args.workers) if todo else iter(())
+
+    def in_order():
         for f in files:
-            r = analyze(page, f, args.step, trace=args.trace, dead_max=args.dead_max, stepped=args.steps)
-            png = sheet(r, out_dir) if r.get("findings") else None
-            r["sheet"] = png
-            total += len(r.get("findings") or [])
-            results.append(r)
-            if not args.json:
-                print(f"== {r['file']}  {r.get('duration', 0)} s · {r.get('targets', 0)} elements · axis {r.get('axis') or '-'} · {len(r.get('findings') or [])} finding(s)"
-                      + (f" · {r['steps']} steps ({' + '.join(str(x) for x in r['step_s'])} s)" if r.get("steps", 1) > 1 else "") + (f"  [{r['error']}]" if r.get("error") else ""))
-                for c in r.get("charts") or []:
-                    print(f"   chart {c['chart']}: frame landed {c['frame_landed_at']} s · marks {c['marks_shown_at']}–{c['marks_landed_at']} s · labels landed {c['labels_landed_at']} s"
-                          f" · annotation {c['annotation_shown_at']}–{c['annotation_landed_at']} s · complete {c['complete_at']} s · title {r.get('title_at')} s")
-                for fd in r.get("findings") or []:
-                    print(f"   {fd['kind']:22s} t={fd['t']:<9} {fd['el']}" + (f"  — {fd['detail']}" if fd.get("detail") else ""))
-                if png:
-                    print(f"   sheet → {png}")
-        b.close()
+            if f in hits:
+                yield hits[f], ""
+            else:
+                r, printed = next(gen)
+                if store.enabled:
+                    _cache_put(store, keys[f], r)
+                yield r, printed
+    for r, printed in in_order():
+        if printed:
+            sys.stdout.write(printed)
+        png = r.get("sheet")
+        total += len(r.get("findings") or [])
+        results.append(r)
+        if not args.json:
+            print(f"== {r['file']}  {r.get('duration', 0)} s · {r.get('targets', 0)} elements · axis {r.get('axis') or '-'} · {len(r.get('findings') or [])} finding(s)"
+                  + (f" · {r['steps']} steps ({' + '.join(str(x) for x in r['step_s'])} s)" if r.get("steps", 1) > 1 else "") + (f"  [{r['error']}]" if r.get("error") else "") + ("  (cached)" if r.get("cached") else ""))
+            for c in r.get("charts") or []:
+                print(f"   chart {c['chart']}: frame landed {c['frame_landed_at']} s · marks {c['marks_shown_at']}–{c['marks_landed_at']} s · labels landed {c['labels_landed_at']} s"
+                      f" · annotation {c['annotation_shown_at']}–{c['annotation_landed_at']} s · complete {c['complete_at']} s · title {r.get('title_at')} s")
+            for fd in r.get("findings") or []:
+                print(f"   {fd['kind']:22s} t={fd['t']:<9} {fd['el']}" + (f"  — {fd['detail']}" if fd.get("detail") else ""))
+            if png:
+                print(f"   sheet → {png}")
+    store.save()
+    _cache_line("slide", [os.path.basename(f) for f in files if f in hits], [os.path.basename(f) for f in todo], store,
+                out=sys.stderr if args.json else sys.stdout)
     changed = baseline(args.baseline, results, args.step, rewrite=args.baseline_write, quiet=args.json) if args.baseline else []
     # presenter steps over the run: what the slides cost in key presses with stepping on
     ok_r = [r for r in results if not r.get("error")]
@@ -2032,6 +2853,8 @@ def main():
     over = bool(stepped_r) and not args.steps and not args.slides and per_slide > PRESS_BUDGET + 1e-9
     if over:
         total += 1
+    grammar_f = motion_parts.part_grammar(ok_r) if not args.steps else []     # one part grammar per deck
+    total += len(grammar_f)
     if args.json:
         print(json.dumps([{k: v for k, v in r.items() if not k.startswith("_")} for r in results], indent=1, ensure_ascii=False))
     else:
@@ -2048,6 +2871,8 @@ def main():
             print(f"steps: {len(stepped_r)} of {len(ok_r)} slide(s) stepped, {sum(r['steps'] for r in stepped_r)} settled steps judged; "
                   + (f"{presses} key presses with stepping on = {per_slide:.2f} per slide (budget {PRESS_BUDGET}); " if not args.steps else "")
                   + f"longest step {longest} s")
+        for fd in grammar_f:
+            print(f"   {fd['kind']:22s} {fd['el']}  — {fd['detail']}")
         if over:
             print(f"   PRESS BUDGET           the deck costs {per_slide:.2f} key presses per slide with stepping on — the budget is {PRESS_BUDGET}")
         ch = [c for r in results for c in r.get("charts") or []]
@@ -2070,6 +2895,16 @@ def main():
         except Exception as e:  # noqa: BLE001 — recording must never change the harness's verdict
             print(f"motion_harness: could not record the result ({e})", file=sys.stderr)
     return 1 if (total or changed) else 0
+
+
+def _record(deck, kind, ok):
+    """A whole-deck run records its result for the export door (gates.py); recording must never
+    change the harness's verdict."""
+    try:
+        import gates
+        gates.record_pass(deck, kind, ok)
+    except Exception as e:  # noqa: BLE001
+        print(f"motion_harness: could not record the result ({e})", file=sys.stderr)
 
 
 def axis_summary(results):

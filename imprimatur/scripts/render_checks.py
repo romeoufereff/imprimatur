@@ -68,6 +68,14 @@ version + the check scope. A file that has not changed since it last passed
 costs no page load; a browser launches only if at least one file is uncached.
 `--no-cache` forces a full run; a changed pack or engine invalidates everything.
 
+THE TWO KEYS (2026-12): choreograph.py rewrites only a slide's motion block (two <script> tags in
+the head: the spec and the runtime's <script src>), and the static checks never see it run (the
+runtime does nothing under Playwright's navigator.webdriver). Keyed on the whole file, every
+re-choreograph emptied the cache and qa ran cold again. A slide's result is now two cache entries:
+the static checks keyed on the file WITHOUT its motion block (plus whether it has one, and the
+runtime's hash when it does), and the motion check keyed on the whole file and the runtime. A
+rewrite of the motion block re-runs the motion check alone; a change anywhere else re-runs both.
+
 Usage:
     render_checks.py FILE... [--deck-dir D] [--json] [--verbose] [--contrast] [--no-cache]
 
@@ -82,6 +90,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 from ds_config import load  # noqa: E402
 import check_contrast  # noqa: E402
 import check_overflow  # noqa: E402
@@ -91,6 +100,8 @@ import check_cobrand  # noqa: E402
 import cobrand  # noqa: E402
 import check_gradient  # noqa: E402
 import check_motion  # noqa: E402
+import choreograph  # noqa: E402  (strip_block: the motion block the static cache key leaves out)
+import result_cache  # noqa: E402  (page_hash, pack_hash, engine_hash: what the cache keys cover)
 import check_diagram  # noqa: E402
 import check_text_layout  # noqa: E402
 import check_hero  # noqa: E402
@@ -172,7 +183,38 @@ def pack_fingerprint(ds):
     except OSError:
         pass
     h.update(CHECKS_VERSION.encode())
+    # (2026-12-19, I5) the whole pack by content (fonts, logos, every template), and the engine's own
+    # sources and Playwright version: a fix to a check no longer waits for a CHECKS_VERSION bump
+    h.update(result_cache.pack_hash(root=ds.root).encode())
+    h.update(result_cache.engine_hash().encode())
     return h.hexdigest()[:16]
+
+
+def cache_keys(path, scope, fp):
+    """(static key, motion key or None) of one slide. The static key hashes the slide WITHOUT its
+    motion block (choreograph.strip_block) — the block is what a re-choreograph rewrites, and no
+    static check sees it run — plus whether the slide has one and, then, the runtime's hash. The
+    motion key hashes the whole slide and the runtime (motion/motion.js beside the deck): the spec,
+    the body it was planned from and the code that plays it are all the motion check's input."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    html = raw.decode("utf-8", errors="replace")
+    has = check_motion.MARK in html
+    stripped = choreograph.strip_block(html) if has else html
+    base = os.path.dirname(os.path.abspath(path))
+    rt = os.path.join(base, "motion", "motion.js")
+    rt_sha = _sha(rt)[:10] if os.path.isfile(rt) else "none"
+    # (2026-12-19, I5) every local file the page names counts too — vendor/tailwind.css, the fonts,
+    # images, a chart library, GSAP: a changed image used to come back from the cache unseen
+    skey = "s|" + result_cache.page_hash(stripped, base) + scope + (f"|mb|m{rt_sha}" if has else "")
+    mkey = None
+    if has:
+        # the motion check also reads the deck's plan (motion/motion.json) for this slide: its findings
+        spec = choreograph.read_spec(html) or {}
+        deck = check_motion.deck_findings(base, spec.get("file"))
+        mkey = ("m|" + result_cache.page_hash(html, base) + f"|{fp}|m{rt_sha}|"
+                + hashlib.sha256(jsonlib.dumps(deck, sort_keys=True).encode()).hexdigest()[:16])
+    return skey, mkey
 
 
 def _load_cache(deck_dir):
@@ -205,10 +247,15 @@ def _save_cache(deck_dir, cache):
 # ── the checks ───────────────────────────────────────────────────────────────
 
 def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions, tol, cb=None):
+    """Every check of one slide: the static checks, then the motion check. → the entry."""
+    entry, raw = _check_static(page, path, ds, visuals, deck_dir, count_contrast, do_collisions, tol, cb)
+    return _with_motion(entry, raw, _check_motion(page, path, ds))
+
+
+def _check_static(page, path, ds, visuals, deck_dir, count_contrast, do_collisions, tol, cb=None):
+    """Every check but the motion check. → (entry, raw failure count before the error floor)."""
     name = os.path.basename(path)
-    page.goto("file://" + os.path.abspath(path), wait_until="networkidle")
-    page.evaluate("document.fonts.ready || Promise.resolve()")
-    page.wait_for_timeout(400)  # let the Tailwind CDN inject styles
+    goto_ready(page, "file://" + os.path.abspath(path))
     page.evaluate(FREEZE_JS, FREEZE_CSS)
 
     entry = {"file": name, "overflow": [], "collisions": [], "svg_sizing": [], "diagram": [],
@@ -339,25 +386,44 @@ def _check_one(page, path, ds, visuals, deck_dir, count_contrast, do_collisions,
             entry["paint"] = pviol
             failures += len(pviol)
 
-    # deck-motion — last, because it drives the page's timeline (and restores the DOM)
+    # deck-motion: its own entry (_check_motion), filled in by _with_motion
     entry["motion"] = None
     entry["motion_fails"] = []
-    if check_motion.applies(path):
-        try:
-            m_findings, m_info = check_motion.analyze_page(page, ds, path)
-        except Exception as e:  # never let the motion gate take the whole run down
-            m_findings, m_info = [f"motion check error: {e}"], {}
-        entry["motion"] = m_info
-        entry["motion_fails"] = m_findings or []
-        failures += len(entry["motion_fails"])
 
     entry["visual"] = visual
     entry["contrast_counted"] = count_contrast
+    raw = failures
     entry["failures"] = failures
     entry["pass"] = failures == 0 and not entry["errors"]
     if entry["errors"]:
         failures = max(failures, 1)
         entry["failures"] = failures
+    return entry, raw
+
+
+def _check_motion(page, path, ds):
+    """deck-motion (check_motion.py) — it reloads the slide itself and drives its timeline, so it
+    needs nothing the static checks left on the page. → {"motion", "motion_fails"}."""
+    if not check_motion.applies(path):
+        return {"motion": None, "motion_fails": []}
+    try:
+        m_findings, m_info = check_motion.analyze_page(page, ds, path)
+    except Exception as e:  # never let the motion gate take the whole run down
+        m_findings, m_info = [f"motion check error: {e}"], {}
+    return {"motion": m_info, "motion_fails": m_findings or []}
+
+
+def _with_motion(entry, raw, motion):
+    """The slide's entry: the static checks' entry with the motion check's result in its place,
+    counted as the single pass always counted it."""
+    entry = dict(entry)
+    entry["motion"] = motion["motion"]
+    entry["motion_fails"] = motion["motion_fails"]
+    failures = raw + len(entry["motion_fails"])
+    entry["failures"] = failures
+    entry["pass"] = failures == 0 and not entry["errors"]
+    if entry["errors"]:
+        entry["failures"] = max(failures, 1)
     return entry
 
 
@@ -400,19 +466,16 @@ def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=
         name = os.path.basename(path)
         visual = visuals.get(name)
         run_paint = (visual in PAINT_VISUALS) or (not deck_dir) or (name not in visuals)
-        key = f"{_sha(path)}|{fp}|c{int(count_contrast)}|p{int(run_paint)}|v{visual}{cb_key}"
-        # the motion runtime lives beside the deck, not in the pack: a new motion.js must re-check
-        rt = os.path.join(os.path.dirname(os.path.abspath(path)), "motion", "motion.js")
-        if os.path.isfile(rt):
-            key += f"|m{_sha(rt)[:10]}"
-        hit = cache.get(key) if use_cache else None
-        if hit:
-            entry = dict(hit)
+        skey, mkey = cache_keys(path, f"|{fp}|c{int(count_contrast)}|p{int(run_paint)}|v{visual}{cb_key}", fp)
+        s_hit = cache.get(skey) if use_cache else None
+        m_hit = (cache.get(mkey) if mkey else {"motion": None, "motion_fails": []}) if use_cache else None
+        if s_hit and m_hit:
+            entry = _with_motion(s_hit["entry"], s_hit["raw"], m_hit)
             entry["cached"] = True
             results[name] = entry
             total_failures += entry.get("failures", 0)
         else:
-            pending.append((path, key))
+            pending.append((path, skey, mkey, s_hit, m_hit))
             results[name] = None  # placeholder keeps input order
 
     if pending:
@@ -421,13 +484,21 @@ def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=
             browser = p.chromium.launch()
             page = browser.new_page(viewport={"width": cw, "height": ch})
             still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
-            for path, key in pending:
-                entry = _check_one(page, path, ds, visuals, deck_dir, count_contrast,
-                                   do_collisions, tol, cb)
+            for path, skey, mkey, s_hit, m_hit in pending:
+                # only what changed is checked again: the static checks, the motion check, or both
+                if s_hit:
+                    st, raw = dict(s_hit["entry"], cached=False), s_hit["raw"]
+                else:
+                    st, raw = _check_static(page, path, ds, visuals, deck_dir, count_contrast,
+                                            do_collisions, tol, cb)
+                mo = m_hit if m_hit else _check_motion(page, path, ds)
+                entry = _with_motion(st, raw, mo)
                 results[os.path.basename(path)] = entry
                 total_failures += entry["failures"]
                 if use_cache and not entry["errors"]:
-                    cache[key] = {k: v for k, v in entry.items() if k != "cached"}
+                    cache[skey] = {"entry": {k: v for k, v in st.items() if k != "cached"}, "raw": raw}
+                    if mkey:
+                        cache[mkey] = mo
             browser.close()
         if use_cache:
             _save_cache(deck_dir, cache)

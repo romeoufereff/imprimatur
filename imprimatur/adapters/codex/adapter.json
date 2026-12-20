@@ -16,7 +16,8 @@
   },
   "how": {
     "subagents": "ask Codex for subagents in plain words: one agent per role, all started before you wait, and wait for every one before the next step. With the imprimatur agent files installed (copy adapters/codex/agents/*.toml into .codex/agents/ or ~/.codex/agents/), name the agent `imprimatur-<role>`; without them, start a default agent and tell it to read roles/<role>.md first and follow it as its instructions. The source-extract role is the built-in `explorer` agent with its brief's instruction. The prompt opens with the header line and gives paths, never content. A revision of a role's own work goes to a new agent that is told which files are its own; the blind critic is always a new agent.",
-    "orchestrator": "you (the session running the pipeline) do this step; once you have trusted the plugin's hooks (/hooks), they run the shell and patch checks as you go"
+    "orchestrator": "you (the session running the pipeline) do this step; once you have trusted the plugin's hooks (/hooks), they run the shell and patch checks as you go",
+    "fresh_session": "ask the user to type /new (or start a new Codex session in the same folder) and send the resume line as the first message"
   },
   "notes": {
     "blind-read-guard": "On Codex no hook enforces this (Codex reads files through the shell): the rule is yours to keep.",

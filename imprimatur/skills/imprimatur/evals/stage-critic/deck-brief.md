@@ -22,7 +22,8 @@ figures; built from the ACME pack's templates with new_slide.py.
 
 ## Taste dials  (see {PLUGIN}/skills/imprimatur/references/taste-dials.md)
 - **Density:** sparse   — executive audience (atomic-item budget ≤8, ≤4 bullets/column)
-- **Variance:** low     — a short decision paper; one process visual carries the change
+- **Variance:** low     — a short decision paper; one process visual carries the change, and
+  three quiet drawings (the cover clock, the stock-out columns, the store grid) carry the rest
 - **Override note:** variance lowered from the decision default on purpose: 8 slides
 
 ## Anti-references

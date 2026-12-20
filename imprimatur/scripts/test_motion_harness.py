@@ -40,6 +40,9 @@ so the harness is judged on exactly the defect each slide seeds, whatever pack i
              PRESS BUDGET; --steps measures the stepped timeline (longer than the auto one, clean);
              text at a settled step that is shifted, faded, clipped or still counting → TEXT MID-FLIGHT
              (the judge alone, on block lists); --cuts --steps on slides without steps = --cuts
+  paint0     bars at fractional x / y wiped in later (wipe-right, wipe-down, wipe-up) → nothing; the same
+             slide on a runtime whose wipe opens 25 % outside the element (the 2026-12 from-state) →
+             PAINTS BEFORE ITS BEAT names the bars whose snapped clip shows a 1 px column at t = 0
   tokens     a director's travel token inserted into an SVG shifts every positional selector there:
              HIDDEN0, REST_BOXES, CHART_STATE and TARGETS still find, on the built slide, the elements
              the static slide has (the runtime's own `_els`), and the slide raises nothing (read again
@@ -93,7 +96,10 @@ def fade(sel, at, dur=0.4, **kw):
 # Plain HTML (any active pack classifies it), PLANNED by choreograph.py: slide 1 holds the glyph
 # in a dock; slide 2 a yard of four bays with the same glyph parked in the charging bay, and a scene
 # whose travel moves that glyph berth → stack → berth and home to the bay.
-TOKEN_GLYPH = ('<div data-carry="tractor" style="position:absolute;left:{x}px;top:{y}px;width:96px;height:96px">'
+# (2026-12-19) the glyph rides on a white chip of its own: on slide 2 it parks over the grey charging
+# bay, on slide 1 on white, and a carried element whose ground differs is refused (`ground`) unless
+# it has its own opaque chip on both slides
+TOKEN_GLYPH = ('<div data-carry="tractor" style="position:absolute;left:{x}px;top:{y}px;width:96px;height:96px;background:#fff;border-radius:8px">'
                '<svg viewBox="0 0 96 96" width="96" height="96" style="display:block"><rect x="8" y="36" width="56" height="30" rx="4" fill="#333"/>'
                '<rect x="56" y="20" width="28" height="46" rx="4" fill="#666"/><circle cx="24" cy="74" r="12" fill="#222"/><circle cx="70" cy="74" r="12" fill="#222"/></svg></div>')
 TOKEN_SLIDES = {
@@ -288,6 +294,25 @@ def build(deck, rise=160):
     ok = dict(spec_for("17-text-scale-ok.html", [dict(fade("#z", 0.1, dur=0.6), effect="grow-y")], language="playful"), scale={"in": 0.8, "hero": 1.3, "textScale": True})
     open(os.path.join(deck, "17-text-scale-ok.html"), "w", encoding="utf-8").write(
         PAGE.format(body=grow).replace("</head>", choreograph.block_for(ok, GSAP) + "</head>", 1))
+
+
+OLD_WIPES = (('inset(-25% 100% -25% 0%)', 'inset(-25% 100% -25% -25%)'), ('inset(0% -25% 100% -25%)', 'inset(-25% -25% 100% -25%)'),
+             ('inset(100% -25% 0% -25%)', 'inset(100% -25% -25% -25%)'))
+
+
+def build_paint0(deck, old=False):
+    """Bars at fractional positions, each wiped in after t = 0. `old`: the runtime copy keeps the wipe's
+    from-state window 25 % outside the element (what shipped before 2026-12-19)."""
+    os.makedirs(os.path.join(deck, "motion"), exist_ok=True)
+    js = open(choreograph.RUNTIME_SRC, encoding="utf-8").read()
+    if old:
+        for new_, old_ in OLD_WIPES:
+            js = js.replace(new_, old_)
+    open(os.path.join(deck, "motion", "motion.js"), "w", encoding="utf-8").write(js)
+    bars = "".join(f'<div id="w{i}" style="position:absolute;left:{200 + i * 150.25:.2f}px;top:{300 + i * 40.3:.2f}px;width:{100.6 + i}px;height:30px;background:#222"></div>'
+                   for i in range(6))
+    beats = [dict(fade(f"#w{i}", 0.6 + 0.1 * i, dur=0.5), effect=("wipe-down", "wipe-right", "wipe-up", "wipe-down", "wipe-up", "wipe-right")[i]) for i in range(6)]
+    write_slide(deck, "01-wipes.html", '<div class="b" id="t" style="top:100px">Six bars wiped in</div>' + bars, [fade("#t", 0.1)] + beats)
 
 
 CHART = ('<svg id="ch" role="img" viewBox="0 0 1200 500" style="position:absolute;left:200px;top:200px;width:1200px;height:500px">'
@@ -790,6 +815,46 @@ def fix_seek(deck):
     return out
 
 
+def pure_checks(check):
+    """(2026-12-19, from the blind motion critic) the two new judges on hand-made inputs, no browser:
+    SPLIT EXPOSURE (a whip with the quote and the incoming title side by side, X/Z 6→7) and EMPTY
+    CONTAINER (X-08's Alpha callout, a frame with no words in it)."""
+    import motion_harness as H
+    from PIL import Image, ImageDraw
+    st = lambda op, x: {"opacity": op, "x": x, "y": 0, "w": 1920, "h": 1080}
+    quote = [{"t": "We said one more dive", "r": [[-151, 343, 1297, 442]], "v": 0.46}]
+    title = [{"t": "The slice built one district", "r": [[713, 114, 1704, 213]], "v": 0.16}]
+    got = {"whip": H.split_pair(st(0.46, -247), st(0.17, 617), quote, title),
+           "push": H.split_pair(st(1.0, -247), st(1.0, 617), [dict(quote[0], v=1.0)], [dict(title[0], v=1.0)]),
+           "crossfade": H.split_pair(st(0.5, 0), st(0.5, 0), [dict(quote[0], v=0.5)], [dict(title[0], v=0.5)]),
+           "faint": H.split_pair(st(0.46, -247), st(0.1, 617), quote, [dict(title[0], v=0.1)])}
+    check("split exposure: a whip with both stages see-through, moving, a readable text each side → a pair; "
+          "a push (opaque stages), a crossfade (in place) and a title under 15 % → none",
+          got["whip"] == ("We said one more dive", "The slice built one district") and not got["push"]
+          and not got["crossfade"] and not got["faint"], got)
+
+    def frame(box, words):
+        im = Image.new("RGB", (400, 300), (255, 255, 255))
+        dr = ImageDraw.Draw(im)
+        if box:
+            dr.rectangle((50, 50, 350, 250), outline=(220, 0, 90), width=4)
+        if words:
+            dr.rectangle((80, 120, 300, 160), fill=(20, 20, 20))
+        return im
+    tgt = [{"id": "alpha", "role": "scene", "effect": "draw", "tag": "rect", "x": 50, "y": 50, "w": 300, "h": 200, "at": 0.1}]
+    text = {"1": {"t": "Alpha", "r": [[80, 120, 300, 160]]}}
+    times = [round(0.05 * k, 2) for k in range(12)]
+    late = [frame(k >= 2, k >= 7) for k in range(12)]           # box from 0.10 s, words from 0.35 s: 0.25 s empty
+    soon = [frame(k >= 2, k >= 4) for k in range(12)]           # words 0.10 s after the box
+    whole = [frame(k >= 2, k >= 2) for k in range(12)]          # the card arrives with its words
+    r = {n: H.empty_containers(tgt, text, fr, times, frame(True, True)) for n, fr in (("late", late), ("soon", soon), ("whole", whole))}
+    check("empty container: a box on screen 0.25 s before its words → EMPTY CONTAINER; 0.10 s, or the words with the box → nothing",
+          [f["kind"] for f in r["late"]] == ["EMPTY CONTAINER"] and r["late"][0]["t"] == 0.1 and not r["soon"] and not r["whole"], r)
+    early = [dict(tgt[0], at=0.4)]
+    check("empty container: paint in the box before the box's own beat is someone else's (a row band) → nothing",
+          not H.empty_containers(early, text, late, times, frame(True, True)))
+
+
 def run(args):
     if GUARD:
         GUARD.tick(limit=930)       # the subprocess brings its own bound (900 s)
@@ -810,6 +875,7 @@ def main():
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  {str(detail)[:600]}" if detail and not ok else ""))
         GUARD.tick(name)
 
+    pure_checks(check)
     try:
         import playwright  # noqa: F401
     except ImportError:
@@ -900,6 +966,24 @@ def main():
               "TEXT SCALED" in kinds.get("16-text-scaled.html", []) and res["16-text-scaled.html"].get("text_scaled") == 1, kinds.get("16-text-scaled.html"))
         check("text scale: where the personality lets text scale it is counted, not a finding",
               "TEXT SCALED" not in kinds.get("17-text-scale-ok.html", ["?"]) and res["17-text-scale-ok.html"].get("text_scaled") == 1, kinds.get("17-text-scale-ok.html"))
+        # ── nothing a beat has hidden paints at t = 0 (2026-12: a wipe's snapped clip showed a 1 px column)
+        pres = {}
+        for old in (False, True):
+            pdeck = os.path.join(tmp, "paint0-old" if old else "paint0")
+            build_paint0(pdeck, old=old)
+            pp = run([pdeck, "--json", "--out", os.path.join(tmp, "sheets")])
+            try:
+                pres[old] = json.loads(pp.stdout)[0]
+            except (ValueError, IndexError):
+                pres[old] = {"error": (pp.stdout + pp.stderr)[-400:]}
+        p_new = [x for x in pres[False].get("findings") or [] if x["kind"] == "PAINTS BEFORE ITS BEAT"]
+        p_old = [x for x in pres[True].get("findings") or [] if x["kind"] == "PAINTS BEFORE ITS BEAT"]
+        check("paint0: bars at fractional positions wiped in later (right, down, up) paint nothing at t = 0 (MIXED DIRECTION, three wipes on one slide, and AGAINST READING, a wide bar wiped top to bottom, are other rows' business)",
+              not pres[False].get("error") and not p_new and {x["kind"] for x in pres[False].get("findings") or []} <= {"MIXED DIRECTION", "AGAINST READING"},
+              pres[False].get("findings") or pres[False].get("error"))
+        check("paint0: the same slide on a runtime whose wipe opens 25 % outside the element is PAINTS BEFORE ITS BEAT, naming the bar and its 1 px column",
+              bool(p_old) and all("wipe-" in x["el"] and x["t"] == 0.0 for x in p_old) and any(" 1×30 px" in x.get("detail", "") for x in p_old),
+              p_old or pres[True].get("findings") or pres[True].get("error"))
         check("baseline: the first run writes three hashes per slide", os.path.isfile(base)
               and all(set(v) >= {"t0", "mid", "rest", "duration"} for v in json.load(open(base))["slides"].values())
               and len(json.load(open(base))["slides"]) == 17, p.stdout[-300:])
@@ -973,7 +1057,11 @@ def main():
                 sc = {}
             check("cuts: a stage kept composited after a push (will-change held for good, as index.html had it until 2026-12) is an ARRIVAL RESIDUE — "
                   "seen when the cut is played, not when it is held",
-                  any("ARRIVAL RESIDUE" in [f["kind"] for f in c.get("findings") or []] and (c.get("arrived_mae") or 0) > 0.02 and (c.get("end_mae") or 0) <= 0.02
+                  any("ARRIVAL RESIDUE" in [f["kind"] for f in c.get("findings") or []] and (c.get("arrived_mae") or 0) > 0.02
+                      # held far cleaner than played: the composited stage itself shifts the held raster a little
+                      # (3→4 holds at 0.024 every run, played 0.13), so "≤ 0.02" never held there and the check rested
+                      # on 2→3, whose played residue swings 0.02–0.13 (measured 2026-12-19)
+                      and (c.get("end_mae") or 0) < (c.get("arrived_mae") or 0) / 3
                       for c in sc.values() if c.get("type") == "push"),
                   {k: (c.get("type"), c.get("arrived_mae"), c.get("end_mae"), [f["kind"] for f in c.get("findings") or []]) for k, c in sc.items()} or (pr.stdout + pr.stderr)[-400:])
             pn = run([cdeck, "--cuts", "1-2", "--no-back", "--json", "--out", os.path.join(tmp, "cutsheets")])
@@ -1054,8 +1142,15 @@ def main():
             pg.goto("file://" + oslide, wait_until="networkidle")
             pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
             at_end = pg.evaluate("() => { const m = window.__imprimaturMotion; return m.tl.duration(); }")
-            pg.wait_for_function("window.__imprimaturMotion.tl.progress() >= 1", timeout=10000)
-            first = xs()
+            # read the robots on the very tick the entrance completes (a GSAP ticker listener runs after that
+            # tick's render, before the loop started in it has rendered a frame): a wall-clock poll followed by a
+            # second evaluate lets a loaded machine run a frame or two of the loop first (272 for 270, 2026-12-19)
+            pg.evaluate("""() => { const m = window.__imprimaturMotion; window.__firstXs = null;
+                const f = () => { if (m.tl.progress() >= 1) { gsap.ticker.remove(f);
+                  window.__firstXs = [...document.querySelectorAll('#floor .robot')].map(g => Math.round(g.getBoundingClientRect().left)); } };
+                gsap.ticker.add(f); }""")
+            pg.wait_for_function("window.__firstXs !== null", timeout=10000)
+            first = pg.evaluate("window.__firstXs")
             seen = []
             for _ in range(10):
                 pg.wait_for_timeout(250)

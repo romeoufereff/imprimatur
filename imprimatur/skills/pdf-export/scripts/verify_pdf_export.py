@@ -13,12 +13,16 @@ Checks, every one scripted (no viewer, no macOS tool):
               scale (1920×1080 → 1440×810 pt). Tolerance 0.5 pt.
   3. blank  — each page image carries ink: the evidence gate's rule from blind_crit.py
               (BLANK_MIN_FRACTION of pixels away from the dominant colour, ± BLANK_TOL).
-  4. match  — each page image against a fresh render of its slide by pdf_renderer.render_png(),
-              the function the export itself used, at the same scale: MAE as in
-              check_motion.py and verify_html_export.py (mean absolute channel difference,
-              0-255), bar --max-mae (default 1.0, verify_html_export.py's). The page is
-              JPEG-encoded by Pillow, which costs about 0.2-0.7 on a real deck; the wrong slide
-              on a page scores 10+.
+  4. match  — each page image against the picture of its slide: the one the export itself
+              rendered and kept (batch_convert.py → <deck>/scratch/pdf-export/pages.json), when
+              that record is of THIS PDF (its sha256), at the same scale, selector and viewport,
+              and every local file the render loaded (the slide, its stylesheet, fonts, images) is
+              unchanged since; else a fresh render by pdf_renderer (the function the export used).
+              --fresh-render always renders. MAE as in check_motion.py and verify_html_export.py
+              (mean absolute channel difference, 0-255), bar --max-mae (default 1.0,
+              verify_html_export.py's). The page is JPEG-encoded by Pillow, which costs about
+              0.2-0.7 on a real deck; the wrong slide on a page scores 10+. Until 2026-12 every
+              page was rendered again here, one browser per page (43 s on 11 slides).
 
 Output: one line per page, then PASS or FAIL with the reasons (or --json). Exit 0 only when every
 check passes; 2 when the PDF or deck cannot be read.
@@ -87,7 +91,34 @@ def page_image(page):
     return max((i.image for i in imgs), key=lambda im: im.width * im.height)
 
 
-def verify(deck_dir, pdf_path, max_mae=1.0, render=True, selector="#slide", scale=2, log=print):
+def kept_pictures(deck_dir, pdf_path, scale, selector, viewport):
+    """{slide file: png path} the export kept for exactly this PDF, settings and inputs (pages.json
+    by batch_convert.py); {} when there is no such record. A slide whose render inputs changed
+    since the export is left out (it is rendered fresh)."""
+    import hashlib
+    rec = os.path.join(deck_dir, "scratch", "pdf-export", "pages.json")
+    try:
+        man = json.load(open(rec, encoding="utf-8"))
+        with open(pdf_path, "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+    except (OSError, ValueError):
+        return {}
+    if (man.get("pdf_sha256") != sha or man.get("scale") != scale or man.get("selector") != selector
+            or list(man.get("viewport") or []) != list(viewport)):
+        return {}
+    try:
+        from page_ready import fingerprint_holds
+    except ImportError:
+        return {}
+    out = {}
+    for p in man.get("pages") or []:
+        png = os.path.join(os.path.dirname(rec), p.get("png") or "")
+        if p.get("slide") and os.path.isfile(png) and fingerprint_holds(p.get("inputs") or {}):
+            out[p["slide"]] = png
+    return out
+
+
+def verify(deck_dir, pdf_path, max_mae=1.0, render=True, selector="#slide", scale=2, log=print, fresh=False):
     from PIL import Image
     try:
         from pypdf import PdfReader
@@ -105,9 +136,17 @@ def verify(deck_dir, pdf_path, max_mae=1.0, render=True, selector="#slide", scal
     if len(pages) != len(files):
         fails.append(f"count: {len(pages)} page(s) for {len(files)} slide(s) ({source})")
 
-    render_png = None
-    if render:
-        from pdf_renderer import render_png
+    kept = {} if (fresh or not render) else kept_pictures(deck_dir, pdf_path, scale, selector, (cw, ch))
+    stack = contextlib.ExitStack()
+    renderer = []                     # one browser for every page rendered fresh, opened on the first
+
+    def render_png(path, slide_selector, scale, viewport):
+        if not renderer:
+            from pdf_renderer import SlideRenderer
+            renderer.append(stack.enter_context(SlideRenderer(scale=scale, viewport=viewport)))
+        return renderer[0].png(path, slide_selector=slide_selector)
+    if not render:
+        render_png = None
 
     for i, page in enumerate(pages):
         name = files[i] if i < len(files) else None
@@ -126,20 +165,28 @@ def verify(deck_dir, pdf_path, max_mae=1.0, render=True, selector="#slide", scal
         if ink < BLANK_MIN_FRACTION:
             fails.append(f"page {i + 1}: blank — {ink * 100:.3f} % of pixels differ from the background")
         if render_png and name:
-            with contextlib.redirect_stderr(io.StringIO()):   # the font server logs every GET
-                ref = Image.open(io.BytesIO(render_png(os.path.join(deck_dir, name),
-                                                       slide_selector=selector, scale=scale,
-                                                       viewport={"width": cw, "height": ch})))
+            if name in kept:
+                ref = Image.open(kept[name])
+                row["ref"] = "export"
+            else:
+                with contextlib.redirect_stderr(io.StringIO()):   # the font server logs every GET
+                    ref = Image.open(io.BytesIO(render_png(os.path.join(deck_dir, name),
+                                                           slide_selector=selector, scale=scale,
+                                                           viewport={"width": cw, "height": ch})))
+                row["ref"] = "fresh"
             m = mae(img, ref)
             row["mae"] = round(m, 4)
             if img.size != ref.size:
-                fails.append(f"page {i + 1}: image {img.width}×{img.height}, fresh render "
+                fails.append(f"page {i + 1}: image {img.width}×{img.height}, "
+                             f"{'the export' + chr(39) + 's picture' if row['ref'] == 'export' else 'fresh render'} "
                              f"{ref.width}×{ref.height} (exported at another --scale?)")
             elif m > max_mae:
-                fails.append(f"page {i + 1} ({name}): MAE {m:.3f} > {max_mae} against a fresh render")
+                fails.append(f"page {i + 1} ({name}): MAE {m:.3f} > {max_mae} against "
+                             + ("the picture the export rendered" if row["ref"] == "export" else "a fresh render"))
         rows.append(row)
         log(f"  page {i + 1:>2}  {name or '(no slide)':<36} {w:.0f}×{h:.0f} pt  ink {row['ink']:.4f}"
             + (f"  MAE {row['mae']:.3f}" if "mae" in row else ""))
+    stack.close()
     return {"pdf": pdf_path, "deck": deck_dir, "pages": len(pages), "slides": len(files),
             "slide_source": source, "page_pt": list(want_pt), "max_mae": max_mae,
             "rendered": bool(render_png), "rows": rows, "fails": fails, "ok": not fails}
@@ -153,6 +200,8 @@ def main():
     ap.add_argument("--slide-selector", default="#slide")
     ap.add_argument("--scale", type=int, default=2, help="the --scale the export used (default 2)")
     ap.add_argument("--no-render", action="store_true", help="count, size and blank only (no browser)")
+    ap.add_argument("--fresh-render", action="store_true",
+                    help="compare every page with a fresh render, not with the picture the export kept")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if not os.path.isfile(a.pdf):
@@ -162,7 +211,7 @@ def main():
         print(f"FAIL\n  no such deck folder: {a.deck_dir}")
         return 2
     rep = verify(a.deck_dir, a.pdf, a.max_mae, render=not a.no_render, selector=a.slide_selector,
-                 scale=a.scale, log=(lambda *_: None) if a.json else print)
+                 scale=a.scale, log=(lambda *_: None) if a.json else print, fresh=a.fresh_render)
     if a.json:
         print(json.dumps(rep, indent=1))
     else:

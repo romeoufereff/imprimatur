@@ -16,7 +16,7 @@ Two questions, answered by script:
 | File | What |
 |---|---|
 | `sample/request.md` | the request an agent is given: seven slides, ACME pack, no motion, every intake answer and the user's two decisions in advance |
-| `reference/` | the finished copy of that deck: seven ACME slides made by `new_slide.py` |
+| `reference/` | the finished copy of that deck: seven ACME slides made by `new_slide.py`, before the art-direction step existed: the engine part's own walk stops at 4art and says so (`--deck` on an agent's deck stays strict) |
 | `reference-qa.json` | `qa.py --deck-dir --json` on the reference, normalised; a run must reproduce it |
 | `build_reference.py` | rebuilds both (after an ACME template changes); `--check` says whether they are current |
 | `run_conformance.py` | the engine part; `--deck D` verifies an agent's deck; `--record` writes the run's row into the deck folder and prints the support-table line to propose |

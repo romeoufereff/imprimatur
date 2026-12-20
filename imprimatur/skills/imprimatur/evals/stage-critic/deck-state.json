@@ -22,7 +22,7 @@
       "title": "Same-day orders",
       "status": "written",
       "template": "01-cover",
-      "visual": "none",
+      "visual": "bespoke",
       "updated_at": "2026-12-01T20:19:07Z"
     },
     {
@@ -40,7 +40,7 @@
       "title": "4.1% of fresh lines empty at open",
       "status": "written",
       "template": "05-big-number",
-      "visual": "none",
+      "visual": "bespoke",
       "updated_at": "2026-12-01T20:19:07Z"
     },
     {
@@ -58,7 +58,7 @@
       "title": "Twelve stores ordered on today's sales",
       "status": "written",
       "template": "03-divider",
-      "visual": "none",
+      "visual": "bespoke",
       "updated_at": "2026-12-01T20:19:07Z"
     },
     {

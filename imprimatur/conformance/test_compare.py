@@ -212,7 +212,33 @@ def unit():
           and "| README default mix | 2/2 |" in table, table)
 
 
+def motion_request(tmp):
+    """`prepare --request motion`: the run's copy holds that request as sample/request.md, its facts
+    replace the conformance request's, and the slide count the kit checks follows it."""
+    root = os.path.join(tmp, "cmp-motion")
+    quiet(compare.prepare, root, ["all-opus"], 1, "motion", 240)
+    config = compare.load_config(root)
+    run = compare.run_of(root, "all-opus-1")
+    want = open(os.path.join(HERE, "sample", "request-motion.md"), encoding="utf-8").read()
+    got = open(os.path.join(run["plugin"], "conformance", "sample", "request.md"), encoding="utf-8").read()
+    check("--request motion: the run's copy holds that request where the prompt points", got == want)
+    facts = compare.read_json(os.path.join(HERE, "sample", "request-motion.facts.json"))
+    check("--request motion: its facts are the comparison's, the timeout is kept",
+          config["facts"] == facts and config["timeout_minutes"] == 240
+          and compare.read_json(os.path.join(root, "plan.json"))["request"] == "motion")
+    path = os.path.join(run["plugin"], "conformance", "sample", "request.md")
+    check("the kit checks the slide count the request asks for (10 here, 7 for the conformance request)",
+          lib.requested_slides(path) == 10 and lib.requested_slides() == 7)
+    text = want.lower()
+    misses = [k for k, rx in facts.items() if not k.startswith("$") and not re.search(rx, text)]
+    check("every fact of the motion request matches the request's own words", not misses, misses)
+    quiet(compare.redo, root, "all-opus-1")
+    again = open(path, encoding="utf-8").read()
+    check("redo prepares the run again on the plan's request, not the conformance one", again == want)
+
+
 def end_to_end(tmp):
+    motion_request(tmp)
     root = os.path.join(tmp, "cmp")
     _, said = quiet(compare.prepare, root, ["default", "all-haiku"], 1)
     config = compare.load_config(root)
@@ -272,6 +298,27 @@ def end_to_end(tmp):
         check("its tokens and cost come from the logs, per role",
               s.get("tokens_total") == 6 * 6110 and s.get("cost_usd", 0) > 0 and "blind-crit" in s.get("roles", {}), s)
 
+        deck = os.path.join(tmp, "a-deck")
+        os.makedirs(deck)
+        compare.write_json(os.path.join(deck, "deck-state.json"), {"runner": "subagents"})
+        quiet(compare.record_tokens, deck, s, os.path.join(tmp, "logs", "abc-123.jsonl"))
+        line = compare.read_json(os.path.join(deck, "deck-state.json"))
+        check("--record writes the run's tokens, dollars and roles into deck-state and keeps the rest",
+              line.get("runner") == "subagents" and line["tokens"]["total"] == s["tokens_total"]
+              and line["tokens"]["cost_usd"] == s["cost_usd"] and line["tokens"]["sessions"] == ["abc-123"]
+              and "blind-crit" in line["tokens"]["by_role"], line)
+        two = compare.merge_sessions([s, s])
+        check("a deck built over two sessions adds them up, role by role",
+              two["tokens_total"] == 2 * s["tokens_total"] and abs(two["cost_usd"] - 2 * s["cost_usd"]) < 0.01
+              and two["roles"]["blind-crit"]["tokens"] == 2 * s["roles"]["blind-crit"]["tokens"], two)
+
+        import compare_score
+        gp = {"roles": {"general-purpose": {"models": ["claude-opus-5-5"]}}}
+        check("the orchestrator's unnamed helper counts when it ran the orchestrator's model",
+              compare_score.model_problems(gp, {"orchestrator": "claude-opus-5-5"}) == []
+              and compare_score.model_problems(gp, {"orchestrator": "claude-sonnet-5-5"})
+              and compare_score.model_problems({"roles": {"other-helper": {"models": ["x"]}}},
+                                               {"orchestrator": "x"}), gp)
         os.environ["FAKE"] = "wrong"
         quiet(compare.redo, root, "default-1")
         rc, said = quiet(compare.run_all, root, ["default-1"], True, False, False)

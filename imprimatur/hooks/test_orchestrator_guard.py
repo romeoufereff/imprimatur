@@ -71,6 +71,10 @@ def main():
               run("Write", os.path.join(deck, "02-new.html"), agent_type="imprimatur:deck-designer") is None)
         check("narrative subagent: Write outline -> allowed",
               run("Write", os.path.join(deck, "narrative-outline.md"), agent_type="imprimatur:deck-narrative") is None)
+        check("main: Write art-direction.md in deck -> deny (the art director writes it)",
+              run("Write", os.path.join(deck, "art-direction.md")) == "deny")
+        check("art-director subagent: Write art-direction.md -> allowed",
+              run("Write", os.path.join(deck, "art-direction.md"), agent_type="imprimatur:art-director") is None)
         check("brand-audit subagent: Read render -> allowed (capped by doctrine, not here)",
               run("Read", os.path.join(deck, "01-cover.png"), agent_type="imprimatur:brand-audit") is None)
         # a Read of a render one level below the deck (scratch renders in deck/_renders/)
@@ -87,8 +91,18 @@ def main():
         for name in ("deck-brief.md", "narrative-outline.md", "design-decisions.md", "01-cover.html"):
             check(f"blind-crit: Read {name} -> deny",
                   run("Read", os.path.join(deck, name), agent_type=blind) == "deny")
-        check("blind-crit: Write anything -> deny",
+        check("blind-crit: Write a file under blind/ outside a round folder -> deny",
               run("Write", os.path.join(deck, "blind", "notes.md"), agent_type=blind) == "deny")
+        # its report, where the orchestrator asked it to save it (2026-12: every Write was denied)
+        check("blind-crit: Write its report <deck>/blind/r3/report.md -> allowed",
+              run("Write", os.path.join(deck, "blind", "r3", "report.md"), agent_type=blind) is None)
+        for name, path in (("a slide", os.path.join(deck, "02-new.html")),
+                           ("a png into its round folder", os.path.join(deck, "blind", "r3", "01-cover.png")),
+                           ("an html into its round folder", os.path.join(deck, "blind", "r3", "01-cover.html")),
+                           ("the outline", os.path.join(deck, "narrative-outline.md")),
+                           ("an audits/ report (not its lane)", os.path.join(deck, "audits", "design-crit.md")),
+                           ("blind/r3/report.md outside a deck", os.path.join(other, "blind", "r3", "report.md"))):
+            check(f"blind-crit: Write {name} -> deny", run("Write", path, agent_type=blind) == "deny")
         # an agent whose read tool lists a directory: its own round folder, names only
         os.makedirs(os.path.join(deck, "blind", "r2"))
         check("blind-crit: Read (list) its round folder blind/r2/ -> allowed",

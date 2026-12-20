@@ -87,6 +87,8 @@ DECK_ARTIFACTS = {
     "findings.md", "report.md",        # blind/rN/ (blind-crit); forge/fidelity/ (fidelity_diff.py)
     "disputes.md",                     # blind/rN/: the orchestrator's evidence against a blind finding
     "director.json", "motion.json",    # motion/ (motion-director, choreograph.py)
+    "motion-thesis.md",                # deck-narrative on a motion deck (the deck's one motion idea)
+    "art-direction.md",                # art-director at 4art (the visual system, a concept per slide)
 }
 # Files of a design-system pack ({PACK}/…), which the plugin reads but does not ship.
 PACK_FILES = {

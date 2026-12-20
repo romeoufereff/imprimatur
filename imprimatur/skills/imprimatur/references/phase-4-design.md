@@ -59,6 +59,37 @@ Suspect the pack lacks a component? Note it in the row's Focal cell ("confirm pa
 map component") — the designer confirms from the anatomy doc; you do not substitute an
 external asset (`phase-1-intake.md` § boundary).
 
+## 4art · Art direction — one visual system, before any slide
+
+The plan says which template hosts each slide; it does not say what the deck looks like. Left
+there, a designer fills the template with text, and every check passes it: on 2026-12-19 an
+11-slide deck on the house pack passed qa.py, brand-audit, design-crit and the blind pass as its
+templates filled in, and the owner rejected it outright ("more fancy SVG, diagrams more
+compelling, text slides much more visually appealing"). An art direction written once, then
+eleven designers rebuilding against it, is what got it accepted. That is this step.
+
+1. Spawn `art-director` once (the role brief: `roles/art-director.md`), header block + paths
+   only: `deck-brief.md`, `narrative-outline.md`, `motion-thesis.md` (motion decks),
+   `design-decisions.md`. It looks at each planned template as a render, never as HTML.
+2. It writes `{DECK}/art-direction.md` (≤ 16 KB — every designer reads it whole):
+   - **Visual system** — the motif (one idea every slide is drawn on, from the deck idea and the
+     motion thesis's motif), the vocabulary (each recurring subject → one mark, everywhere),
+     the colour roles (which pack colour means what; the decision colour keeps one meaning),
+     what is forbidden (the brief's anti-references made visual);
+   - **Shared drawing rules** — line weights, label sizes (≥ the pack floor), safe and visual
+     area, how depth is made; exact numbers;
+   - **Per slide** — one `**NN …**` entry per slide of the plan: the concept (what is drawn,
+     what of the template stays and what goes), the bespoke drawing, the device a text slide
+     gets (a drawn element, a type treatment, a data mark), and `Eye: A → B → C`;
+   - **Constraints** — floors, the density dial, carry and echo pairs, motion hooks.
+3. `imprimatur check art --deck-dir {DECK}` until PASS (the system's four parts, an entry with
+   `Eye:` for every slide of the plan, the size cap). A plan change it proposes (a template that
+   cannot host the concept, a moved focal point) is yours: update the plan row and re-run
+   `check plan`.
+
+The art direction stays within the pack: palette roles, type ramp, weights, gradient policy and
+named rules hold on every slide; no imported icons, photos or fonts.
+
 ## 4b · Archive stale slides
 
 List `NN-*.html` in the deck folder that are not in `deck-state.json`. If any exist (a
@@ -70,22 +101,30 @@ export — on a real deck eight orphans did, and the user annotated the wrong sl
 
 ## 4c · Chunk and spawn — all chunks at once
 
-Chunks are **always ≤ 5 slides** (slides 1–5, 6–10, 11–15 …), regardless of deck size. One
-fresh `deck-designer` per chunk, **all spawned in the same turn** with
-in the background. Each prompt is ≤ 3 KB, paths only:
+The chunks are the ones `imprimatur next` names at 4b, regardless of deck size: consecutive
+runs of **≤ 3 slides**, and every slide whose plan row says `bespoke`, `chart` or `pipeline` a
+chunk of its own (slides 1–3, 4, 5–7 …). One fresh `deck-designer` per chunk, **all spawned in
+the same turn** in the background. Each prompt is ≤ 3 KB, paths only:
 
 ```
 PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>      ← python3 {PLUGIN}/scripts/ds_config.py --header --deck-dir {DECK}
-Chunk: slides 6–10 of 12
+Chunk: slides 5–7 of 12
 Brief: <deck>/deck-brief.md
-Briefs: <deck>/narrative-outline.md  (SLIDE 6 … SLIDE 10)
+Briefs: <deck>/narrative-outline.md  (SLIDE 5 … SLIDE 7)
 Plan:  <deck>/design-decisions.md   (locked — templates and accent are not yours to change)
+Art:   <deck>/art-direction.md      (the visual system + SLIDE 5 … SLIDE 7's concepts: build them;
+                                     the template is a starting grid, not the slide)
 Do: per slide new_slide.py → one ranged Read → Edits → log_slide.py; static verdict fixed
-    before moving on; then ONE `qa.py --deck-dir DECK --files <your five> --json`, fix,
+    before moving on; then ONE `qa.py --deck-dir DECK --files <your slides> --json`, fix,
     re-run on touched files only; report = `log_slide.py --summary --slides A-B` (its own
     chunk only) + escalations.
     No per-slide prose.
 ```
+
+**Stream the brand audit.** The moment a chunk reports and its `check chunk` passes, start
+`brand-audit` on that chunk while the others are still designing (`phase-5-6-audit-revision.md`
+§ Brand audit per chunk; `next` names the chunks still to audit). Nothing waits for it: its
+report is saved to disk and merged at §6.
 
 Never paste HTML, briefs, or the plan into the prompt; the agent reads the files. The
 header is also added by the role-start hook where hooks run, but keep it in the prompt — it is
@@ -103,22 +142,47 @@ s={x["file"]:x["status"] for x in json.load(open(f"{D}/deck-state.json"))["slide
 disk=sorted(os.path.basename(p) for p in glob.glob(f"{D}/[0-9][0-9]-*.html"))
 print("missing on disk:",[f for f in s if f not in disk]); print("not in state:",[f for f in disk if f not in s]); print(s)
 EOF
-python3 {PLUGIN}/scripts/qa.py --deck-dir D --json                    # whole deck, one browser launch
+{PLUGIN}/bin/imprimatur check deck --deck-dir D                       # whole-deck qa.py, then ambition_score.py
 ```
 
 Never trust an agent's claim that it logged a slide — the summary and the state file are
 what the auditors and any resumed session will see. A row missing that a report claims →
 that chunk is not done; the same agent fixes the log (a message to it) before you proceed. A
-`written` slide with no file → same. Any deck-level `qa.py` FAIL → route to the owning
-chunk agent as a revision before the audits.
+`written` slide with no file → same. Any deck-level `qa.py` FAIL → a revision before the
+audits (§ Revision routing: script first, then one designer).
+
+**Ambition.** `check deck` runs `ambition_score.py` once `art-direction.md` exists. Per slide it
+measures, from the HTML and one render: the share of the slide's ink that is its own drawing
+(an `<svg>`, `<canvas>` or painted box the template does not have), how much of the slide's DOM
+is its template's (tag + class signatures), and for a slide with little drawing whether it has a
+visual device (a drawn element ≥ 1.2 % of the canvas, a type treatment larger than its template
+sets and ≥ 11 % of the canvas height, a chart the template lacks). A slide close to its template
+with no drawing and no device is a **bare template**; more than a third of them FAILs the deck
+(recorded as `gates.ambition`; `next` holds 4b and 6 until it passes). Calibrated on the deck
+above: its rejected first pass measured 6 bare templates of 11 (FAIL), the accepted rebuild 1 of
+11 (PASS). A slide the owner keeps as its template (often the cover) is waived on record
+(`waivers.json`, `ambition.bare`, target `bare template`), never by a quieter threshold. The fix
+for a FAIL is one designer with the bare slides' art-direction entries — never a decoration
+added to pass the measure (both critics score ambition by eye, default reject under 7).
 
 ## Revision routing
 
-Send a message to the chunk agent that owns the slide if it is still alive (it has the slide in
-context); otherwise a fresh `deck-designer` spawn with the header block, the plan path, and
-≤ 3 numbered fixes with exact lines. Fixes on different slides with no contradictory intent
-go in **one** spawn — each spawn re-pays the boot cost. Do not batch a fix that needs its
-own focused loop, or two fixes touching the same region with opposite intents.
+First the round's mechanical fixes, by script (`fix-routing.md` § Script first). Then **one
+fresh `deck-designer` per round**, whatever chunks the slides came from: the header block,
+the plan path, and the round's whole numbered list, each fix with its slide, its exact line
+and the finding's words. Each spawn re-pays the boot cost, and a chunk designer still alive
+re-reads its whole design context on every turn of a revision, so neither a second spawn nor
+a message to an old chunk agent is cheaper. Two fixes on the same region with opposite
+intents are not a batch: decide between them first. Variants only when the owner asks
+(`fix-routing.md`).
+
+```
+PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>
+Revision round 1 of the audits · plan: <deck>/design-decisions.md (locked)
+1. 03-x.html:41 — acronym "GTS" unexplained (brand-audit) → "GTS (global trade services)"
+2. 05-y.html — focal point: four equal columns (design-crit, accepted) → lead with column 1 …
+Re-check: qa.py --files <touched> --json; log each slide revised; report the summary.
+```
 
 ## Why it is built this way
 
@@ -130,10 +194,15 @@ own focused loop, or two fixes touching the same region with opposite intents.
   mechanism behind brand drift. `new_slide.py` byte-copies; `validate.py` FAILs a head that
   differs from the head of the template it names in `data-template` (additions tolerated,
   deletions/rewrites FAIL).
-- **≤ 5-slide chunks, parallel.** One agent kept alive for a 23-slide deck peaked at 548 K
-  context and 338 min; every session crash happened on a long-lived agent. Small parallel
-  chunks bound context (≤ 150 K) and make wall-clock flat in slide count. The pre-locked plan
-  is what makes parallelism safe: no chunk depends on another's decisions.
+- **≤ 3-slide chunks, parallel; a visual slide alone.** One agent kept alive for a 23-slide
+  deck peaked at 548 K context and 338 min; every session crash happened on a long-lived
+  agent. Five-slide chunks still climbed from 17.5 K to 128–220 K within the chunk and took
+  28–42 min each, one slide after another (four measured runs, 2026-12): every turn re-reads
+  all the slides before it, so a chunk's cost grows with the square of its length and its
+  time with its length. Three slides, and a bespoke, chart or pipeline slide (the long render
+  loops) on its own, keep each context small and the critical path to the slowest single
+  visual. More agents boot (about 30 K each), which is cheaper than the re-reads they save.
+  The pre-locked plan is what makes parallelism safe: no chunk depends on another's decisions.
 - **Batch QA + stop gate.** The per-write browser check ran 7 s per write and its output
   never reached the model; the static verdict now does, and the browser checks run once per
   chunk with the stop gate guaranteeing a chunk cannot report unless clean.
@@ -141,8 +210,10 @@ own focused loop, or two fixes touching the same region with opposite intents.
 ## Done when
 
 - [ ] Plan locked in `design-decisions.md`, `plan_check.py` PASS, `deck-state.json` seeded
+- [ ] `art-direction.md` written by the art director, `check art` PASS
 - [ ] Stale slides archived (or none found)
 - [ ] All chunk agents spawned in parallel with the header block, ≤ 3 KB prompts
 - [ ] `log_slide.py --summary` shows every slide `written`; state matches disk
-- [ ] Whole-deck `qa.py --json` clean (or FAILs routed and re-cleared)
-- [ ] Ready to spawn both auditors
+- [ ] `check deck` PASS: whole-deck `qa.py` clean and ambition PASS (or FAILs routed and re-cleared)
+- [ ] Phase boundary: `{DECK}/handoff/session-5.md` written (`next --handoff`) and the user offered a
+      fresh session for the audits (`state-tracking.md` § Phase boundaries)

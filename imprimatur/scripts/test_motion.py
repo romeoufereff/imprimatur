@@ -298,6 +298,12 @@ def plan_checks(check):
           and deck_of("playful", 3, "proof")[2]["transition_in"] == "zoom-blur")
     over = choreograph.build_spec(title_slide(), pack("corporate"), "02-s.html", "t", "h", slide_n=2, slide_override={"transition_in": "zoom-through"})
     check("cuts: a zoom asked for by a slide override is calmed too", over["transition_in"] == "crossfade", over["transition_in"])
+    ov = choreograph.slide_overrides({"slides": [{"file": "02-s.html", "transition_in": "push"},
+                                                  {"file": "03-s.html", "transition_in": "push", "motion": {"transition_in": "wipe"}}]})
+    top = choreograph.build_spec(title_slide(), pack("playful"), "02-s.html", "t", "h", slide_n=2, slide_override=ov["02-s.html"])
+    check("deck-state: a slide's transition_in at the entry's top level (outside `motion`) is read as motion.transition_in; one inside `motion` wins",
+          ov["02-s.html"].get("transition_in") == "push" and ov["03-s.html"].get("transition_in") == "wipe" and str(top["transition_in"]).startswith("push"),
+          (ov, top["transition_in"]))
     # a hero slide's calm title is on screen by 0.5 s: first on stage, 0.35 s at most, never a long word waterfall
     for name in ("corporate", "premium"):
         specs = deck_of(name)
@@ -362,6 +368,17 @@ def plan_checks(check):
     sp = choreograph.build_spec(cls, pack("corporate"), "03-k.html", "t", "h", slide_n=3)
     cu = [b for b in sp["beats"] if b["effect"] == "count-up"]
     check("counters: the focal number is the one that counts, whatever its size", len(cu) == 1 and cu[0]["sel"] == cls["regions"][1]["sel"], cu)
+    # the count-up cap (wave 2, 2026-12): 0.9 s by default; the count that IS the slide's point may run up to 1.2 s
+    # (the plan's dur is then fitted: the point lands last and is still over by COUNT_BY_S; the digits' cap is the runtime's)
+    rt = open(choreograph.RUNTIME_SRC, encoding="utf-8").read()
+    check("counters: the count that is the slide's point is marked `point`; the runtime lets its digits run up to 1.2 s (COUNT_POINT_S), any other count 0.9 s",
+          cu and cu[0].get("point") is True and getattr(choreograph, "COUNT_POINT_S", 0) == 1.2 and choreograph.COUNT_S == 0.9
+          and cu[0]["at"] + cu[0]["dur"] <= choreograph.COUNT_BY_S + 1e-6
+          and "COUNT_POINT_S = 1.2" in rt and "COUNT_S = [0.5, 0.9]" in rt and "beat.point ? COUNT_POINT_S : COUNT_S[1]" in rt, cu)
+    cls2 = kpi_slide(); cls2["explicitEmphasis"] = cls2["regions"][0]["sel"]       # the point is the title: the number is not it
+    cu2 = [b for b in choreograph.build_spec(cls2, pack("corporate"), "03-k.html", "t", "h", slide_n=3)["beats"] if b["effect"] == "count-up"]
+    check("counters: a count that is not the slide's point carries no `point` (its digits keep the 0.9 s cap)",
+          len(cu2) == 1 and not cu2[0].get("point"), cu2)
     import check_motion
     bad = dict(sp, beats=sp["beats"] + [dict(cu[0], id="x9", sel=cls["regions"][3]["sel"], at=2.4)])
     pf = check_motion.plan_findings(bad)
@@ -826,8 +843,8 @@ def chart_checks(check, classified, pack, title_slide):
           and abs(max(end(b) for b in sp["beats"]) - end(notes[1])) < 1e-6,
           {"notes": [(b["effect"], b["at"], b["dur"]) for b in notes], "data_end": round(data_end, 3), "last_end": round(max(end(b) for b in sp["beats"]), 3),
            "last": [(b["id"], b["role"], b["at"], b["dur"]) for b in sp["beats"] if abs(end(b) - max(end(x) for x in sp["beats"])) < 1e-6]})
-    check("charts: the chart's story takes the time it takes — the budget grows to hold it, and the plan passes its own checks",
-          sp["total_ms"] <= sp["budget_ms"] and sp["budget_ms"] > 2240 and not choreograph.chart_findings(sp) and not check_motion.plan_findings(sp)
+    check("charts: the chart's story takes the time it takes — its holds and gaps flex first (H5), the budget grows for what still does not fit, and the plan passes its own checks",
+          sp["total_ms"] <= sp["budget_ms"] and sp["budget_ms"] >= 2240 and not choreograph.chart_findings(sp) and not check_motion.plan_findings(sp)
           and len(sp["beats"]) <= 12 and all(b["role"] in choreograph.TIER for b in sp["beats"]),
           (sp["total_ms"], sp["budget_ms"], choreograph.chart_findings(sp), check_motion.plan_findings(sp)))
     early = dict(sp, beats=[dict(b, at=0.2) if b["role"] == "chart-mark" else b for b in sp["beats"]])
@@ -876,7 +893,14 @@ def chart_checks(check, classified, pack, title_slide):
     dot = [b for b in beats if b["role"] == "chart-mark" and b["effect"] == "fade"]
     lab = [b for b in beats if b["role"] == "chart-label"]
     ts = starts(tr)
-    check("charts: lines draw along their path (trace), the context series first and the focal one last; its dot lands as the pen arrives, the label with the dot",
+    check("charts: an auto line traces along x (`by: x`, left to right in time), not along its path length",
+          tr and all(b.get("by") == "x" for b in tr), [(b["sel"], b.get("by")) for b in tr])
+    area = choreograph.plan_chart(chart_of([member("frame", "line", 1, 100, 800, 1300, 0), member("mark", "polyline", 10, 150, 500, 1100, 80),
+                                            member("mark", "path", 13, 150, 500, 1100, 300, kind="area", filled=True, on="#slide > :nth-child(4) > :nth-child(10)")]))[0]
+    ab = [b for b in area if b["role"] == "chart-mark" and "#slide > :nth-child(4) > :nth-child(13)" in choreograph._sels(b)]
+    check("charts: the fill under an auto line is traced along x with it (it used to fade in whole ahead of the pen)",
+          len(ab) == 1 and ab[0]["effect"] == "trace" and ab[0].get("by") == "x", [(b["sel"], b["effect"], b.get("by")) for b in area])
+    check("charts: lines draw (trace), the context series first and the focal one last; its dot lands as the pen arrives, the label with the dot",
           sorted(ts, key=ts.get) == ["#slide > :nth-child(4) > :nth-child(10)", line] and len(dot) == 1 and len(lab) == 1
           and ts[line] < dot[0]["at"] <= ts[line] + tr[0]["dur"] and dot[0]["at"] < lab[0]["at"] and lab[0]["effect"] == "fade"
           and abs(total - end(lab[0])) < 1e-6, [(b["role"], b["effect"], b["at"], b["dur"]) for b in beats])
@@ -932,10 +956,12 @@ def chart_checks(check, classified, pack, title_slide):
     # ── the budget rule for chart slides (2026-12): the chart's clock fits the slide's budget, down to 75 %; the rest is said ──
     auto = dict(pack("corporate", level="auto"), entranceBudgetMs=1400)
     sp = choreograph.build_spec(slide(bar_chart(note=False)), auto, "03-c.html", "t", "h", slide_n=3)
-    free = choreograph.plan_chart(bar_chart(note=False))[1]
+    free_beats, free = choreograph.plan_chart(bar_chart(note=False))
     frame = by(sp, "chart-frame")
-    check("charts: a bar chart that runs past the slide's budget at its full clock (1.5 s against 1.4 s) fits it — the clock shortened as a whole (frame, bars, labels), by no more than 25 %",
-          free > 1.4 and sp["total_ms"] <= sp["budget_ms"] == 1400 and "chart_over_ms" not in sp and frame and 0.3 - 1e-6 <= frame[0]["dur"] < 0.4
+    free_durs = sorted((b["role"], b["dur"]) for b in free_beats)
+    check("charts: a bar chart that runs past the slide's budget at its full clock (1.5 s against 1.4 s) fits it — the gaps between the bars give first (H5): the frame, the bars and the labels keep their durations",
+          free > 1.4 and sp["total_ms"] <= sp["budget_ms"] == 1400 and "chart_over_ms" not in sp and frame and abs(frame[0]["dur"] - 0.4) < 1e-6
+          and sorted((b["role"], b["dur"]) for b in sp["beats"] if b["role"].startswith("chart-")) == free_durs
           and not choreograph.chart_findings(sp) and not check_motion.plan_findings(sp),
           (sp["total_ms"], sp["budget_ms"], free, [(b["role"], b["at"], b["dur"]) for b in sp["beats"]]))
     sp = choreograph.build_spec(slide(bar_chart()), auto, "03-c.html", "t", "h", slide_n=3)
@@ -982,7 +1008,6 @@ def carry_plan_checks(check):
         ("transform", [el("m", 700, 300)], [el("m", 80, 200, rot=0.1)]),
         ("kind", [el("m", 700, 300)], [num(80, 200, **{"id": "m"})]) if False else ("kind", [el("m", 700, 300)], [dict(num(80, 200), id="m")]),
         ("hidden", [el("m", 700, 300, shown=False)], [el("m", 80, 200)]),
-        ("still", [el("m", 700, 300)], [el("m", 702, 303)]),
         ("duplicate", [el("m", 700, 300)], [el("m", 80, 200), el("m", 300, 200)]),
     ]
     got = []
@@ -990,8 +1015,18 @@ def carry_plan_checks(check):
         h_, _, r_, _ = C.carry_moves(a_, b_)
         got.append((reason, [x["reason"] for x in r_], len(h_)))
     check("carry: a pair that breaks a rule is refused by name — other words, another font size or typeface, another wrap, another box, a rotated or scaled ancestor, "
-          "text against a shape, hidden, not moving, marked twice — and nothing is carried",
+          "text against a shape, hidden, marked twice — and nothing is carried",
           all(rs == [want] and n == 0 for want, rs, n in got) and all(want in C.CARRY_REASONS for want, _, _ in got), got)
+    # A12 (2026-12): a pair in the same place at the same size is a hold, not a refusal; a size change still is
+    hh, ht, hr, hn = C.carry_moves([el("m", 700, 300)], [el("m", 702, 303)])
+    h0, _, _, _ = C.carry_moves([num(100, 600)], [num(100, 600)])
+    hs = C.carry_moves([el("m", 700, 300)], [el("m", 700, 300, w=96, h=96)])
+    check("carry (A12): an element in the same place at the same size is a hold — carried with a move of nothing (whole px), marked `hold`, on both sides; text too",
+          len(hh) == 1 and not hr and hh[0].get("hold") is True and (hh[0]["dx"], hh[0]["dy"]) == (-2.0, -3.0) and ht[0].get("hold") is True
+          and (ht[0]["dx"], ht[0]["dy"]) == (2.0, 3.0) and "holds its place" in hn[0]
+          and len(h0) == 1 and h0[0].get("hold") and (h0[0]["dx"], h0[0]["dy"]) == (0.0, 0.0), (hh, ht, hr, hn, h0))
+    check("carry (A12): a same-place pair whose size changes is still refused (box-size) — nothing is scaled",
+          not hs[0] and [r["reason"] for r in hs[2]] == ["box-size"], hs)
     two = C.carry_moves([el("a", 700, 300), el("b", 900, 300)], [el("a", 80, 200), el("b", 80, 500)])
     check("carry: one element travels per cut — a second valid pair is refused (cap), never dropped in silence",
           [m_["id"] for m_ in two[0]] == ["a"] and [(r["id"], r["reason"]) for r in two[2]] == [("b", "cap")] and len(two[1]) == 1, two)
@@ -2308,6 +2343,11 @@ def main():
 
     if not no_browser:
         nested_checks(check, ds)
+
+    # the engine items the Brinewright re-direct refused (2026-12-18): directional cuts, a carry that
+    # holds its place, spotlight holds, a turn past rest, steps in a directed scene, … (test_motion_story.py)
+    import test_motion_story
+    test_motion_story.run(check, no_browser)
 
     failed = results.count(False)
     print(f"\n{results.count(True)}/{len(results)} passed")

@@ -1,6 +1,6 @@
 ---
 name: deck-narrative
-description: "Writes a deck's story arc and one SLIDE BRIEF per slide (message, structure, visual, data, emphasis, density) into narrative-outline.md, using Pyramid, S-curve or SCQA framing. Spawned by the imprimatur orchestrator at phase 3 from an approved skeleton. Produces briefs for the designer, not prose for a reader."
+description: "Writes a deck's story arc and one SLIDE BRIEF per slide (message, structure, visual, data, emphasis, density) into narrative-outline.md, using Pyramid, S-curve or SCQA framing, and on a motion deck the deck's one motion idea into motion-thesis.md. Spawned by the imprimatur orchestrator at phase 3 from an approved skeleton. Produces briefs for the designer, not prose for a reader."
 tools: Read, Write, Edit, Grep, Glob
 model: inherit
 ---
@@ -81,7 +81,8 @@ Two dials shape your output directly (`{PLUGIN}/skills/imprimatur/references/tas
 ## Output — you write `narrative-outline.md` yourself
 
 Write **`$DECK/narrative-outline.md`** yourself, as a file (the orchestrator never
-retypes it) and report back its path plus any gaps or flags — not the content. Structure:
+retypes it) and report back its path plus any gaps or flags — not the content. On a motion
+deck write **`$DECK/motion-thesis.md`** too (§ The motion thesis, below). Structure:
 
 ```markdown
 # Narrative Outline — <Deck Title>
@@ -103,15 +104,32 @@ Emphasis:   [what the eye lands on first: the number? the visual? the headline?]
 Link:       [the logical step from the PREVIOUS slide, one word: and-also | therefore | but |
             proof | new-act. It decides the cut between the two slides (a quiet fade for
             "and also", a push for "therefore", a contrasting whip for "but", a zoom onto
-            evidence for "proof", a depth push into a new act). Omit on slide 1.]
-Carry:      [rare, once or twice in a deck — only when ONE thing on this slide is the very thing
+            evidence for "proof", a depth push into a new act). Omit on slide 1. On a motion
+            deck the cut's DIRECTION is not chosen here: every moving cut takes the one direction
+            of the thesis's `Cut:` line (`push:down` …), and only the close may answer it.]
+Carry:      [on a motion deck, two or three per deck (the thesis's `Carry:` pairs); otherwise rare.
+            Only when ONE thing on this slide is the very thing
             the PREVIOUS slide ended on, and the point of this slide is "that, in its context": the
             big number becomes one row of the table, the icon of pillar two heads pillar two's own
             slide. Name the thing and where it was, e.g. "the 1,900h figure from slide 4". It then
             stays on screen through the cut and travels to its new place, instead of the Link's cut.
             It must be the same on both slides: the same words at the same type size, or the same
             shape at the same size. A divider title that becomes a content title is not a pair
-            (other size) and will be refused. One thing per cut. Omit otherwise.]
+            (other size) and will be refused. One thing per cut. Prefer a pair that keeps its
+            place: end the line with `stay` when the thing can sit in the same spot at the same
+            size on both slides (the same corner, the same header slot) — it holds still while
+            the slide changes around it and is always on time. A pair that travels must sit on
+            the same ground on both slides (both on white, both on the same panel), or be a chip
+            that paints its own background. Omit otherwise.]
+Join:       [on a motion deck, every slide but the first whose cut has no `Carry:` — the subject
+            the PREVIOUS slide ends on and this slide opens with, and where it is on each, e.g.
+            "the pilot — 07 ends on its 6-week bar, 08 opens on its 99.9994 % parity". The previous
+            slide's point is usually that subject; this slide's first element after its title is
+            the same thing seen again. The designer marks both, the motion director opens on it.
+            `Join: none — <why>` when the cut turns to a new subject on purpose (a new act).]
+Echo:       [the closing slide of a motion deck only — the cover element it repeats, word for word
+            or shape for shape at the same size (the thesis's `Echo:`), e.g. "the cover's line
+            'The slice is done.'". Omit on every other slide, and when the thesis says none.]
 Motion:     [bespoke/pipeline/chart slides only — the visual's storyline in one sentence: who or what
             moves, from where to where, and what it leaves behind. e.g. "a newcomer arrives from the
             left and must visit every island to rebuild context — the islands appear where it passes".
@@ -149,6 +167,67 @@ narrative failure as much as a design one.
 
 **Every field, every slide.** A brief missing a field (including `Visual:`) stops the
 designer; the orchestrator sends it back to you. Answer completely the first time.
+
+## The motion thesis — `$DECK/motion-thesis.md` (motion decks only)
+
+When `deck-brief.md` says `- **Motion:** yes …`, write a second file beside the outline, from
+`{PLUGIN}/skills/imprimatur/templates/motion-thesis-template.md` (its shape is fixed and parsed;
+≤ 2 KB). It is the deck's ONE motion idea, chosen now, while the story is being decided, so the
+motion director stages a deck and not eleven unrelated entrances. A deck without motion has no
+thesis; do not write one.
+
+- **Motif** — one word for how the deck moves, taken from the deck idea (`deck-brief.md` § Idea):
+  descent for a deck about going deeper, assembly for a system built piece by piece,
+  convergence for many sources becoming one answer. The swap test applies: another deck's
+  motif must not fit this one.
+- **Cut** — one cut type and one direction for every cut that moves, from the motif (a descent
+  sinks: `push:down`; a build-up rises: `push:up`; a journey travels: `push:right`). Your `Link:`
+  lines still pick each cut's type; the thesis fixes its direction, and no cut moves against it.
+  The direction is the way the viewer travels: `down` sinks (the new slide comes up from below),
+  `up` surfaces (it comes down from above), `left` / `right` travel sideways. Choose it from the
+  motif, once; a deck whose cuts point every way reads as a deck that does not know where it goes.
+- **Bookends** — how the cover opens (the motif's first image) and how the close answers it
+  (surfacing after a descent, the last piece after an assembly); the close may take the reverse
+  direction (`Close cut:`), nothing else may.
+- **Carry** — at least two `Carry:` pairs, at most three, written `NN-a.html → NN-b.html: the
+  thing`: an element that is the SAME on two neighbouring slides (the same words at the same type
+  size, or the same shape at the same size — the engine refuses anything else). Plan them now,
+  while you choose what each slide shows: motion cannot add a shared element once the slides are
+  built, so a pair exists only if the story puts the thing on both slides (the number the KPI
+  slide lands is the first row of the next table; the marker that ends the timeline starts the
+  next slide). Put each pair on the arriving slide's brief as its `Carry:` line, so the designer
+  builds the element identical on both slides and marks it. Where fewer than two fit, name the
+  ones that do and add `Carry: none — <why no other pair fits>`. A pair the slides do not carry is
+  flagged by `story_score.py`. Prefer pairs that **stay** (`… : the thing, stay`): the same place
+  and size on both slides, so the element holds still through the cut — a hold is never late and
+  never crosses text. A pair that travels must sit on the same ground on both slides; a label on a
+  coloured wash on one slide and on white on the next pops through the cut (the engine refuses it
+  as `ground`) unless it is a chip with its own background.
+- **Joins** — every other cut joins by subject: on the arriving slide's brief a `Join:` line names
+  the subject the slide before ends on (its point) and this one opens with (its first element
+  after the title). Choose the order of what each slide shows so the cuts hand one subject on;
+  `story_score.py` counts a join only when the slides mark it and the motion plays it (A lands it
+  last, B opens on it), so name a subject both slides really show. `Join: none — <why>` for a cut
+  that turns on purpose (a new act, the turn to risk).
+- **Echo** — `Echo: <the cover element the close repeats>`: the close answers the cover with one
+  thing the eye already knows — the cover's line, its motif image, its mark — in the same words
+  or shape, at the same size. Put it on the closing slide's brief as an `Echo:` line too. If the
+  close cannot repeat anything of the cover, `Echo: none — <why>`.
+- **Parts** — `Parts: <part> <how it builds>; …` when the slides draw multi-part SVGs (a field of
+  code stripes, a row of pills, a dot grid, a glyph made of several strokes): ONE grammar for the
+  whole deck, one way in per kind of part, in reading order — e.g. `Parts: stripes wipe-right line
+  by line, top to bottom; pills spring one by one, left to right; dot grids wipe-right; strokes
+  draw from their left end; gate bars wipe-down`. The director reuses it on every slide that shows
+  the part, so slide 7's glyphs build the way slide 6's did; a multi-part drawing never arrives as
+  one fade (the harness's GROUP FADE, SERIES AT ONCE and PART GRAMMAR rows). A deck whose slides
+  draw no multi-part SVG writes `Parts: none — <why>`.
+- **Per slide** — one row for every slide whose point is told by a visual or an order (chart,
+  diagram, map, timeline, KPI row, table, process): the point, the story recipe for its shape
+  (`{PLUGIN}/skills/imprimatur/references/motion.md` § Story recipes) and the beat order, the
+  point last. A title-only slide gets no row.
+
+Report the thesis in one line: `Motion thesis: <motif> · cut <type:dir> · close <cut> · carry N
+(or none — reason; S stay) · joins N · echo <thing or none> · parts <N kinds or none> · rows N`.
 
 ## Write it the way a person would
 

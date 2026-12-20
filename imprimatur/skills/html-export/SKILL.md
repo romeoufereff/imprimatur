@@ -60,6 +60,38 @@ only; never use it to export a deck.
 Nothing here needs a person; the user opening the file is a look at the deliverable, not a
 check.
 
+## Video (MP4 / GIF)
+
+The same deck as a film, for a channel that plays video and nothing else (a booth screen, a
+social post, a recorded briefing). Same door as the HTML export, no bypass flag:
+
+```bash
+python3 "{PLUGIN}/skills/html-export/scripts/export_video.py" "<deck>/" --out "<deck>/<Title>.mp4" [--fps 30] [--hold 1.5] [--gif] [--resume] [--slides A-B]
+imprimatur export mp4 --deck-dir "<deck>/"        # the same, recorded under exports.mp4 once its check passed
+```
+
+What it films, from `motion/motion.json` and the deck's own viewer: the first slide's entrance,
+then for every slide its steps (each played as a press), a `--hold` on every settled state, and
+the cut into the next slide (the cut the arrow key plays, the arriving slide building inside it).
+Idle loops are not filmed: a held slide is the static slide.
+
+How: the page contract `window.__imprimatur.frame(t) → Promise` (viewer.js and motion.js) seeks
+the slide's timeline, and the held cut's stage layers, to t and resolves once fonts, charts and
+two animation frames are done; the same t always gives the same picture. Frames are rendered in
+chunks (`--chunk 240`) into `<out>.frames/` beside the plan; `--resume` renders only the chunks
+that are missing. With ffmpeg on PATH they are encoded to H.264 (and `--gif`, half size); without
+it the PNG sequence is the result and the ffmpeg command is printed — never install ffmpeg for
+the user, tell them.
+
+Its check runs after the encode (`--verify <file>` runs it again): at each beat's planned landing
+the video's frame against the same frame rendered cold (MAE ≤ 0.5 on PNGs, ≤ 3.0 through
+H.264), and every cut that moves the stages (push, push-depth, whip-pan) measured moving the way
+the plan says. Exit 0 = written and checked, 1 = a check failed, 2 = refused at the door.
+`scripts/test_export_video.py` films a two-slide scratch deck at 8 fps (validate_all, full run).
+
+Report: `MP4  <path>  ·  <frames> frames, <seconds> s  ·  check: PASS | FAIL — <each failing row>`
+(or `PNG sequence  <frames dir>  ·  ffmpeg not installed: <the printed command>`).
+
 ## Report
 
 The export subagent hands back, in this shape (the orchestrator's §10 asks for exactly this):

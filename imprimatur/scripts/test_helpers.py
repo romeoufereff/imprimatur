@@ -12,7 +12,10 @@
                    deck-legend fallback when the pack declares none.
   log_slide        --summary --slides A-B returns only that chunk's rows + deviations;
                    --deviation replaces the slide's latest line (2026-10-06), --append folds
-                   into it — never a second line (1.6.5).
+                   into it — never a second line (1.6.5). A write prints one line; --verbose
+                   adds the row and the size.
+  slide_body       --grep TEXT prints only the matching body lines with context; --lines A-B
+                   a range; both keep the file's own line numbers.
   new_slide        sets the footer page number on EVERY pack template that carries a slot
                    (`id="page-number"` hook or footer-adjacent bold span, `N` placeholder) —
                    2026-10-06: 9 templates shipped with a literal N.
@@ -195,6 +198,32 @@ def main():
               and "not yet logged: 08" in p.stdout, p.stdout + p.stderr)
         p = run([ls, "--deck-dir", deck, "--slides", "6-8"])
         check("log_slide: --slides without --summary is rejected", p.returncode != 0)
+        p = run([ls, "--deck-dir", deck, "--n", "7", "--status", "written"])
+        check("log_slide: a write prints one line (ok slide 07 written)",
+              p.returncode == 0 and p.stdout.strip() == "ok slide 07 written", p.stdout + p.stderr)
+        p = run([ls, "--deck-dir", deck, "--n", "7", "--status", "written", "--verbose"])
+        check("log_slide: --verbose adds the row as written and the file's size",
+              p.returncode == 0 and len(p.stdout.strip().splitlines()) == 3 and "| 07 |" in p.stdout
+              and "bytes" in p.stdout, p.stdout + p.stderr)
+
+        # ── slide_body.py: the lines a fix needs ──
+        sb = os.path.join(HERE, "slide_body.py")
+        body = os.path.join(tmp, "body.html")
+        open(body, "w").write("<html><head><style>x</style></head>\n<body>\n<div>\n<h1>Alpha title</h1>\n"
+                              "<p>one</p>\n<p>two</p>\n<p>three</p>\n<p>Beta</p>\n</div>\n</body></html>\n")
+        p = run([sb, body, "--grep", "beta", "--context", "1"])
+        check("slide_body --grep: only the matching body lines and their context, file numbering",
+              p.returncode == 0 and "     8\t<p>Beta</p>" in p.stdout and "Alpha" not in p.stdout
+              and "     7\t" in p.stdout and "     9\t" in p.stdout, p.stdout)
+        p = run([sb, body, "--grep", "alpha|beta", "--context", "0"])
+        check("slide_body --grep: separate hits are marked apart with …",
+              p.returncode == 0 and "…" in p.stdout and "Alpha" in p.stdout and "Beta" in p.stdout, p.stdout)
+        p = run([sb, body, "--grep", "nothing-here"])
+        check("slide_body --grep: no match exits 1 and says so", p.returncode == 1 and "no body line" in p.stdout,
+              p.stdout)
+        p = run([sb, body, "--lines", "5-6"])
+        check("slide_body --lines: exactly that range",
+              p.returncode == 0 and p.stdout.count("\t") == 2 and "<p>one</p>" in p.stdout, p.stdout)
 
         # ── log_slide.py --deviation: replace-latest by default, --append on request ──
         def dev_lines():

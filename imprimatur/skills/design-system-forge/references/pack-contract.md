@@ -343,6 +343,34 @@ before.
   --image <file>` (a `data:` URI, re-encoded under the cap when it must be).
   `render_still.py --pack P [--tone neutral] --data-uri` draws an on-brand placeholder from
   the pack's `deep`, `primary` and `accent` roles (96 × 54, ≈ 600 bytes, scaled by cover).
+- **Cover depth layers** (`motion.coverDepth`, owner approved 2026-12-18) — the approved cover
+  still split into 2–3 layers that drift a few pixels while the cover (and the closing slide)
+  is on screen. `scripts/depth_layers.py <still> --out DIR [--layers 2|3] [--mask M.png]`
+  writes them: a thin fill band (`patch`, weight 0), the middle ground (`mid`, 0.5, three
+  layers only) and the foreground (`fg`, 1), each the still's size, lossless WebP with alpha 0
+  or 255, so the still with its layers laid over it at offset 0 is the still pixel for pixel
+  (every run proves it on the decoded files). The masks come from a luminance / edge heuristic
+  (detail and height in the frame), or from the forge user's own greyscale mask (black
+  background, grey middle, white foreground) — no model is downloaded. The depth-stack.html it writes is
+  the markup: `<img data-depth-layer data-depth-weight hidden>` children (data: URIs) of the
+  element that shows the still, which takes `data-depth-stack`. Lay the layers on the still's
+  own box at the still's pixel size: scaled, their edges resample against what is under them
+  and the drift starts with a faint seam. Set `"coverDepth": true` in the motion block (or
+  `{"px": 4, "dur": 9000, "cycles": 2}`); choreograph.py then gives the cover and closing
+  templates (`templateRoles` cover / closing) the idle `depth-drift`, and nothing else ever.
+  Static renders, the PDF and the PPTX see the still alone (the layers are hidden). WEIGHT,
+  measured on three 1920 × 1280 photographs, two layers: 178–594 KB decoded (237–792 KB as
+  base64) per slide that carries the stack; three layers about twice that (1.18 MB on the
+  busiest). Two layers is the default; ask for three (`--layers 3`) only when the middle ground
+  earns its weight. The run refuses past `--max-bytes` (600 000); hand in a mask with less
+  foreground, or a smaller still, when it does. choreograph.py weighs the layers again on each
+  slide that carries a stack and prints a WARNING past 600 KB decoded (a stack pasted by hand,
+  or split with a raised `--max-bytes`); the slide still drifts.
+- **Drawn annotation marks** (`motion.annotation`: `"drawn"` or `"clean"`, the default) — with
+  `"drawn"`, a word marked `<span data-annotate="underline|circle|bracket">` gets a hand-drawn
+  mark in the pack's `accent` from `scripts/annotate_marks.py --deck-dir D` (one word on one line,
+  at most two a deck; references/motion.md § A drawn annotation mark). Any other value FAILs
+  `check_gestures.py`. game-studio opts in; the other shipped packs keep the clean stroke.
 - **Image-filled title** — headline glyphs as a window onto a token gradient or a still
   (`background-clip: text`), marked `data-ink-fallback`; the element's own text colour class
   is the fallback ink. Cover, divider and closing templates only (`templateRoles`, else the

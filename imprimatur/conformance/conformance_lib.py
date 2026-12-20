@@ -14,6 +14,16 @@ CLI = os.path.join(PLUGIN, "bin", "imprimatur")
 REFERENCE = os.path.join(HERE, "reference")
 REFERENCE_QA = os.path.join(HERE, "reference-qa.json")
 SAMPLE = os.path.join(HERE, "sample", "request.md")
+def requested_slides(path=None):
+    """The slide count the request asks for (its `**Length:** N slides` line); 7 when it names none."""
+    try:
+        with open(path or SAMPLE, encoding="utf-8") as f:
+            m = re.search(r"\*\*Length:\*\*\s*(\d+)\s+slides", f.read())
+    except OSError:
+        m = None
+    return int(m.group(1)) if m else 7
+
+
 RUN_FILE = "conformance-run.json"  # written into the deck folder by --record, never into the repo
 SLIDE_RE = re.compile(r"^\d{2}-[\w-]+\.html$")
 PY = sys.executable

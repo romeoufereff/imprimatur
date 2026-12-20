@@ -2,6 +2,11 @@
   "$comment": "The Claude Code adapter: how pipeline.json's neutral roles, abilities and hook events map onto Claude Code. build.py turns it into agents/*.md, hooks/hooks.json and .claude-plugin/plugin.json (generated, committed, checked by build_adapters.py --check). `imprimatur next` prints the `how` lines when `detect` matches the environment it runs in.",
   "agent": "Claude Code",
   "detect": {"env": ["CLAUDECODE"]},
+  "session_log": {
+    "$comment": "Where `imprimatur doctor` finds this session's transcript to measure the first turn's context. The variable is set by the desktop app and the SDK (seen 2026-12-18); where it is unset the check is skipped.",
+    "id_env": "CLAUDE_CODE_SESSION_ID",
+    "glob": "~/.claude/projects/*/{id}.jsonl"
+  },
   "builder": "build.py",
   "role_file": "agents/{role}.md",
   "model": "inherit",
@@ -17,8 +22,9 @@
     "source-extract": "Explore"
   },
   "how": {
-    "subagents": "start each role with the Agent tool, `subagent_type: \"imprimatur:<role>\"` (the source-extract role: `subagent_type: \"Explore\"`, medium breadth, with its brief's instruction); several at once go out in one turn with `run_in_background: true`. The prompt opens with the header line and gives paths, never content. Continue a live role (a revision of its own slides) with SendMessage.",
-    "orchestrator": "you (the session running the pipeline) do this step; the hooks run the early checks as you go"
+    "subagents": "start each role with the Agent tool, `subagent_type: \"imprimatur:<role>\"` (the source-extract role: `subagent_type: \"Explore\"`, medium breadth, with its brief's instruction); several at once go out in one turn with `run_in_background: true`. The prompt opens with the header line and gives paths, never content. A revision round is one new deck-designer carrying the whole list; SendMessage to a live role only to make it fix its own report (a log row it missed).",
+    "orchestrator": "you (the session running the pipeline) do this step; the hooks run the early checks as you go",
+    "fresh_session": "ask the user to type /clear (or start a new session in the same folder) and send the resume line as the first message; /compact keeps a summary and costs more on every later turn"
   },
   "notes": {
     "blind-read-guard": "On Claude Code a hook enforces this: it denies every `Read` that is not an image or a `findings.md`.",

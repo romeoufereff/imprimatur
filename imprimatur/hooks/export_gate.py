@@ -47,7 +47,7 @@ import sys
 # CLIs; the last two are their internals, which pptx-export/SKILL.md and
 # pdf-export/SKILL.md both name — calling them directly used to walk straight past
 # this gate.
-EXPORT_SCRIPTS = ("batch_convert.py", "html2pptx.py", "build_pptx.py", "pdf_renderer.py", "export_html.py")
+EXPORT_SCRIPTS = ("batch_convert.py", "html2pptx.py", "build_pptx.py", "pdf_renderer.py", "export_html.py", "export_video.py")
 
 
 def _looks_like_deck(path):  # the same rule as gates.looks_like_deck
@@ -125,6 +125,15 @@ def main():
         if tok.startswith("--deck-dir="):
             deck_dir = _resolve(base, tok.split("=", 1)[1])
             break
+
+    # export_video.py takes the deck as its first argument (`export_video.py <deck> …`)
+    if not deck_dir:
+        for i, tok in enumerate(tokens[:-1]):
+            if tok.endswith("export_video.py") and not tokens[i + 1].startswith("-"):
+                cand = _resolve(base, tokens[i + 1])
+                if os.path.isdir(cand):
+                    deck_dir = cand
+                break
 
     # build_pptx.py takes IR paths, not --deck-dir, and batch_convert can be pointed at
     # an --output inside the deck folder. Falling back to the output's parent closes that

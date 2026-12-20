@@ -14,6 +14,10 @@ Checks, in order, each with the command that fixes a problem:
              contract, and any source that is set but points at nothing
   symlinks   none inside the engine folder (an agent that installs a copy may not keep them,
              and some refuse a link that leaves the folder); a link in an outside pack warns
+  context    only where this session's log can be found ($IMPRIMATUR_SESSION_LOG, or the
+             adapter's `session_log`): a first turn over 40 K tokens warns. imprimatur's own
+             share is about 6–7 K; measured deck sessions started at 70–94 K, the rest other
+             servers, plugins and the skill listing, re-read on every turn (INSTALL.md § Run lean)
 
 Usage:
     imprimatur doctor [--deck-dir D] [--design-system P] [--json]
@@ -218,6 +222,59 @@ def check_symlinks(rep, root, pack):
                     f'rm "{link}" && cp -R "{os.path.normpath(os.path.join(os.path.dirname(link), target))}" "{link}"')
 
 
+LEAN_FIRST_TURN = 40_000      # tokens: imprimatur's own share is about 6–7 K (measured 2026-12)
+
+
+def session_log():
+    """This session's transcript, when it can be found: $IMPRIMATUR_SESSION_LOG, else the place
+    the recognised agent's adapter names (adapter.json → session_log: the variable holding the
+    session id, and a glob with {id}). None when neither says."""
+    p = os.environ.get("IMPRIMATUR_SESSION_LOG")
+    if p:
+        return p if os.path.isfile(p) else None
+    try:
+        import glob
+        import process
+        sl = (process.adapter_here() or {}).get("session_log") or {}
+    except Exception:  # noqa: BLE001 — the check is advice; it never breaks doctor
+        return None
+    sid = os.environ.get(sl.get("id_env") or "")
+    if not sid or not sl.get("glob"):
+        return None
+    found = glob.glob(os.path.expanduser(sl["glob"].replace("{id}", sid)))
+    return found[0] if found else None
+
+
+def first_turn_context(path):
+    """Tokens of context the session's first answer was given (fresh + cache write + cache read)."""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            u = (rec.get("message") or {}).get("usage") if rec.get("type") == "assistant" else None
+            if u:
+                return sum(u.get(k, 0) or 0 for k in
+                           ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    return None
+
+
+def check_context(rep):
+    """A heavy first turn: everything the session loaded before the deck (other servers, plugins,
+    the skill listing) rides every turn of a deck run. Only where the session log can be found."""
+    path = session_log()
+    n = first_turn_context(path) if path else None
+    if n is None:
+        return
+    if n > LEAN_FIRST_TURN:
+        rep.add("context", WARN, f"this session's first turn carried {n // 1000} K tokens of context; "
+                f"imprimatur's own share is about 6–7 K, and the rest is re-read on every turn of a deck run",
+                "start deck sessions lean: INSTALL.md § Run lean (only the servers and plugins a deck uses)")
+    else:
+        rep.add("context", OK, f"first turn {n // 1000} K tokens of context (lean)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="imprimatur doctor", description=__doc__.split("\n\n")[0])
     ap.add_argument("--deck-dir", help="report the pack this deck resolves to")
@@ -233,6 +290,7 @@ def main(argv=None):
     root = check_engine(rep)
     pack = check_pack(rep, args.design_system, args.deck_dir) if root else None
     check_symlinks(rep, root, pack)
+    check_context(rep)
 
     if args.json:
         print(json.dumps({"ok": not rep.failed, "rows": rep.rows}, indent=2))

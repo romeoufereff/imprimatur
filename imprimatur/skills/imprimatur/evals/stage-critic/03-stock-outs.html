@@ -88,7 +88,20 @@ tailwind.config = {
   <div class="absolute left-[80px] top-[64px] text-acme-eyebrow text-acme-muted uppercase tracking-acme-eyebrow font-acme ">Fresh lines empty at store open</div>
 
   <div class="absolute left-[80px] top-[190px] leading-none text-acme-metric text-acme-primary font-acme font-semibold">4.1%</div>
-  <div class="absolute left-[80px] top-[760px] w-[1600px]">
+  <!-- The figure's proof, drawn to scale and locked to it: the fresh column stands exactly as tall
+       as the 4.1% glyphs, on their baseline; the ambient column is half of it. -->
+  <div class="absolute left-[1340px] top-[200px] w-[500px] h-[430px]">
+    <svg class="w-full h-full" viewBox="0 0 500 430" role="img" aria-label="Empty at store open: fresh 4.1%, ambient 2.0%, drawn to scale">
+      <rect x="40" y="65" width="170" height="305" class="fill-acme-primary" data-chart-part="mark" />
+      <rect x="290" y="221.2" width="170" height="148.8" class="fill-acme-muted-soft" data-chart-part="mark" />
+      <line x1="0" y1="370" x2="500" y2="370" class="stroke-acme-muted" stroke-width="2" />
+      <text x="125" y="47" text-anchor="middle" font-size="34" class="fill-acme-primary font-acme" font-weight="600" data-chart-part="label">4.1%</text>
+      <text x="375" y="203" text-anchor="middle" font-size="34" class="fill-acme-ink font-acme" font-weight="600" data-chart-part="label">2.0%</text>
+      <text x="125" y="412" text-anchor="middle" font-size="24" class="fill-acme-muted font-acme" font-weight="500">Fresh</text>
+      <text x="375" y="412" text-anchor="middle" font-size="24" class="fill-acme-muted font-acme" font-weight="500">Ambient</text>
+    </svg>
+  </div>
+  <div class="absolute left-[80px] top-[700px] w-[1600px]">
     <p class="text-acme-body-sm text-acme-body font-acme">of fresh lines are empty when the doors open, twice the ambient rate of 2.0%. Fresh is where a day-old order costs the most. Trailing 13 weeks, all 140 stores.</p>
   </div>
 

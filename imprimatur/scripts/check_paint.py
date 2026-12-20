@@ -57,6 +57,7 @@ from playwright.sync_api import sync_playwright
 from charts_still import still_charts  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 import _targets  # noqa: E402
 from ds_config import load  # noqa: E402
 
@@ -152,9 +153,7 @@ def check_files(paths, ds):
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for path in paths:
             name = os.path.basename(path)
-            page.goto('file://' + os.path.abspath(path), wait_until='networkidle')
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(400)  # let the Tailwind CDN inject styles
+            goto_ready(page, 'file://' + os.path.abspath(path))
             viol, err = analyze_paint_page(page)
             if viol is None:
                 print(f'{name}\n  FAIL  {err}')

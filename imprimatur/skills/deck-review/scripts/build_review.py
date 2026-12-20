@@ -7,6 +7,9 @@ Reads the NN-*.html slides in a deck folder and serves a review harness so a rev
   - click any element to attach a comment about what to improve,
   - have every comment autosaved to `<deck>/annotations.json` (the contract the
     deck-review skill refines against) — no Export click, nothing to remember.
+  - press ▶ Present (P) to play the assembled deck itself, motion and cuts included, inside the
+    same page; Esc returns to review on the slide that was on screen, C opens a comment on it.
+    One page for watching and commenting: the deck's index.html is served under /deck/.
   - switch to Edit mode and change an element directly: type step, weight, colour,
     alignment, padding/gap, radius — all drawn from the ACTIVE design system's own
     vocabulary — plus drag-to-move and resize handles snapped to the pack's grid.
@@ -150,6 +153,9 @@ def render_html(deck_dir: Path, title: str, seed: list | None = None) -> tuple[s
         "seed": seed or [],
         "ds": load_vocabulary(),
         "slides": slides,
+        # Present mode plays the assembled deck itself (index.html + motion/viewer.js, served under
+        # /deck/) inside this page: one harness for watching the motion and for commenting on it.
+        "present": _has_viewer(deck_dir),
     }
     # Escape </ so embedded slide </script> (and any </tag>) cannot close our script block.
     data_json = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
@@ -174,6 +180,14 @@ def render_html(deck_dir: Path, title: str, seed: list | None = None) -> tuple[s
     html = html.replace('<span class="pill" id="countPill">0 comments</span>',
                         '<span class="pill" id="countPill">0 comments</span>' + _waiver_pill(deck_dir), 1)
     return html, len(slides)
+
+
+def _has_viewer(deck_dir: Path) -> bool:
+    """True when the deck folder holds an assembled index.html driven by motion/viewer.js."""
+    idx = deck_dir / "index.html"
+    if not idx.is_file() or not (deck_dir / "motion" / "viewer.js").is_file():
+        return False
+    return "motion/viewer.js" in idx.read_text(encoding="utf-8", errors="replace")
 
 
 def _waiver_pill(deck_dir: Path) -> str:
@@ -226,6 +240,8 @@ def serve(deck_dir: Path, title: str, port: int, seed: list | None = None) -> No
             # Slides render in srcdoc iframes that inherit this origin, so their
             # relative asset paths resolve here; without this branch they 404.
             rel = unquote(urlsplit(self.path).path).lstrip("/")
+            if rel.startswith("deck/"):      # Present mode: the assembled deck as the audience sees it
+                rel = rel[len("deck/"):]
             root = os.path.realpath(deck_dir)
             target = os.path.realpath(os.path.join(root, rel))
             if target.startswith(root + os.sep) and os.path.isfile(target):
@@ -317,7 +333,13 @@ TEMPLATE = r"""<!DOCTYPE html>
   .pill { background: #222732; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--muted); font-size: 12px; }
   .pill b { color: var(--open); }
   /* Main */
-  #main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+  #main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; position: relative; }
+  /* Present mode: the assembled deck, motion and cuts included, over the whole work area */
+  #present { position: absolute; inset: 0; z-index: 40; background: #111; display: none; }
+  #present.on { display: block; }
+  #present iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #present .bar { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 2; }
+  #present .bar button { background: rgba(20,22,28,.85); }
   #stageWrap { position: relative; display: flex; align-items: center; justify-content: center; padding: 20px; min-width: 0; overflow: auto; }
   #stage { position: relative; width: 100%; max-width: calc((100vh - 150px) * 1.7778); aspect-ratio: 16 / 9; box-shadow: 0 8px 40px rgba(0,0,0,.5); background: #fff; }
   #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
@@ -403,6 +425,7 @@ TEMPLATE = r"""<!DOCTYPE html>
       <button id="prev">← Prev</button>
       <span class="counter" id="counter">1 / 1</span>
       <button id="next">Next →</button>
+      <button id="present-btn" title="Present: play the deck as the audience sees it, motion and cuts included (P). Esc returns here on the same slide; C comments on it." style="display:none;">▶ Present</button>
       <button id="playMotion" title="Replay this slide's entrance (deck-motion); the slide returns to its end state afterwards" style="display:none;">▶ Play</button>
     </div>
     <button id="slideComment">Comment on whole slide</button>
@@ -410,6 +433,13 @@ TEMPLATE = r"""<!DOCTYPE html>
     <button class="primary" id="export">Export annotations.json</button>
   </div>
   <div id="main">
+    <div id="present">
+      <iframe id="presentFrame" title="deck" allow="fullscreen"></iframe>
+      <div class="bar">
+        <button id="presentComment" title="Comment on the slide on screen (C)">✎ Comment on this slide</button>
+        <button id="presentClose" title="Back to review on this slide (Esc)">✕ Back to review</button>
+      </div>
+    </div>
     <div id="stageWrap">
       <div id="stage">
         <iframe id="frame" title="slide"></iframe>
@@ -1409,7 +1439,55 @@ TEMPLATE = r"""<!DOCTYPE html>
     overlay.appendChild(m);
   }
 
+  // ---- Present mode: the deck's own viewer (index.html, served under /deck/) inside this page ----
+  // It opens on the slide under review, reports each slide it shows (`at`), and hands Esc / C back
+  // (`host-key`); closing lands the review on the slide that was on screen.
+  const presentLayer = document.getElementById("present");
+  const presentFrame = document.getElementById("presentFrame");
+  let presentAt = 0;
+  function presenting() { return presentLayer.classList.contains("on"); }
+  function openPresent() {
+    if (!(SERVED && DATA.present)) return;
+    closeEditor();
+    presentAt = cur;
+    presentFrame.src = "/deck/index.html?slide=" + (cur + 1);
+    presentLayer.classList.add("on");
+    presentFrame.addEventListener("load", function () { try { presentFrame.contentWindow.focus(); } catch (e) {} }, { once: true });
+  }
+  function closePresent(thenComment) {
+    if (!presenting()) return;
+    presentLayer.classList.remove("on");
+    presentFrame.src = "about:blank";
+    cur = Math.max(0, Math.min(DATA.slides.length - 1, presentAt));
+    renderSlide();
+    if (thenComment) setTimeout(function () { document.getElementById("slideComment").click(); }, 150);
+  }
+  window.addEventListener("message", function (e) {
+    const m = e.data;
+    if (!m || m.ns !== "imprimatur-motion" || e.source !== presentFrame.contentWindow) return;
+    if (m.type === "at" && typeof m.n === "number") presentAt = m.n;
+    else if (m.type === "host-key") {
+      if (typeof m.n === "number") presentAt = m.n;
+      closePresent(m.key === "c" || m.key === "C");
+    }
+  });
+  document.getElementById("present-btn").addEventListener("click", openPresent);
+  document.getElementById("presentClose").addEventListener("click", function () { closePresent(false); });
+  document.getElementById("presentComment").addEventListener("click", function () { closePresent(true); });
+  document.addEventListener("keydown", function (e) {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (document.activeElement === editorText || tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (presenting()) {
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closePresent(false); }
+      else if (e.key === "c" || e.key === "C") { e.preventDefault(); e.stopImmediatePropagation(); closePresent(true); }
+      return;
+    }
+    if ((e.key === "p" || e.key === "P") && SERVED && DATA.present) { e.preventDefault(); openPresent(); }
+  }, true);
+
   // ---- start ----
+  if (SERVED && DATA.present) document.getElementById("present-btn").style.display = "";
   if (SERVED) {
     // served mode: comments auto-save to the deck folder; the Export button is unnecessary
     document.getElementById("export").style.display = "none";

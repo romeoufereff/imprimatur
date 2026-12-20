@@ -115,7 +115,9 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
   `export_gate.py` blocks a deck with no `annotations.json` and neither flag.
 - `motion` — the §1 intake decision, written once: `{"enabled": false}` (default when the
   question was never asked) or `{"enabled": true, "transition": "crossfade|push|zoom-through",
-  "steps": true|false}`. `assemble_deck.py` picks the viewer from it and `choreograph.py`
+  "steps": true|false}`. The transition may carry the motion thesis's one deck-wide direction
+  as a suffix (`push:down`, `push-depth:up`, `whip-pan:left`; `left|right|up|down`), set after
+  §3 from the motion thesis (`{DECK}/motion-thesis.md`). `assemble_deck.py` picks the viewer from it and `choreograph.py`
   exits immediately when it is off; the brief's `Motion:` line is the fallback when the field
   is missing. Per-slide overrides (`motion.enabled`, `motion.emphasis_sel`, `motion.steps` — `false` never steps the slide, `true` puts it first in line for the deck's step budget)
   may sit inside a `slides[]` entry; scripts other than choreograph.py ignore them.
@@ -147,8 +149,9 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
 ## 3 · Resuming a deck
 
 When invoked on a folder that already contains `deck-state.json` + `deck-brief.md`, start with
-`bin/imprimatur next --deck-dir <deck>`: it names the due step and lists drift (slide files the
-state does not know, rows whose file is missing). Then:
+`bin/imprimatur next --deck-dir <deck> --resume`: it prints the latest session hand-off
+(`handoff/session-<step>.md`), the slide tracker, the due step, drift (slide files the state
+does not know, rows whose file is missing) and the one SKILL.md section to open. Then:
 
 1. Read both, plus `annotations.json` if present, and `log_slide.py --deck-dir D --summary`.
 2. **Reconcile against reality** — list the `NN-*.html` files actually present and diff
@@ -164,6 +167,28 @@ state does not know, rows whose file is missing). Then:
    transcript contributes nothing except its full token cost on every turn that follows. A
    v2 built inside its v1 session started at 590 K context. If the user is continuing in an
    old session, say so once and suggest starting a new one on the same folder.
+
+### Phase boundaries
+
+`pipeline.json → boundaries` names three: before 5 (design done), before 7 (audits and
+revisions done), before 10 (review accepted). At each, everything the next phase needs is on
+disk, and the session's own context (measured: medians of 223–290 K tokens, peaks of 780 K,
+re-read on every turn) is not. `next` prints `PHASE BOUNDARY` until
+`handoff/session-<step>.md` exists; `next --handoff [--note …]` writes it:
+
+| Line | From |
+|---|---|
+| done / next / detail | `next`, from the folder |
+| slides, gates, open (drift, a BLOCKED check, the step's note, open comments) | `deck-state.json`, the engine's record, `annotations.json` |
+| on disk | the reports a phase reads (`audits/*.md`, `blind/r*/report.md`, `handoff/*.md`) |
+| notes | `--note`, one per line: what the user said that no file records (a preference, a decision not yet in `design-decisions.md` or `waivers.json`). Never a summary of the work: the files hold that |
+| resume | the line the new session starts with |
+
+It refuses a hand-off over 2.5 KB and sets `next_action` to "resume at step N". The new
+session's first command is `next --resume`; it reads the SKILL.md section it names and that
+step's detail reference, nothing else. How a session ends differs per agent (`next` prints the
+agent's words when its adapter is installed); a run with nobody at the keyboard writes the
+hand-off and goes on in the same session.
 
 ---
 

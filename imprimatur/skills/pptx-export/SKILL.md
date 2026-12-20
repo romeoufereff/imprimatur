@@ -63,7 +63,8 @@ python3 "{PLUGIN}/skills/pptx-export/scripts/ir_preview.py" --deck-dir "<deck>" 
 
 1. **Each slide's fidelity** — renders each slide's IR back to a PNG (mirroring exactly what
    the builder writes — text insets/anchor and per-shape gradient slices included) and
-   pixel-diffs it against the real slide render. **Bar: content-MAE < 60 per slide** (MAE
+   pixel-diffs it against the slide as the export loaded it (`.pptx-ir/originals/`; a slide
+   whose files changed since is rendered fresh). **Bar: content-MAE < 60 per slide** (MAE
    over ink-carrying pixels, both images lightly blurred so 1px stroke offsets don't drown
    real defects — the whole-canvas MAE is reported too but is so diluted a full font-fallback
    preview once passed it). Heatmaps in `.pptx-ir/preview/` show WHERE any drift is.

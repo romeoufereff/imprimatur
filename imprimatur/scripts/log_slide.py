@@ -54,6 +54,11 @@ Usage:
                                                             existing row supplies the rest)
     log_slide.py --deck-dir D --locked
     log_slide.py --deck-dir D --summary [--slides A-B]
+
+A write prints one line (`ok slide 06 written`); `--verbose` adds the row and the file's
+size. A failure exits non-zero with its reason. Run it on its own, not chained after
+new_slide.py, qa.py or the briefs: measured in four real runs (2026-12), log_slide calls
+chained that way returned about 3.2 K characters each, re-read on every later turn.
 """
 import argparse
 import contextlib
@@ -347,6 +352,9 @@ def main():
     ap.add_argument("--slides", default=None, metavar="A-B",
                     help="With --summary: restrict Slides rows + Deviations to these slide numbers "
                          "(e.g. 6-10 or 3,5-7). The designer's end-of-chunk report form.")
+    ap.add_argument("--verbose", action="store_true",
+                    help="after a write: also print the row as written and the file's size "
+                         "(the default is one line)")
     args = ap.parse_args()
     if args.slides and not args.summary:
         sys.exit("error: --slides only applies together with --summary")
@@ -433,10 +441,16 @@ def main():
 
         save_decisions(deck_dir, render(header, sections, order))
 
-    size = os.path.getsize(os.path.join(deck_dir, DECISIONS_FILE))
-    print(f"logged slide {args.n if args.n is not None else '(none)'} — "
-          f"{DECISIONS_FILE} is now {size} bytes"
-          + (f" (deviation {dev_action})" if dev_action else ""))
+    # One line on success: the call runs once per slide in every designer's loop, and its
+    # output is re-read on every later turn of that context. --verbose adds the row as
+    # written and the file's size; a failure above already exits with its reason.
+    what = f"slide {args.n:02d} {args.status}" if args.n is not None else "locked choices"
+    print(f"ok {what}" + (f" · deviation {dev_action}" if dev_action else ""))
+    if args.verbose:
+        size = os.path.getsize(os.path.join(deck_dir, DECISIONS_FILE))
+        if args.n is not None:
+            print(f"| {args.n:02d} | {args.file} | {args.template} | {args.visual} | {args.focal} | {args.status} |")
+        print(f"{DECISIONS_FILE}: {size} bytes")
 
 
 if __name__ == "__main__":

@@ -61,6 +61,11 @@ Build a presentation deck with the imprimatur pipeline.
 - Export a PDF at the end and record it in deck-metadata.json → exports.
 ```
 
+With nobody at the keyboard the run does not stop at a phase boundary: `next` prints
+`PHASE BOUNDARY`, the agent writes the hand-off (`handoff/session-<step>.md`, `next --handoff`)
+and goes on in the same session. A run that stops there to wait for a fresh session is an
+intervention.
+
 `<PLUGIN>` is the `imprimatur/` folder, `<PACK>` is the ACME pack (`packs/acme`, or
 `imprimatur/design-system` in the public snapshot), `<DECK>` the folder from step 1.
 

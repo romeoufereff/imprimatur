@@ -121,11 +121,24 @@ Message:    A three-phase migration de-risks the cut-over
 """
 
 
-def deck_with(tmp, name, report, rnd=1):
+def scored(report, score=8):
+    """A first-pass report as the role writes it now: every reading line ends `| ambition: N`.
+    The fixtures below predate the ambition row; they are about other rules, so their slides
+    get a passing score here, and test_ambition sets the scores it is about by hand."""
+    out = []
+    for line in report.splitlines():
+        if re.match(r"^\d{2} \| says:", line) and "ambition" not in line:
+            line += f" | ambition: {score}"
+        out.append(line)
+    return "\n".join(out) + ("\n" if report.endswith("\n") else "")
+
+
+def deck_with(tmp, name, report, rnd=1, raw=False):
     deck = os.path.join(tmp, name)
     os.makedirs(os.path.join(deck, "blind", f"r{rnd}"), exist_ok=True)
     open(os.path.join(deck, "narrative-outline.md"), "w").write(OUTLINE)
-    open(os.path.join(deck, "blind", f"r{rnd}", "report.md"), "w").write(report)
+    open(os.path.join(deck, "blind", f"r{rnd}", "report.md"), "w").write(
+        report if (raw or rnd > 1) else scored(report))
     return deck
 
 
@@ -405,6 +418,14 @@ VERDICT: revise
     rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
     check("re-check: a major regression → revise", rc == 1 and "REGRESSION 02 M" in out, out)
 
+    os.makedirs(os.path.join(deck, "blind", "r3"), exist_ok=True)
+    with open(os.path.join(deck, "blind", "r3", "report.md"), "w") as f:
+        f.write("R1 resolved | the card sits above the footer now\nVERDICT: pass\n")
+    rc, out = run("verdict", "--deck-dir", deck, "--round", "3", "--recheck")
+    check("re-check: a regression carried into the next round (R1) is scored resolved there → pass "
+          "(the score line took F ids only, so R1 stayed unresolved at every round)",
+          rc == 0 and "not scored" not in out and "VERDICT: pass" in out, out)
+
     regs = "".join(f"R{k} 0{k % 3 + 1} m small thing {k}\n" for k in range(1, 6))
     deck = setup("r-many", "F1 resolved | ok\nF2 resolved | ok\n" + regs + "VERDICT: pass\n")
     rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
@@ -429,6 +450,56 @@ VERDICT: revise
     check("re-check: a re-read mismatch that now matches → resolved, pass", rc == 0, out)
     rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck", "--mismatch", "3")
     check("re-check: a mismatch still flagged → revise", rc == 1 and "unresolved" in out, out)
+
+
+def test_ambition(tmp):
+    rep = bc.parse_report("03 | says: x | eye: y | ambition: 6\n04 | says: z | eye: w | Ambition 8/10\n")
+    check("ambition: the score is parsed from the slide line ('ambition: 6', 'Ambition 8/10')",
+          rep["slides"][3]["ambition"] == 6 and rep["slides"][4]["ambition"] == 8, rep)
+
+    deck = deck_with(tmp, "a-pass", scored(GOOD, 7), raw=True)
+    rc, out = run("verdict", "--deck-dir", deck)
+    check("ambition: every slide at 7 → pass, the mean printed", rc == 0 and "VERDICT: pass" in out
+          and "ambition: mean 7.0 over 3" in out, out)
+
+    low = scored(GOOD, 8).replace("eye: €450k in the hero card | ambition: 8", "eye: €450k in the hero card | ambition: 6")
+    deck = deck_with(tmp, "a-low", low, raw=True)
+    rc, out = run("verdict", "--deck-dir", deck)
+    check("ambition: one slide at 6 → revise (default reject under 7), the critic's 'pass' overruled",
+          rc == 1 and "VERDICT: revise" in out and "02 REVISE  ambition 6 < 7" in out and "overruled" not in out
+          and "the rule's word stands" in out, out)
+    f = json.load(open(os.path.join(deck, "blind", "r1", "findings.json")))
+    check("ambition: the low score is carried to the re-check as an ambition finding",
+          [(x["slide"], x["kind"]) for x in f] == [(2, "ambition")], f)
+
+    deck = deck_with(tmp, "a-mean", scored(GOOD, 6), raw=True)
+    rc, out = run("verdict", "--deck-dir", deck)
+    check("ambition: a deck mean under 7 → revise, said so", rc == 1 and "mean 6.0" in out
+          and "the deck is not passed" in out, out)
+
+    deck = deck_with(tmp, "a-none", GOOD, raw=True)
+    rc, out = run("verdict", "--deck-dir", deck)
+    check("ambition: a slide line with no score is not passed (fail closed)",
+          rc == 1 and "ambition: no score" in out, out)
+
+    waive(deck := deck_with(tmp, "a-waived", low, raw=True), ("blind.ambition", "02", "ambition 6", REASON, "owner"))
+    rc, out = run("verdict", "--deck-dir", deck)
+    check("ambition: the owner's waiver (blind.ambition) → pass, printed WAIVED",
+          rc == 0 and "WAIVED blind.ambition 02-" in out, out)
+
+    deck = deck_with(tmp, "a-recheck", low, raw=True)
+    run("verdict", "--deck-dir", deck)
+    os.makedirs(os.path.join(deck, "blind", "r2"), exist_ok=True)
+    open(os.path.join(deck, "blind", "r2", "report.md"), "w").write("F1 — 02 | ambition: 6\nVERDICT: revise\n")
+    rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
+    check("ambition re-check: still 6 from the new render → unresolved, revise",
+          rc == 1 and "unresolved" in out and "ambition 6 < 7" in out, out)
+    open(os.path.join(deck, "blind", "r2", "report.md"), "w").write("F1 resolved | looks better\nF1 — 02 | ambition: 6\nVERDICT: pass\n")
+    rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
+    check("ambition re-check: the number beats the critic's word (resolved, but 6) → revise", rc == 1, out)
+    open(os.path.join(deck, "blind", "r2", "report.md"), "w").write("F1 — 02 | ambition: 8\nVERDICT: pass\n")
+    rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
+    check("ambition re-check: 8 from the new render → resolved, pass", rc == 0 and "VERDICT: pass" in out, out)
 
 
 def test_render(tmp):
@@ -484,6 +555,7 @@ def main():
         test_recheck_adds(tmp)
         test_structural(tmp)
         test_waivers(tmp)
+        test_ambition(tmp)
         if no_browser:
             print("SKIP  render (--no-browser)")
         else:

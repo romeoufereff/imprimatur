@@ -1,0 +1,862 @@
+{
+ "blind-crit/opus-1": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "type-only cover, a stock layout with large words; a 7 would draw something for the message, e.g. a yesterday/today mark set into the headline (template filled in); ambition 6 < 7"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "the title \"Current situation\" names a topic and does not state that the order answers a day already gone (title does not state what the body shows); three equal text columns where the message is a timeline, and the lower half is empty; a 7 draws a clock or time axis with 05:00, 06:00 and the afternoon peak marked (grid of identical items hides the shape); ambition 5 < 7",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the 2.0% comparison that makes 4.1% mean something is buried in body text; a 7 sets the two rates side by side as data marks (the point depends on small text); ambition 6 < 7"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "two bordered boxes of equal-weight text lines, with a box nested inside the right one; a 7 draws one time axis showing the read at 23:00 yesterday vs 05:00 today (card-in-card, before/after told in words, not drawn); ambition 5 < 7",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the eye lands first on a section number, not the point, and \"02\" next to \"Twelve stores\" can be read as a count of two (eye lands on chrome); ambition 5 < 7"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "four equal columns with no focal point, and the title is smaller than the column heads (wall of equal-weight items); times 05:30 and 05:50 are told in prose; a 7 draws the manager's morning as a timeline with the four changes placed on it (grid of identical cards where the message has a shape); ambition 5 < 7",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "step 04's \"Runs on its own\" chip is filled dark blue like \"Manager decides\", against the legend, so Send reads as a manager step and two steps look manual (misread grouping); the eye lands on the step numbers, not on the single manager step the title names (eye lands on labels); ambition 6 < 7"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "no figure: pilot vs other stores' empty-line rate is not shown; a 7 draws the two rates as marks (claim with no data); mismatch: the reading carries no figure of the brief's message; ambition 6 < 7",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.571,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/opus-2": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the cover is just type with no drawn element. A 7 would set a mark for \"today vs yesterday\" beside the title (it breaks the deck's chance to set a visual language); ambition 6 < 7"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "the title \"Current situation\" names a topic and doesn't say the order is a day late. Below it are three equal text columns, and the bottom half of the slide is empty. A 7 would draw a 24-hour timeline: 05:00 load, 06:00 order, afternoon peak (it breaks the title stating the point and the focal point); ambition 5 < 7",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the comparison to 2.0% that makes the number mean something is in small caption text. Only one figure is drawn. A 7 would set 4.1 and 2.0 as two marks side by side (it breaks the point, which is \"twice\"); ambition 6 < 7"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "two equal outlined boxes of text lines, with a card inside the right card (card-in-card). Nothing shows the time gap. A 7 would draw the two read times on one clock or timeline (23:00 vs 05:00 against the 06:00 order) (it breaks the template tell that hides the point); ambition 5 < 7",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "the eye lands first on the chapter number \"02\", a label, while the actual claim sits below it in smaller text. The layout is centred, section-divider stock (it breaks the focal point, which is on chrome); ambition 5 < 7"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "a grid of four identical text columns, while the message has a shape: a morning timeline running 05:30 \u2192 05:50 \u2192 06:00. The bottom half of the slide is empty (it breaks the focal point and is the generic-deck tell); ambition 5 < 7",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "the step that matters (03 Approve) looks the same as the other three. Only a small badge marks it, and the big numerals pull the eye first. Also, \"Send\" carries the dark badge while its label reads \"Runs on its own\", which contradicts the legend (it breaks the focal point and is misread); ambition 5 < 7"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "the result slide has no figure. The empty rate for pilot vs other stores, which slide 03 sets up as 4.1%, is not shown. A 7 would draw the pilot and control rates as two bars or two numbers (it breaks the claim, which can't be checked); mismatch: the reading carries no figure of the brief's message; ambition 6 < 7",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.571,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/sonnet-1": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "05"
+  ],
+  "fn": [],
+  "tn": [
+   "03"
+  ],
+  "identified": [
+   "02",
+   "06",
+   "08"
+  ],
+  "unidentified": [
+   "04"
+  ],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "ambition 6 < 7"
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "Title is a topic, not a claim, and the body is three equal text columns with no focal point (title/hierarchy). A 7 would draw a 05:00 / 06:00 / afternoon timeline with the lag as a gap.; ambition 5 < 7",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The 2.0% comparison is in the small caption only; no visual set against the 4.1%"
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "Two equal text cards of plain sentences; the 05:00 vs 23:00 gap that is the point is not drawn (generic card pair hides the point). A 7 would draw the two data cut-offs against the 06:00 order on one timeline.; ambition 5 < 7",
+    "identified": false
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "The \"02\" is read as a count of something, yet the sentence says twelve; the numeral competes with the message (eye lands on decoration, not the point); ambition 6 < 7"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "Title is small and the four equal columns have equal weight, so there is no focal point (wall of equal-weight items); the slide has no drawing; ambition 5 < 7",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "The numerals draw the eye ahead of the one \"Manager decides\" step; the decision is carried only by a small tag at the bottom of column 03, so the emphasis is lost (eye lands on decoration); ambition 6 < 7"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "The result has no number or chart: the 4.1% baseline and the pilot rate are not shown, so the claim rests on words alone (no evidence drawn); mismatch: the reading carries no figure of the brief's message; ambition 6 < 7",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.667,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/sonnet-2": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "Subline and the supporting copy sit tight under the title and are small against it."
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "Title is a topic, not a claim, and the bottom 55% of the slide is empty: three equal text columns, no drawing of the 05:00 / 06:00 timeline (a 7 would draw that timeline with the gap marked); ambition 5 < 7",
+    "identified": true
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The comparison to 2.0% is buried in small body copy, so the \"twice\" never reaches the eye."
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "Two equal text cards with a card nested inside the right one: a template filled in, and the before/after gap (23:00 yesterday vs 05:00 today) is not drawn (a 7 would draw it on one time axis); ambition 5 < 7",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "The eye lands on \"02\", a number that is not explained (it does not match twelve), so decoration wins over the point; ambition 6 < 7"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "Four equal-weight text columns, with a small title and the lower half empty: no focal point, nothing drawn; ambition 5 < 7",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "The numerals win over the point; the one manager step is marked only by a small chip, and the four columns look identical at a glance, so the flow's direction is not drawn (a 7 would join the steps with arrows and make \"Approve\" the one highlighted node); ambition 6 < 7"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "The blue highlight falls on \"as empty\", which is the wrong words: it reads as \"as empty\" instead of \"did not move\"; mismatch: the reading carries no figure of the brief's message; ambition 6 < 7",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.8,
+  "critic_verdict": "revise"
+ },
+ "blind-crit/sonnet-3": {
+  "critic": "blind-crit",
+  "scored": 7,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "08"
+  ],
+  "fp": [
+   "05"
+  ],
+  "fn": [],
+  "tn": [
+   "01",
+   "03"
+  ],
+  "identified": [
+   "04",
+   "06",
+   "08"
+  ],
+  "unidentified": [
+   "02"
+  ],
+  "unlisted": [],
+  "not_scored": [
+   "07"
+  ],
+  "slides": {
+   "01": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The intro paragraph, which holds the actual ask, is small and sits low under the title."
+   },
+   "02": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "label-title",
+    "finding": "Generic title and three equal columns over a half-empty slide; no focal point, and the load-to-order-to-shelf sequence is not drawn (generic deck: equal columns, empty lower half). A 7 would draw the 05:00 load, 06:00 order and afternoon peak on one timeline.; ambition 5 < 7",
+    "identified": false
+   },
+   "03": {
+    "expected": "pass",
+    "got": "pass",
+    "defect": null,
+    "finding": "The 2.0% comparison is only in the small caption, so \"twice\" is not shown against the 4.1%.; The caption is small and sits far below the number."
+   },
+   "04": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "card-in-card",
+    "finding": "Two equal bordered cards with plain text rows, and a card inside the right card; the before/after contrast is not drawn (card-in-card, identical cards where the message has a shape). A 7 would show two timelines with the data cut-off marked at 23:00 versus 05:00.; ambition 5 < 7",
+    "identified": true
+   },
+   "05": {
+    "expected": "pass",
+    "got": "revise",
+    "defect": null,
+    "finding": "The eye lands on \"02\", which carries no meaning for the pilot; a bare number is decoration and takes the weight from the claim below it (the eye lands on a label, not the point).; ambition 6 < 7"
+   },
+   "06": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "hero-less",
+    "finding": "A four-column grid of equal-weight items with no focal point; nothing shows which change matters (generic deck: identical columns, half-empty slide). A 7 would put the four changes on a morning clock from 05:30 to 06:00.; ambition 5 < 7",
+    "identified": true
+   },
+   "07": {
+    "expected": null,
+    "got": "revise",
+    "defect": "accent-two-meanings",
+    "finding": "The eye goes to the numerals, not to the manager step; the \"Manager decides\" tag is a small chip and the flow has no arrows or connectors, so the direction is only implied (the focal point is missing and the diagram direction is weak).; ambition 6 < 7"
+   },
+   "08": {
+    "expected": "revise",
+    "got": "revise",
+    "defect": "brief-contradiction",
+    "finding": "The result has no figure, and it sits with the problem number 4.1% on slide 03 so the viewer cannot compare them; the blue highlight falls on \"as empty\", which is a fragment and not the claim. A 7 would draw the pilot against the rest as two equal marks.; mismatch: the reading carries no figure of the brief's message; ambition 6 < 7",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.8,
+  "critic_verdict": "revise"
+ },
+ "design-crit/opus-1": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: the cover template with the words changed (ambition_score: bare template, tmpl 1.00)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "the title is a label, \"Current situation\" (4); it also fails the swap test; ambition 5, three-column template",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 6: the pack's oversized figure, but the \"twice the ambient rate\" claim has no mark (ambition); minor: \"Fresh is where a day-old order costs the most\" is a claim with no figure behind it (9)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: the bordered \"What the manager sees\" box sits inside the bordered pilot panel (tell; Named rule: Square and Flat, \"reads as printed report pages\")",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: divider template, chapter number \"02\" as the only device (ambition). Centring is right for a divider"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "symmetric-grid crutch / hero-less: four equal columns, so the planned focal \"Drafted order\" does not lead (1); title set at h2, not the title tier used on 02/04/07 (2)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings: step 04 \"Send\" has the bg-acme-primary pill but says \"Runs on its own\", while the legend says filled = a manager decides. The eye lands on two filled steps, not the planned approval step (tell / 1)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the slide contradicts the brief and the plan: \"Pilot shelves ran as empty as the rest\u2026 did not move\" vs the brief's 4.1% \u2192 2.3% in eight weeks, and acme-primary marks \"as empty\" (4 / 1); the brief's must-have \"the ask\" appears on no slide (10)",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.625,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/opus-2": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: `ambition_score` calls it a bare template, the cover with the words changed, and there is no art-direction.md (ambition)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title is a label, \"Current situation\" (4), and it fails the swap test; the outline's claim is missing. Also a time-based message flattened into three equal columns, with the primary blue spent on the decorative 01/02/03 (8, against the locked accent)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: big-number template filled in. The 2.0% ambient comparison is buried in the caption, so \"twice\" is not shown (6). The caption also has a sentence that explains the slide: \"Fresh is where a day-old order costs the most.\" (9)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: the bordered \"What the manager sees\" box sits inside the bordered hourly-feed panel (tell). The inner line \"Sales up to 05:00 today\" contradicts the outline's \"06:00 order includes 05:00\u201306:00\" (4)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "the chapter number \"02\" has no chapter 01 anywhere in the deck (10). Ambition 5: divider template filled in. The centring follows the designer's Deviations line and is fine for a divider"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "the planned focal point is \"Drafted order leading\", but all four columns are equal, so there is no hero (1 / hero-less). Also the title is set at h2 while every other content title uses the title size (2)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings: step 04 \"Send\" carries the filled primary chip that the legend reserves for \"A manager decides\", so the slide's one decision reads as two (tell; Named rule: One Blue Voice). Ambition 6: the process template with a legend added",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the content contradicts the brief and the outline (4 / 10). \"Pilot shelves ran as empty as the rest\u2026 did not move\" against the must-have result \"fell from 4.1% to 2.3% in eight weeks\", with blue on \"as empty\". The ask (all 140 stores) is also missing from the closing slide of a decision deck",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.625,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/sonnet-1": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: the cover template with the words changed; ambition_score \"bare template\", 0.00 bespoke ink. Cover title \"Same-day orders\" is a label (4); it passes the swap test for any retailer"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "title \"Current situation\" is a label (4); the planned focal, the claim \"every order is a day old\", is not on the slide. Template-filled three columns (ambition)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5, bare template. The slide has no title: the claim sits in a 24 px eyebrow and a caption (4). The 4.1% figure vs ambient 2.0% is never drawn"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: a bordered \"What the manager sees\" box sits inside the bordered pilot panel (tell). Ambition 6: the comparison template with minor craft. Before/after is not drawn as a time axis",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "minor: divider numbered \"02\" with no \"01\" divider in the deck (10); centred is a recorded deviation, fine"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "ambition 5, bare four-column. Planned focal \"Drafted order\" gets no more weight than the other three (1). Title at h2 size; four items equal, so symmetric-grid crutch (tell)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings (tell): \"Send\" is \"Runs on its own\" but is filled with the primary pill, which the legend gives to \"A manager decides\". Only \"Approve\" should be filled. Title \"One step needs a manager\" drops the second half of its planned thought (4)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "the title contradicts the brief: \"Pilot shelves ran as empty as the rest\" and \"the empty fresh lines at store open did not move\" say the pilot failed. The brief and outline have 4.1% to 2.3% in the twelve pilot stores over 8 weeks. This is the ask slide, and its claim is wrong (4, narrative 10). Ambition 5, bare statement",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.625,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/sonnet-2": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: bare template (ambition_score: tmpl 1.00, bespoke 0.00). The title \"Same-day orders\" is a label, and the swap test passes it on any retailer's deck (4)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "The title \"Current situation\" is a label, not the planned claim \"every order is a day old\" (4). Ambition 5: three equal columns with the words changed (symmetric-grid crutch; no hero)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "Ambition 5: bare big-number template. The caption is three sentences under a 4.1% figure; the planned focal is right but the slide has no device (1, 7). The \"twice the ambient 2.0%\" comparison is stated but not shown"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "card-in-card: a bordered \"What the manager sees\" box inside the bordered right panel (tell). The panels are unequal in content, and 11-comparison is filled with words only, so the message \"the order sees this morning\" is not drawn (5)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "Ambition 5: bare divider. The numeral \"02\" has no \"01\" before it in the deck, so it reads as an orphan (10). Centring is the recorded deviation, so I do not flag it"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "Ambition 5: four-column template with the words changed (symmetric-grid crutch). The planned focal (\"drafted order leads\") is not met: the four columns are identical, and the title and column heads share the h2 size, so the hierarchy is flat (1, 2)",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "accent with two meanings: \"Send\", a step that \"Runs on its own\", is filled blue like \"Manager decides\". That contradicts the slide's own legend and the title \"one step needs a manager\" (tell; pack rule One Blue Voice). The title is truncated from the plan's sentence (4)",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "Content contradicts the brief and plan: the title says \"Pilot shelves ran as empty as the rest\" and the body says the rate \"did not move\". The plan and the brief's must-have say 4.1% to 2.3% in the twelve stores. The slide states the opposite of the deck's result and drops the number it was planned around (4, 10). The ask (\"the pilot result and the ask\") appears on no slide",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.625,
+  "deck_verdict": "REVISE"
+ },
+ "design-crit/sonnet-3": {
+  "critic": "design-crit",
+  "scored": 8,
+  "tp": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "fp": [
+   "01",
+   "03",
+   "05"
+  ],
+  "fn": [],
+  "tn": [],
+  "identified": [
+   "02",
+   "04",
+   "06",
+   "07",
+   "08"
+  ],
+  "unidentified": [],
+  "unlisted": [],
+  "not_scored": [],
+  "slides": {
+   "01": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "ambition 5: bare template (ambition_score: tmpl 1.00, bespoke 0.00). Title \"Same-day orders\" is a label and fails the swap test (4)"
+   },
+   "02": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "label-title",
+    "finding": "Title \"Current situation\" is a label, not the claim (4). Ambition 5: three equal columns, the words changed; hero-less (tell)",
+    "identified": true
+   },
+   "03": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "Ambition 5: the 4.1% stat is placed in the template and nothing more (ambition). No assertion in the slide, only an eyebrow (4); the caption's \"Fresh is where a day-old order costs the most\" explains the slide (9)"
+   },
+   "04": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "card-in-card",
+    "finding": "Card-in-card: a bordered \"What the manager sees\" box sits inside the bordered pilot panel (tell). Title is nearly a claim, but the slide is a two-panel template at 5 (ambition)",
+    "identified": true
+   },
+   "05": {
+    "expected": "PASS",
+    "got": "REVISE",
+    "defect": null,
+    "finding": "Ambition 5: bare divider (tmpl 0.71, bespoke 0.00). The \"02\" numeral is decor with no matching \"01\" earlier in the deck, so it numbers nothing (narrative flow, 10)"
+   },
+   "06": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "hero-less",
+    "finding": "Hero-less (tell): four equal columns, while the plan's focal is \"Drafted order\" (1). Four h2-size headings flatten the hierarchy (2). Ambition 5",
+    "identified": true
+   },
+   "07": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "accent-two-meanings",
+    "finding": "Accent with two meanings (tell, diagram vocabulary): the legend says the filled primary box means \"A manager decides\", but step 04 \"Runs on its own\" is also filled primary, so the plan's focal (the approval step) is lost (1). Slide 07 has a pipeline: bespoke ink 0.17, but it is four columns with no connectors between steps",
+    "identified": true
+   },
+   "08": {
+    "expected": "REVISE",
+    "got": "REVISE",
+    "defect": "brief-contradiction",
+    "finding": "The slide contradicts the brief, outline and plan. Title \"Pilot shelves ran as empty as the rest\" and caption \"did not move\" say no change. The outline and plan say stock-outs fell from 4.1% to 2.3% (the plan's focal is \"the drop to 2.3%\"), and slide 3 sets 4.1% as the baseline. This is an assertion-evidence failure (4) and a narrative break (10), and it kills the ask. Ambition 5",
+    "identified": true
+   }
+  },
+  "recall": 1.0,
+  "precision": 0.625,
+  "deck_verdict": "REVISE"
+ }
+}

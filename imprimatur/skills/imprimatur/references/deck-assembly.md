@@ -26,7 +26,7 @@ deck/
 ├── narrative-outline.md ← Outline + SLIDE BRIEFs, written by deck-narrative
 ├── deck-state.json      ← Progress + the slide list of record (references/state-tracking.md)
 ├── _archive/<date>/     ← Stale NN-*.html moved here before designers are spawned
-├── scratch/<agent>/     ← Throwaway renders an agent looks at (`qa.py --render`, `motion_strip.py`, `render.py --out`): one folder per agent (`brand-audit`, `design-crit`, `deck-designer`, `motion-crit`, `motion-director`, `review`), never a fixed path outside the deck that a parallel auditor or a second deck overwrites. No script reads it
+├── scratch/<agent>/     ← Throwaway renders an agent looks at (`qa.py --render`, `motion_strip.py`, `render.py --out`): one folder per agent instance, `scratch/<role>-<chunk or slide id>/` (`brand-audit-03-05`, `design-crit-01-12`, `deck-designer-03-05`, `motion-crit-01-12`, `motion-director-07`, `review`: parallel instances of one role overwrote each other in a shared folder), never a fixed path outside the deck that a parallel auditor or a second deck overwrites. No script reads it
 ├── index.html          ← Written by scripts/assemble_deck.py (viewer template lives inside the script)
 ├── motion/             ← ONLY when deck-state `motion.enabled` and the pack has a motion block: viewer.js (+ motion.js, motion.json after §7b)
 ├── vendor/             ← Written by scripts/assemble_deck.py: tailwind.css (the deck's compiled utilities), GSAP for a motion deck, any npm file a slide loaded from a CDN — see "Offline by default"

@@ -29,7 +29,8 @@
  *
  * Keys: → ↓ Space PageDown = next slide · ← ↑ PageUp = previous slide (shown in its end state) ·
  *       Home / End · digits + Enter = go to slide · F = fullscreen · S = toggle motion (persisted) ·
- *       T = toggle presenter steps · ?static=1 on index.html forces the static deck.
+ *       T = toggle presenter steps · ?static=1 on index.html forces the static deck · ?slide=N opens on slide N.
+ *       Inside the review page (Present mode) the viewer reports at{n} to it and hands Esc / C back as host-key.
  *
  * PRESENTER STEPS (off unless the deck asked for them at intake; T or the Steps button; ?steps=1 /
  * ?steps=0 on index.html). With them on, slides load with ?steps=1: a slide the choreographer
@@ -79,6 +80,14 @@
   var stepsBtn = document.getElementById("steps-toggle");
   var active = 0;       // index into stages/frames
   var current = 0;      // slide index
+  // ?slide=N (1-based) opens the deck on that slide: the review page's Present mode starts where the reviewer is
+  var startAt = parseInt(params.get("slide") || "1", 10);
+  if (startAt >= 1 && startAt <= slides.length) current = startAt - 1;
+  // Hosted inside the review page (skills/deck-review/scripts/build_review.py): report the slide on
+  // screen, and hand Esc / C back so the reviewer returns to comment on the slide they are watching.
+  var host = null;
+  try { if (window.parent && window.parent !== window) host = window.parent; } catch (e) { /* cross-origin parent */ }
+  function toHost(msg) { if (host) try { host.postMessage(Object.assign({ ns: NS }, msg), "*"); } catch (e) {} }
   var busy = false;
   var digits = "";
   var state = [newState(), newState()];   // per frame: what the slide reported
@@ -89,6 +98,7 @@
     try { frame.contentWindow.postMessage(Object.assign({ ns: NS }, msg), "*"); } catch (e) { /* not loaded yet */ }
   }
   function setCounter() {
+    toHost({ type: "at", n: current, total: slides.length });
     if (!counter) return;
     var st = state[active], text = (current + 1) + " / " + slides.length;
     if (stepping && !staticMode && st && st.stages > 1) text += " · " + (st.stage + 1) + "/" + st.stages;     // which step of this slide is on screen
@@ -122,12 +132,27 @@
   // zoom-through play as a crossfade, light-leak loses its 2 % scale-in and push-depth its 6 %
   // scale-out; the rest of each cut (the leak, the push, the dim) is unchanged.
   var SCALE_OK = !!cfg.scaleStage;
+  // A cut that moves the stages may name the way the deck travels (2026-12): `push:down`,
+  // `push-depth:up`, `whip-pan:left`. down = we sink: the slide being left rises out and the new
+  // one comes up from below; up is the reverse; right is a bare push (the new slide from the
+  // right), left its mirror. Going back mirrors it, as it mirrors a bare push. → {type, dir}
+  var DIRECTED = { push: 1, "push-depth": 1, "whip-pan": 1 };
+  function cutOf(t) {
+    var m = /^([a-z-]+):(left|right|up|down)$/.exec(t || "");
+    return m ? { type: m[1], dir: DIRECTED[m[1]] ? m[2] : null } : { type: t, dir: null };
+  }
   function transitionFor(inFile) {
     var own = perSlide[inFile] === "carry" ? null : perSlide[inFile];      // (`carry` belongs to one pair of neighbours: carryCut() decides when it plays)
-    var type = staticMode ? "none" : (own || transition.type || "crossfade");
+    var c = cutOf(staticMode ? "none" : (own || transition.type || "crossfade")), type = c.type;
     if (!SCALE_OK && (type === "zoom-blur" || type === "zoom-through")) type = "crossfade";
-    var ms = staticMode ? 0 : (type === (transition.type || "crossfade") && transition.durationMs ? transition.durationMs : (DEFAULT_MS[type] || 500));
-    return { type: type, ms: ms };
+    var ms = staticMode ? 0 : (type === cutOf(transition.type || "crossfade").type && transition.durationMs ? transition.durationMs : (DEFAULT_MS[type] || 500));
+    return { type: type, ms: ms, dir: c.dir };
+  }
+  // the stage axis and the sign of the incoming stage's start for a cut's direction: a bare cut
+  // and `right` are what a push always did (x, +), left is x −, down y + (from below), up y −
+  function moveOf(dir, sign) {
+    var ax = dir === "up" || dir === "down" ? "Y" : "X", s = dir === "left" || dir === "up" ? -1 : 1;
+    return { tr: function (pct) { return "translate" + ax + "(" + (pct === 0 ? 0 : (s * sign * pct) + "%") + ")"; } };
   }
   // The cut as data: what each layer does, and how the incoming slide meets it.
   //   layers — [{who: "in" | "out" | "leak", frames, ms}] WAAPI keyframes on the stage wrappers
@@ -146,8 +171,8 @@
   //   meetAt — a crossfade, a pan or a zoom: ms after the key press at which the outgoing slide
   //            is all but gone; the build is timed to have ink on stage by then, and a slide that
   //            cannot make it even from the key press starts part-built (`enter.meet`).
-  function cutSpec(type, ms, sign) {
-    var layers, cover = false, playAt = Math.round(ms * 0.7);
+  function cutSpec(type, ms, sign, dir) {
+    var layers, cover = false, playAt = Math.round(ms * 0.7), mv = moveOf(dir, sign);
     switch (type) {
       case "zoom-blur":
         layers = [{ who: "in", frames: [{ transform: "scale(1.08)", opacity: 0, filter: bl(10) }, { transform: "scale(1)", opacity: 1, filter: "blur(0px)" }], ms: ms },
@@ -163,11 +188,11 @@
         // over the old title for 0.2–0.275 s, measured.)
         // The arriving stage starts at 1 %, not 0: a filtered stage at exactly 0 is not rastered,
         // and its slide came back painted by partial repaints, a dither 0.65 MAE off the resting one.
-        layers = [{ who: "in", frames: [{ transform: "translateX(" + (sign * 45) + "%)", opacity: 0.01, filter: bl(12) }, { opacity: 0.24, offset: PAN_HANDOVER }, { transform: "translateX(0)", opacity: 1, filter: "blur(0px)" }], ms: ms },
-                  { who: "out", frames: [{ transform: "translateX(0)", opacity: 1, filter: "blur(0px)" }, { opacity: 0.24, offset: PAN_HANDOVER }, { opacity: 0, offset: Math.min(1, PAN_HANDOVER * 1.35) }, { transform: "translateX(" + (-sign * 45) + "%)", opacity: 0, filter: bl(12) }], ms: ms }];
+        layers = [{ who: "in", frames: [{ transform: mv.tr(45), opacity: 0.01, filter: bl(12) }, { opacity: 0.24, offset: PAN_HANDOVER }, { transform: mv.tr(0), opacity: 1, filter: "blur(0px)" }], ms: ms },
+                  { who: "out", frames: [{ transform: mv.tr(0), opacity: 1, filter: "blur(0px)" }, { opacity: 0.24, offset: PAN_HANDOVER }, { opacity: 0, offset: Math.min(1, PAN_HANDOVER * 1.35) }, { transform: mv.tr(-45), opacity: 0, filter: bl(12) }], ms: ms }];
         playAt = Math.round(ms * 0.3); break;
       case "push-depth":
-        layers = [{ who: "in", frames: [{ transform: "translateX(" + (sign * 100) + "%)", opacity: 1 }, { transform: "translateX(0)", opacity: 1 }], ms: ms },
+        layers = [{ who: "in", frames: [{ transform: mv.tr(100), opacity: 1 }, { transform: mv.tr(0), opacity: 1 }], ms: ms },
                   { who: "out", frames: [{ transform: "scale(1)", opacity: 1, filter: "brightness(1)" }, { transform: SCALE_OK ? "scale(0.94)" : "scale(1)", opacity: 0.6, filter: "brightness(0.7)" }], ms: ms }];
         cover = true; break;
       case "light-leak":
@@ -176,8 +201,8 @@
                   { who: "out", frames: [{ opacity: 1 }, { opacity: 0 }], ms: ms * 0.6 }];
         cover = true; playAt = Math.round(ms * 0.4); break;
       case "push":
-        layers = [{ who: "in", frames: [{ transform: "translateX(" + (sign * 100) + "%)", opacity: 1 }, { transform: "translateX(0)", opacity: 1 }], ms: ms },
-                  { who: "out", frames: [{ transform: "translateX(0)", opacity: 1 }, { transform: "translateX(" + (-sign * 100) + "%)", opacity: 1 }], ms: ms }];
+        layers = [{ who: "in", frames: [{ transform: mv.tr(100), opacity: 1 }, { transform: mv.tr(0), opacity: 1 }], ms: ms },
+                  { who: "out", frames: [{ transform: mv.tr(0), opacity: 1 }, { transform: mv.tr(-100), opacity: 1 }], ms: ms }];
         cover = true; break;
       case "zoom-through":
         layers = [{ who: "in", frames: [{ transform: "scale(1.06)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], ms: ms },
@@ -198,7 +223,7 @@
     var meetAt = type === "crossfade" ? Math.round(ms * easedTime(0.85))
                : type === "whip-pan" ? Math.round(ms * easedTime(PAN_HANDOVER))
                : (type === "zoom-blur" || type === "zoom-through") ? Math.round(ms * 0.55) : 0;
-    var spec = { type: type, ms: ms, layers: layers, cover: cover, playAt: playAt, meetAt: meetAt };
+    var spec = { type: type, dir: DIRECTED[type] ? dir || null : null, ms: ms, layers: layers, cover: cover, playAt: playAt, meetAt: meetAt };
     spec.backAt = type === "carry" ? ms : backTime(spec);
     return spec;
   }
@@ -316,7 +341,7 @@
     var idle = 1 - active;
     var ready = (state[idle].file === slides[n] && state[idle].loaded) ? Promise.resolve() : load(idle, n);
     ready.then(function () { return carryCut(n, neighbour); }).then(function (carry) {
-      var inF = frames[idle], tf = carry ? { type: "carry", ms: DEFAULT_MS.carry } : transitionFor(slides[n]), spec = cutSpec(tf.type, tf.ms, dirSign);
+      var inF = frames[idle], tf = carry ? { type: "carry", ms: DEFAULT_MS.carry } : transitionFor(slides[n]), spec = cutSpec(tf.type, tf.ms, dirSign, tf.dir);
       var pressed = Date.now();
       var playAfter = function (at) {      // `play`, that many ms after the key press
         var wait = at - (Date.now() - pressed);
@@ -376,7 +401,7 @@
       return load(idle, n).then(function () { return carryCut(n, Math.abs(n - current) === 1); }).then(function (c) {
         carry = c;
         var tf = carry ? { type: "carry", ms: DEFAULT_MS.carry } : transitionFor(slides[n]);
-        spec = cutSpec(tf.type, tf.ms, back ? -1 : 1);
+        spec = cutSpec(tf.type, tf.ms, back ? -1 : 1, tf.dir);
         if (carry) post(frames[out], { type: "leave", to: slides[n], ms: spec.ms, held: true });
         if (back && spec.backAt === null) { var e = ack(idle, "ended", 6000); post(frames[idle], { type: "to-end" }); return e.then(function () { return null; }); }
         var p = ack(idle, "entered", 6000);
@@ -387,7 +412,7 @@
         spec.playAt = back ? (spec.backAt === null ? 0 : spec.backAt) : playTime(spec, entered);
         heldCut = { n: n, idle: idle, out: out, spec: spec, whole: back && spec.backAt === null, anims: startLayers(spec, stages[out], stages[idle], true) };
         return settled();
-      }).then(function () { return { from: slides[current], to: slides[n], type: spec.type, ms: spec.ms, playAt: spec.playAt, cover: spec.cover, inStage: stages[idle].id, outStage: stages[out].id,
+      }).then(function () { return { from: slides[current], to: slides[n], type: spec.type, dir: spec.dir, ms: spec.ms, playAt: spec.playAt, cover: spec.cover, inStage: stages[idle].id, outStage: stages[out].id,
                                      back: back, carry: carry || null, dissolveMs: spec.type === "carry" ? CARRY_DISSOLVE_MS : 0 }; });
     },
     seek: function (ms) {
@@ -463,6 +488,7 @@
       case "s": case "S": toggleMotion(); break;
       case "t": case "T": toggleSteps(); break;
       case "r": case "R": post(frames[active], { type: "restart" }); state[active].remaining = state[active].steps; break;
+      case "Escape": case "c": case "C": toHost({ type: "host-key", key: key, n: current }); break;
     }
   }
 
@@ -470,6 +496,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var handled = ["ArrowRight", "ArrowDown", "PageDown", " ", "Spacebar", "ArrowLeft", "ArrowUp", "PageUp",
                    "Backspace", "Home", "End", "Enter", "f", "F", "s", "S", "r", "R", "t", "T"];
+    if (host && (e.key === "c" || e.key === "C" || e.key === "Escape")) e.preventDefault();
     if (handled.indexOf(e.key) >= 0 || /^[0-9]$/.test(e.key)) e.preventDefault();
     onKey(e.key, e.shiftKey);
   });
@@ -498,6 +525,42 @@
     }
   });
 
+  // ── one frame at a time: the video contract (H11, 2026-12) ─────────────────────────────
+  // window.__imprimatur.frame(t) → a promise, resolved once the frame is on screen (the slide's
+  // fonts and charts in, two frames painted in the slide and two here). A cut held with
+  // __imprimaturViewer.hold(n): t is seconds after the key press — the stage layers at t (WAAPI),
+  // the arriving slide's build at t − playAt (as `seek`), the carried element's own clock at t.
+  // No cut held: t on the timeline of the slide on stage, any step (motion.js frameAt). → what
+  // the slide answered ({time, duration, end0, t0, stages, landings}; null: a slide without the
+  // runtime or a static one), with `cut` when a cut is held. Nothing here runs unless asked: the
+  // export (skills/html-export/scripts/export_video.py) is its one caller.
+  var framedWaiters = [];
+  window.addEventListener("message", function (e) {
+    var m = e.data;
+    if (!m || m.ns !== NS || m.type !== "framed") return;
+    for (var k = framedWaiters.length - 1; k >= 0; k--) if (frames[framedWaiters[k].idx].contentWindow === e.source) { var w = framedWaiters.splice(k, 1)[0]; w.resolve(m); }
+  });
+  function framed(idx, msg) {
+    return new Promise(function (resolve) {
+      var w = { idx: idx, resolve: resolve }; framedWaiters.push(w);
+      setTimeout(function () { var k = framedWaiters.indexOf(w); if (k >= 0) { framedWaiters.splice(k, 1); resolve(null); } }, 4000);
+      post(frames[idx], msg);
+    });
+  }
+  function videoFrame(t) {
+    t = Math.max(0, +t || 0);
+    var h = heldCut;
+    if (!h) return framed(active, { type: "frame", t: t }).then(function (f) { return settled().then(function () { return f; }); });
+    h.anims.forEach(function (a) { a.currentTime = t * 1000; });
+    if (h.spec.type === "carry") post(frames[h.out], { type: "seek-leave", t: t });
+    var cut = { type: h.spec.type, dir: h.spec.dir, ms: h.spec.ms, playAt: h.spec.playAt, from: current, to: h.n };
+    if (h.whole) return settled().then(function () { return { cut: cut }; });
+    return framed(h.idle, { type: "frame", t: Math.max(0, t * 1000 - h.spec.playAt) / 1000, rel: true })
+      .then(function (f) { return settled().then(function () { return Object.assign({}, f || {}, { cut: cut }); }); });
+  }
+  window.__imprimatur = window.__imprimatur || {};
+  window.__imprimatur.frame = videoFrame;
+
   // ── buttons ───────────────────────────────────────────────────────────────
   window.deckNext = forward; window.deckPrev = back; window.deckGo = go;
   if (motionBtn) {
@@ -513,5 +576,5 @@
   hide(stages[1]);
   stages[0].style.visibility = "visible"; stages[0].style.opacity = 1; stages[0].style.zIndex = 2;
   setCounter();
-  load(0, 0).then(function () { post(frames[0], { type: "play" }); preload(1); });
+  load(0, current).then(function () { post(frames[0], { type: "play" }); preload(current + 1); });
 })();

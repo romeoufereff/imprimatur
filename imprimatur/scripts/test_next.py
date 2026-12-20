@@ -12,6 +12,9 @@ files written by the test, check results recorded the way the checks record them
   - sequential runner: a role step waits for its hand-off file (3, and each design chunk)
   - drift: a slide file the state does not know is reported
   - `imprimatur blind` refuses without renders, then records the pass as not isolated
+  - phase boundaries: at each one (before 5, 7 and 10) `next` names it, `--handoff` writes the
+    hand-off, and a fresh process resuming with `--resume` (no state but the folder) names the
+    same due step, prints the hand-off and the session's note, and the boundary is not named again
 
 No browser, no agent. Usage:  python3 scripts/test_next.py
 """
@@ -27,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _paths  # noqa: E402
 import gates  # noqa: E402
+import process  # noqa: E402
 
 PLUGIN = _paths.plugin_root(__file__)
 CLI = os.path.join(PLUGIN, "bin", "imprimatur")
@@ -85,6 +89,96 @@ def walk_to_design(d, pack, n=7, motion=False, runner="subagents"):
     gates.record(d, "plan", True)
     state(d, design_system=pack,
           slides=[{"n": i, "file": f"{i:02d}-s{i}.html", "status": "pending"} for i in range(1, n + 1)])
+    write(d, "art-direction.md", "# Art direction")      # step 4art, stood in for
+    gates.record(d, "art", True)
+    gates.record(d, "ambition", True)                     # the measure `check deck` records, stood in for
+    if runner == "sequential":
+        write(d, "handoff/4art-art-director.md", "art direction written")
+
+
+def run_cli(d, *extra):
+    p = subprocess.run([sys.executable, CLI, "next", "--deck-dir", d] + list(extra),
+                       capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+def boundaries(tmp, pack):
+    """Each phase boundary: named once, handed off to disk, resumed by a fresh process."""
+    b = os.path.join(tmp, "boundaries")
+    os.makedirs(b)
+    walk_to_design(b, pack, n=4)
+    for i in range(1, 5):
+        write(b, f"{i:02d}-s{i}.html", f"<html><body>slide {i}</body></html>")
+
+    def at_boundary(before, note):
+        r = nxt(b)
+        bd = r.get("boundary") or {}
+        check(f"before {before}: next names the boundary, the hand-off file and the resume line",
+              sid(r) == before and bd.get("before") == before and bd.get("handoff") == f"handoff/session-{before}.md"
+              and "--resume" in (bd.get("resume") or ""), r)
+        rc, out = run_cli(b, "--handoff", "--note", note)
+        hp = os.path.join(b, "handoff", f"session-{before}.md")
+        text = open(hp, encoding="utf-8").read() if os.path.isfile(hp) else ""
+        check(f"before {before}: --handoff writes the hand-off (≤ cap) with the note and the due step",
+              rc == 0 and note in text and f"next: {before} ·" in text and len(text.encode()) <= 2500
+              and "resume at step " + before in json.load(open(os.path.join(b, "deck-state.json"))).get("next_action", ""),
+              out + text)
+        r = nxt(b)
+        check(f"before {before}: once handed off, the boundary is not named again", sid(r) == before
+              and r.get("boundary") is None, r)
+        rc, out = run_cli(b, "--resume")
+        check(f"before {before}: a fresh session resumes from the folder alone (hand-off, note, tracker, due step)",
+              rc == 0 and "RESUME" in out and note in out and f"NEXT  {before} ·" in out and "tracker:" in out
+              and f"SKILL.md § {before}" in out, out)
+        r = nxt(b, "--resume")
+        check(f"before {before}: --resume --json carries the hand-off text",
+              sid(r) == before and note in ((r.get("resume") or {}).get("text") or ""), r)
+
+    set_status(b, "written")
+    gates.record_pass(b, "deck", True)
+    at_boundary("5", "the owner wants the cost slide kept to one number")
+    rc, out = run_cli(b, "--handoff", "--note", "x" * 3000)
+    check("a hand-off over the cap is refused, naming the cap", rc == 2 and "cap" in out, out)
+    gates.record(b, "audits", True, isolated=True)
+    set_status(b, "approved")
+    gates.record_pass(b, "deck", True)
+    gates.record(b, "blind", True, round=1, verdict="pass")
+    at_boundary("7", "design-crit's slide 3 finding declined by the owner")
+    gates.record(b, "assembly", True)
+    gates.record(b, "review", True)
+    nxt(b, "--record", "accepted")
+    at_boundary("10", "the owner wants PDF and PPTX")
+    rc, out = run_cli(b, "--note", "stray")
+    check("--note without --handoff is refused", rc == 2, out)
+
+
+def streamed(tmp, pack):
+    """The brand audit streamed per chunk: 4b names the chunks still to audit; once every chunk's
+    window passed and its report is saved, step 5 is design-crit and blind-crit only."""
+    s = os.path.join(tmp, "streamed")
+    os.makedirs(s)
+    walk_to_design(s, pack, n=5)
+    for i in range(1, 6):
+        write(s, f"{i:02d}-s{i}.html", f"<html><body>slide {i}</body></html>")
+    set_status(s, "written", only={1, 2, 3})
+    r = nxt(s)
+    check("streamed: a written chunk is named for its brand audit while 4-5 is still designing",
+          sid(r) == "4b" and "stream the brand audit" in (r["step"]["note"] or "")
+          and "1-3" in r["step"]["note"].split("stream the brand audit")[1], r)
+    gates.record(s, "audits:1-3", True)
+    write(s, "audits/brand-audit-1-3.md", "| slide | verdict |")
+    set_status(s, "written")
+    gates.record_pass(s, "deck", True)
+    r = nxt(s)
+    check("streamed: one chunk audited of two: step 5 still runs brand-audit",
+          sid(r) == "5" and "brand-audit" in r["step"]["roles"], r)
+    gates.record(s, "audits:4-5", True)
+    write(s, "audits/brand-audit-4-5.md", "| slide | verdict |")
+    r = nxt(s)
+    check("streamed: every chunk audited: step 5 is design-crit and blind-crit, merging the chunk reports",
+          sid(r) == "5" and r["step"]["roles"] == ["design-crit", "blind-crit"]
+          and "audits/brand-audit-*.md" in (r["step"]["note"] or "")
+          and not any("brand-audit" in o for o in r["step"]["outputs"]), r)
 
 
 def main():
@@ -114,23 +208,42 @@ def main():
         check("plan check failed: still 4a, BLOCKED", sid(r) == "4a" and r["step"]["failed"], r)
         gates.record(d, "plan", True)
         state(d, design_system=pack,
-              slides=[{"n": i, "file": f"{i:02d}-s{i}.html", "status": "pending"} for i in range(1, 8)])
+              slides=[{"n": i, "file": f"{i:02d}-s{i}.html", "status": "pending",
+                       "visual": "chart" if i == 5 else "none"} for i in range(1, 8)])
         r = nxt(d)
-        check("plan passed, 7 slides seeded: design (4b), chunks 1-5 and 6-7",
-              sid(r) == "4b" and "1-5, 6-7" in (r["step"]["note"] or ""), r)
+        check("plan passed, 7 slides seeded: art direction (4art) by the art director, before any slide",
+              sid(r) == "4art" and r["step"]["roles"] == ["art-director"]
+              and "check art" in (r["step"]["check"] or ""), r)
+        write(d, "art-direction.md", "# Art direction")
+        gates.record(d, "art", False)
+        r = nxt(d)
+        check("art check failed: still 4art, BLOCKED", sid(r) == "4art" and r["step"]["failed"], r)
+        gates.record(d, "art", True)
+        r = nxt(d)
+        check("art direction passed: design (4b), chunks of ≤ 3, the chart slide on its own",
+              sid(r) == "4b" and "1-3, 4-4, 5-5, 6-7" in (r["step"]["note"] or "")
+              and any("art-direction.md" in i for i in r["step"]["inputs"]), r)
         for i in range(1, 8):
             write(d, f"{i:02d}-s{i}.html", f"<html><body>slide {i}</body></html>")
         set_status(d, "written", only={1, 2, 3, 4, 5})
         r = nxt(d)
-        check("chunk 1-5 written: still 4b, only 6-7 left", sid(r) == "4b" and "6-7" in r["step"]["note"]
-              and "1-5" not in r["step"]["note"], r)
+        check("chunks 1-3, 4 and 5 written: still 4b, only 6-7 left", sid(r) == "4b" and "6-7" in r["step"]["note"]
+              and "1-3" not in r["step"]["note"].split(";")[0], r)
         set_status(d, "written")
         gates.record_pass(d, "deck", False)
         r = nxt(d)
         check("all written, whole-deck QA failed: still 4b, BLOCKED", sid(r) == "4b" and r["step"]["failed"], r)
         gates.record_pass(d, "deck", True)
         r = nxt(d)
-        check("QA passed: audits (5) by the three auditors",
+        check("QA passed but no ambition measure on record: still 4b", sid(r) == "4b", r)
+        gates.record_pass(d, "ambition", False, bare=["02-s2.html", "03-s3.html", "04-s4.html"])
+        r = nxt(d)
+        check("ambition FAIL on record: still 4b, BLOCKED naming the bare-template slides",
+              sid(r) == "4b" and "02-s2.html" in (r["step"]["failed"] or "")
+              and "art-direction.md" in (r["step"]["failed"] or ""), r)
+        gates.record_pass(d, "ambition", True, bare=[])
+        r = nxt(d)
+        check("QA and ambition passed: audits (5) by the three auditors",
               sid(r) == "5" and set(r["step"]["roles"]) == {"brand-audit", "design-crit", "blind-crit"}, r)
         gates.record(d, "audits", True, isolated=True)
         check("audits passed: revision (6)", sid(nxt(d)) == "6")
@@ -185,8 +298,52 @@ def main():
         gates.record(m, "blind", True, round=1, verdict="pass")
         gates.record(m, "assembly", True)
         check("motion deck, assembled: choreography (7b)", sid(nxt(m)) == "7b")
+        r = nxt(m)
+        check("motion deck, no slide carries a visual or an order: no motion director",
+              "motion-director" not in r["step"]["roles"], r)
+        cover = ((ds_config.load(explicit=pack).get("templateRoles") or {}).get("cover") or ["01-cover"])[0]
+        s_ = json.load(open(os.path.join(m, "deck-state.json")))
+        s_["slides"] = [{"n": 1, "file": "01-s1.html", "status": "approved", "template": cover, "visual": "none"},
+                        {"n": 2, "file": "02-s2.html", "status": "approved", "template": "x-plain", "visual": "chart"},
+                        {"n": 3, "file": "03-s3.html", "status": "approved", "template": "x-plain", "visual": "none"}]
+        json.dump(s_, open(os.path.join(m, "deck-state.json"), "w"), indent=2)
+        write(m, "narrative-outline.md", "# outline\n## SLIDE 1: Cover\nStructure: title\n"
+              "## SLIDE 2: Spend\nStructure: hero chart\nVisual: chart (bar)\n"
+              "## SLIDE 3: Rollout\nStructure: three-step process, left to right\nVisual: none\n")
+        gates.record_pass(m, "deck", True)
+        r = nxt(m)
+        check("director by default: the chart and the process slide, not the cover, with the thesis",
+              sid(r) == "7b" and "motion-director" in r["step"]["roles"]
+              and "[2, 3]" in (r["step"]["note"] or "") and "motion-thesis.md" in (r["step"]["note"] or ""), r)
+        # a slide with a row in motion-thesis.md is directed whatever its keywords (2026-12-19: rows 4, 6, 9 were left out)
+        write(m, "motion-thesis.md", "# Motion Thesis — x\n\nMotif: descent — x\n| 3 | not a table row yet |\n\n## Per slide\n\n"
+              "| # | Point | Recipe | Order |\n|---|---|---|---|\n| 01 | the cover opens the descent | cover | a → b |\n"
+              "| 3 | rollout | process-loop | a → b |\n\n## Notes\n| 2 | outside the table |\n")
+        r = nxt(m)
+        check("director: the keyword selection united with every slide that has a row in motion-thesis.md (the cover's row too)",
+              sid(r) == "7b" and "[1, 2, 3]" in (r["step"]["note"] or ""), r["step"].get("note"))
+        dd = type("D", (), {"path": m, "slides": []})()
+        check("thesis rows: only the per-slide table counts, `| 01 |` is slide 1",
+              process._thesis_rows(dd) == {1, 3}, process._thesis_rows(dd))
+        os.remove(os.path.join(m, "motion-thesis.md"))
         gates.record_pass(m, "motion", True)
-        check("harness pass on record: past 7b", sid(nxt(m)) == "9")
+        check("a slide-harness pass alone does not pass 7b: the cut run and the determinism run are part of the gate",
+              sid(nxt(m)) == "7b")
+        gates.record_pass(m, "motion-cuts", True)
+        gates.record_pass(m, "motion-determinism", False)
+        r = nxt(m)
+        check("a failed determinism run holds 7b and is named", sid(r) == "7b" and "motion-determinism" in (r["step"]["failed"] or ""),
+              r["step"].get("failed"))
+        gates.record_pass(m, "motion-determinism", True)
+        check("all three harness runs on record: past 7b", sid(nxt(m)) == "9")
+        write(m, "02-s2.html", "<html>2 edited</html>")
+        for kind in gates.MOTION_RUNS:
+            gates.record_pass(m, kind, True)
+        r = nxt(m)
+        check("motion deck at the preview (8): motion-crit is named; the determinism run is no longer repeated there (it is in the 7b gate)",
+              sid(r) == "8" and "--determinism" not in (r["step"]["check"] or "")
+              and "motion-crit" in r["step"]["roles"], r["step"])
+        gates.record_pass(m, "deck", True)
 
         # sequential runner: hand-offs hold role steps
         q = os.path.join(tmp, "seq")
@@ -206,14 +363,24 @@ def main():
         gates.record(q, "plan", True)
         state(q, design_system=pack,
               slides=[{"n": i, "file": f"{i:02d}-s{i}.html", "status": "written"} for i in range(1, 7)])
+        write(q, "art-direction.md", "# Art direction")
+        gates.record(q, "art", True)
+        r = nxt(q)
+        check("sequential: art direction without its hand-off stays at 4art, naming the hand-off file",
+              sid(r) == "4art" and any("handoff/4art-art-director.md" in o for o in r["step"]["outputs"]), r)
+        write(q, "handoff/4art-art-director.md", "art direction written")
+        gates.record(q, "ambition", True)
         for i in range(1, 7):
             write(q, f"{i:02d}-s{i}.html", f"<html>{i}</html>")
         gates.record_pass(q, "deck", True)
         r = nxt(q)
         check("sequential: slides written but no chunk hand-offs: still 4b",
-              sid(r) == "4b" and "1-5, 6-6" in (r["step"]["note"] or ""), r)
-        write(q, "handoff/4b-deck-designer-1-5.md", "chunk 1-5")
-        write(q, "handoff/4b-deck-designer-6-6.md", "chunk 6")
+              sid(r) == "4b" and "1-3, 4-6" in (r["step"]["note"] or ""), r)
+        write(q, "handoff/4b-deck-designer-1-3.md", "chunk 1-3")
+        r = nxt(q)
+        check("sequential: one chunk hand-off of two: still 4b, naming the other",
+              sid(r) == "4b" and "4-6" in (r["step"]["note"] or "") and "1-3" not in (r["step"]["note"] or ""), r)
+        write(q, "handoff/4b-deck-designer-4-6.md", "chunk 4-6")
         r = nxt(q)
         check("both chunk hand-offs: audits (5), the blind pass via imprimatur blind, --not-isolated check",
               sid(r) == "5" and "imprimatur blind" in (r["step"]["note"] or "")
@@ -226,7 +393,7 @@ def main():
               all(os.path.isfile(b) and b in r["step"]["how"] for b in briefs), r)
         pipe = json.load(open(os.path.join(PLUGIN, "pipeline.json"), encoding="utf-8"))
         check("pipeline.json lists the steps in the order next walks them",
-              [s["id"] for s in pipe["steps"]] == ["1", "2", "3", "4a", "4b", "5", "6", "7", "7b", "8", "9", "10"])
+              [s["id"] for s in pipe["steps"]] == ["1", "2", "3", "4a", "4art", "4b", "5", "6", "7", "7b", "8", "9", "10"])
         detect, equals = [], []
         for a in sorted(glob.glob(os.path.join(PLUGIN, "adapters", "*", "adapter.json"))):
             ad = json.load(open(a, encoding="utf-8"))
@@ -265,6 +432,9 @@ def main():
         iso = json.load(open(os.path.join(q, "blind", "r1", "isolation.json")))
         check("blind: with renders → the fixed instruction, recorded as not isolated",
               p.returncode == 0 and "Open ONLY the PNG files" in p.stdout and iso["isolated"] is False, p.stdout)
+
+        boundaries(tmp, pack)
+        streamed(tmp, pack)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

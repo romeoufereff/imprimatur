@@ -9,6 +9,8 @@ in its head drifts the same way a long session does. `next` reads the deck folde
     imprimatur next --deck-dir D [--json]
     imprimatur next --deck-dir D --set-runner subagents|sequential
     imprimatur next --deck-dir D --record skeleton-approved|accepted|pack-accepted
+    imprimatur next --deck-dir D --handoff [--note "…"]…   write the phase-boundary hand-off
+    imprimatur next --deck-dir D --resume          a fresh session's first command
     imprimatur blind --deck-dir D [--round N]      the blind pass in a session with no subagents
 
 Every answer starts with the header line every role needs (PLUGIN · PACK · DECK · DS_NAME),
@@ -33,6 +35,16 @@ Three decisions belong to the user and are recorded, on their word, with --recor
 `skeleton-approved` (phase 2), `accepted` (the end of phase 9), and `pack-accepted` (the
 design-system pack changed after the plan was checked, and the change is theirs: the pack's
 fingerprint is taken again; until then every check refuses).
+
+Phase boundaries. The session running the pipeline is its most expensive context: every turn
+re-reads everything before it. At the boundaries in pipeline.json → boundaries (after design,
+after the audits and revisions, after the review) nothing of the conversation so far is needed
+again, so the session ends there. `next` names a boundary that has no hand-off yet; `--handoff`
+writes `handoff/session-<next step>.md` from the deck folder (done steps, the slides' status,
+the gates, what is open, the reports on disk) plus the session's own `--note` lines (what the
+user said that no file records), and prints the one line that resumes it. `--resume`, the
+first command of the fresh session, prints that hand-off, the slide tracker and the due step:
+together with the skill's section for that step, that is all the new session reads.
 """
 import argparse
 import glob
@@ -50,7 +62,9 @@ import gates  # noqa: E402
 PLUGIN = _paths.plugin_root(__file__)
 SKILL = os.path.join(PLUGIN, "skills", "imprimatur")
 REF = os.path.join(SKILL, "references")
-CHUNK = 5
+CHUNK = 3                     # a designer's context grows with every slide it holds (measured
+                              # 17.5 K → 128–220 K across five), so chunks stay small
+SOLO = ("bespoke", "chart", "pipeline")   # a slide with its own visual gets a designer of its own
 RUNNERS = ("subagents", "sequential")
 RECORDS = {"skeleton-approved": ("skeleton", "approved"), "accepted": ("review", "accepted"),
            "pack-accepted": None}                     # the engine's record, not deck-state.json
@@ -94,16 +108,21 @@ class Deck:
         return self.runner != "sequential" or self.has(self.handoff(step, role, suffix))
 
     def chunks(self, statuses=None):
-        """Consecutive runs of ≤ 5 slides (whose status is in `statuses`, when given). With no
-        statuses: the plan's chunks, which the hand-off files are named after."""
-        nums = sorted(s["n"] for s in self.slides if isinstance(s.get("n"), int)
-                      and (statuses is None or s.get("status") in statuses))
+        """Consecutive runs of ≤ CHUNK slides (whose status is in `statuses`, when given); a slide
+        whose visual is bespoke, a chart or a pipeline is a chunk of its own. With no statuses:
+        the plan's chunks, which the hand-off files are named after."""
+        rows = sorted((s for s in self.slides if isinstance(s.get("n"), int)
+                       and (statuses is None or s.get("status") in statuses)), key=lambda s: s["n"])
         out, run = [], []
-        for n in nums:
-            if run and (n != run[-1] + 1 or len(run) == CHUNK):
+        for s in rows:
+            n, solo = s["n"], s.get("visual") in SOLO
+            if run and (solo or n != run[-1] + 1 or len(run) == CHUNK):
                 out.append(run)
                 run = []
             run.append(n)
+            if solo:
+                out.append(run)
+                run = []
         if run:
             out.append(run)
         return out
@@ -125,6 +144,100 @@ class Deck:
         return out
 
 
+# ── which slides the motion director takes ───────────────────────────────────────────────────
+# A slide carries its point through a visual or an order: its plan row's visual is bespoke, a
+# chart or a pipeline, or its brief (Structure: / Visual:) or its template names one of these
+# shapes. A cover, divider, breather or closing (the pack's templateRoles) never does.
+DIRECTED_VISUALS = ("bespoke", "pipeline", "chart")
+ORDER_RE = re.compile(r"\b(?:chart|graph|diagram|map|timeline|roadmap|gantt|milestones?|kpis?|metrics?|"
+                      r"table|matrix|process|pipeline|flow|funnel|steps?|phases?|stages?|ladder|staircase|"
+                      r"sequence|journey|cycle|waterfall)\b", re.I)
+
+
+def _title_only_stems(d):
+    """The pack's cover, closing and breather templates (templateRoles), plus the deck's own
+    breathers: slides whose point is their title."""
+    try:
+        import ds_config
+        root = ds_config.find_root(deck_dir=d.path)
+        roles = (ds_config.load(explicit=root).get("templateRoles") or {}) if root else {}
+    except (Exception, SystemExit):  # noqa: BLE001
+        roles = {}
+    out = set()
+    for k in ("cover", "closing", "breather", "divider", "agenda"):
+        v = roles.get(k) or []
+        out.update(v if isinstance(v, list) else [v])
+    out.update(d.state.get("breathers") or [])
+    return out
+
+
+def _brief_shapes(d):
+    """{slide number: the brief's Structure: and Visual: text} from narrative-outline.md."""
+    p = os.path.join(d.path, "narrative-outline.md")
+    out = {}
+    try:
+        import narrative_brief
+        with open(p, encoding="utf-8") as f:
+            _, briefs, _ = narrative_brief.split_outline(f.read())
+    except (OSError, ImportError, SystemExit):
+        return out
+    for n, lines in briefs.items():
+        parts = []
+        for l in lines[1:]:
+            m = re.match(r"^\s*(Structure|Visual)\s*:\s*(.*)$", l)
+            if m and not (m.group(1) == "Visual" and re.match(r"none\b", m.group(2).strip(), re.I)):
+                parts.append(m.group(2))       # "Visual: none (…)" names what is not there
+        out[n] = " ".join(parts)
+    return out
+
+
+THESIS_ROW_RE = re.compile(r"^\s*\|\s*(?:slide\s*)?0*(\d+)\b[^|]*\|")
+
+
+def _thesis_rows(d):
+    """The slide numbers with a row in motion-thesis.md's per-slide table (`| 3 | <point> | …`):
+    the narrative named them as slides whose point the motion tells."""
+    try:
+        with open(os.path.join(d.path, "motion-thesis.md"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return set()
+    out, in_table = set(), False
+    for line in text.splitlines():
+        if re.match(r"^\s*#{2,}\s*per[- ]slide", line, re.I):
+            in_table = True
+            continue
+        if in_table and re.match(r"^\s*#", line):
+            break
+        m = THESIS_ROW_RE.match(line) if in_table else None
+        if m:
+            out.add(int(m.group(1)))
+    return out
+
+
+def director_slides(d):
+    """The slides the motion director stages: those the keywords find (a brief's Structure: /
+    Visual:, the template's name, a chart / bespoke / pipeline visual), title-only templates
+    aside, united with every slide that has a row in motion-thesis.md (the thesis wins: a slide
+    it gives an order to is directed whatever its template)."""
+    title_only = _title_only_stems(d)
+    shapes = _brief_shapes(d)
+    rows = _thesis_rows(d)
+    out = []
+    for s in d.slides:
+        n, tpl = s.get("n"), str(s.get("template") or "")
+        if n in rows:
+            out.append(n)
+            continue
+        if tpl in title_only:
+            continue
+        brief = shapes.get(n, "")
+        if s.get("visual") in DIRECTED_VISUALS or ORDER_RE.search(brief) \
+                or ORDER_RE.search(tpl.replace("-", " ")):
+            out.append(n)
+    return out if d.slides else sorted(rows)
+
+
 # ── the steps ────────────────────────────────────────────────────────────────────────────────
 def load_pipeline():
     with open(os.path.join(PLUGIN, "pipeline.json"), encoding="utf-8") as f:
@@ -133,6 +246,8 @@ def load_pipeline():
 
 PIPELINE = load_pipeline()
 STEPS = {s["id"]: s for s in PIPELINE["steps"]}
+BOUNDARIES = {b["before"]: b for b in PIPELINE.get("boundaries", [])}
+HANDOFF_MAX = 2500            # bytes: the hand-off is read on every turn of the next session
 
 
 def brief_of(role):
@@ -146,9 +261,11 @@ def step(sid, key, title, roles, ref, inputs, outputs, check=None, record=None, 
 
 
 def failed_note(d, name):
-    g = d.gate(name)
-    if g and not g.get("pass"):
-        return f"the last `check {name}` failed ({g.get('at', '?')}): fix what it listed, then run it again"
+    for kind in (gates.MOTION_RUNS if name == "motion" else (name,)):      # the motion gate is three recorded runs
+        g = d.gate(kind)
+        if g and not g.get("pass"):
+            run = "" if kind == name else f" ({kind})"
+            return f"the last `check {name}`{run} failed ({g.get('at', '?')}): fix what it listed, then run it again"
     return None
 
 
@@ -217,6 +334,11 @@ def steps(d):
     def s4a():
         return base("4a")
 
+    def s4art():
+        st = base("4art")
+        st["outputs"] += handoffs("4art", ["art-director"])
+        return st
+
     def chunk_todo():
         """Plan chunks still to build: a slide not written yet, or (sequential) no hand-off."""
         pend = {s["n"] for s in d.slides if s.get("status") in ("pending", "planned")}
@@ -233,14 +355,48 @@ def steps(d):
                 + ("one chunk at a time, the designer brief each time" if seq
                    else "one fresh designer per chunk, all at once")) if todo else \
             "every slide is written: run the whole-deck check"
+        if not seq:
+            unaudited = [c for c in d.chunks() if c not in todo and not chunk_audited(c)]
+            if unaudited:
+                note += ("; stream the brand audit on each chunk that passed its check: "
+                         + ", ".join(f"{c[0]}-{c[-1]}" for c in unaudited)
+                         + fill(" ({imprimatur} check audits --deck-dir {deck} --begin --slides A-B, brand-audit "
+                                "on those slides, its report saved to audits/brand-audit-A-B.md, then the same "
+                                "check without --begin)"))
         st = base("4b", outputs=outs, note=note)
+        st["failed"] = st["failed"] or ambition_failed()
         if todo:
             st["check"] = (" ; ".join(fill(f"{{imprimatur}} check chunk --deck-dir {{deck}} --slides {c[0]}-{c[-1]}")
                                       for c in todo[:3]) + (" …" if len(todo) > 3 else ""))
         return st
 
+    def ambition_failed():
+        g = d.gate("ambition")
+        if not d.has(gates.ART) or not g or g.get("pass"):
+            return None
+        return (f"the last `check deck` failed on ambition ({g.get('at', '?')}): bare-template slides "
+                f"{', '.join(g.get('bare') or []) or '?'} — a designer rebuilds them against art-direction.md, "
+                "then run the check again")
+
+    def chunk_audited(c):
+        """The brand audit streamed on chunk c: its window closed with a pass, its report saved."""
+        spec = f"{c[0]}-{c[-1]}"
+        return d.passed(f"audits:{spec}") and d.has(os.path.join("audits", f"brand-audit-{spec}.md"))
+
+    def audit_roles():
+        """Step 5's roles: brand-audit drops out when it already ran on every chunk."""
+        roles = list(STEPS["5"]["roles"])
+        if not seq and d.chunks() and all(chunk_audited(c) for c in d.chunks()):
+            roles.remove("brand-audit")
+        return roles
+
     def s5():
-        st = base("5", note=("blind pass without subagents: imprimatur blind --deck-dir D first" if seq else None))
+        roles = audit_roles()
+        notes = (["blind pass without subagents: imprimatur blind --deck-dir D first"] if seq else []) + (
+            ["brand-audit already ran on every chunk (audits/brand-audit-*.md): merge those reports at 6; "
+             "design-crit and blind-crit run once on the whole deck"] if "brand-audit" not in roles else [])
+        st = base("5", roles=roles, note="; ".join(notes) or None)
+        st["outputs"] = [o for o in st["outputs"] if "brand-audit" in roles or "brand-audit" not in o]
         st["outputs"] += handoffs("5", st["roles"])
         return st
 
@@ -253,6 +409,7 @@ def steps(d):
              "revision, or escalate at the round cap" if blind else
              "no blind verdict on record: run blind_crit.py verdict on the critic's report"])
         st = base("6", note="; ".join(notes) or None)
+        st["failed"] = st["failed"] or ambition_failed()
         st["outputs"] += handoffs("6", ["deck-designer"])
         return st
 
@@ -260,9 +417,10 @@ def steps(d):
         return base("7")
 
     def s7b():
-        bespoke = [s.get("n") for s in d.slides if s.get("visual") in ("bespoke", "pipeline", "chart")]
-        st = base("7b", note=(f"slides with a bespoke visual for the motion director: {bespoke}" if bespoke else None))
-        if bespoke:
+        directed = director_slides(d)
+        st = base("7b", note=(f"slides that carry their point through a visual or an order, for the motion "
+                              f"director (with the deck's motion-thesis.md): {directed}" if directed else None))
+        if directed:
             st["roles"].append("motion-director")
             st["outputs"] += handoffs("7b", ["motion-director"])
         return st
@@ -271,6 +429,8 @@ def steps(d):
         st = base("8")
         if d.motion:
             st["roles"].append("motion-crit")
+            # (the determinism gate, H7, moved into `check motion` at 7b on 2026-12-19, beside the cut
+            #  run: the export door needs all three recorded, so the preview does not run it again)
         return st
 
     def s9():
@@ -278,6 +438,11 @@ def steps(d):
 
     def s10():
         return base("10")
+
+    def ambition_ok():
+        """The ambition measure passed — on a deck that has its art direction (a deck made before
+        the step has none to be held to)."""
+        return not d.has(gates.ART) or d.passed("ambition")
 
     def all_approved():
         return bool(d.slides) and all(s.get("status") == "approved" for s in d.slides)
@@ -295,13 +460,14 @@ def steps(d):
         (s2, lambda: bool((d.state.get("skeleton") or {}).get("approved"))),
         (s3, lambda: d.has("narrative-outline.md") and d.handed_off("3", "deck-narrative")),
         (s4a, lambda: d.passed("plan") and bool(d.slides) and bool(d.state.get("design_system"))),
+        (s4art, lambda: d.has(gates.ART) and d.passed("art") and d.handed_off("4art", "art-director")),
         (s4b, lambda: bool(d.slides) and all(s.get("status") in gates.DONE_STATUSES for s in d.slides)
-            and d.passed("deck") and not chunk_todo()),
-        (s5, lambda: d.passed("audits") and all(d.handed_off("5", r) for r in STEPS["5"]["roles"])),
-        (s6, lambda: all_approved() and d.passed("deck") and d.passed("blind")
+            and d.passed("deck") and ambition_ok() and not chunk_todo()),
+        (s5, lambda: d.passed("audits") and all(d.handed_off("5", r) for r in audit_roles())),
+        (s6, lambda: all_approved() and d.passed("deck") and ambition_ok() and d.passed("blind")
             and d.handed_off("6", "deck-designer")),
         (s7, lambda: d.passed("assembly")),
-        (s7b, lambda: (not d.motion) or d.current("motion")),
+        (s7b, lambda: (not d.motion) or all(d.current(k) for k in gates.MOTION_RUNS)),
         (s8, lambda: d.current("deck")),
         (s9, lambda: d.passed("review") and bool((d.state.get("review") or {}).get("accepted"))
             and all_approved() and d.current("deck")),
@@ -364,9 +530,167 @@ def next_step(deck):
         if changed:
             st["failed"] = "; ".join(changed) + " — " + gates.pack_fix(d.path)
         out["step"] = st
+        out["boundary"] = boundary(d, st["id"], adapter)
         return out
     out["step"] = None
     return out
+
+
+# ── phase boundaries: end the session, resume from the folder ────────────────────────────────
+def handoff_rel(sid):
+    return os.path.join("handoff", f"session-{sid}.md")
+
+
+def resume_line(d):
+    return (f"Continue the imprimatur deck in {d.path}: run "
+            f"{shlex.quote(os.path.join(PLUGIN, 'bin', 'imprimatur'))} next --deck-dir {shlex.quote(d.path)} --resume "
+            "and follow it.")
+
+
+def fresh_session_words(adapter):
+    hw = (adapter or {}).get("how", {})
+    return hw.get("fresh_session") or ("end this session and start a new one in the same folder "
+                                       "(or use this agent's command that clears or compacts the conversation)")
+
+
+def boundary(d, sid, adapter=None):
+    """The boundary before step `sid`, when it has no hand-off yet; else None."""
+    b = BOUNDARIES.get(sid)
+    if not b or d.has(handoff_rel(sid)):
+        return None
+    return {"before": sid, "phase": b["phase"], "handoff": handoff_rel(sid), "carry": b.get("carry"),
+            "write": f"imprimatur next --deck-dir {shlex.quote(d.path)} --handoff [--note \"…\"]",
+            "fresh_session": fresh_session_words(adapter), "resume": resume_line(d)}
+
+
+def tracker(d):
+    """The slide tracker in one line per status: what a resumed session re-prints first."""
+    by = {}
+    for s in d.slides:
+        by.setdefault(s.get("status") or "?", []).append(f"{s.get('n'):02d}" if isinstance(s.get("n"), int)
+                                                          else str(s.get("n")))
+    return " · ".join(f"{k}: {', '.join(v)}" for k, v in sorted(by.items())) or "no slides yet"
+
+
+def gates_line(d):
+    out = []
+    names = []
+    for name in gates.GATES:
+        names += list(gates.MOTION_RUNS) if name == "motion" else [name]
+        if name == "deck":
+            names.append("ambition")
+    for name in names:
+        g = d.gate(name)
+        if g:
+            out.append(f"{name} {'pass' if g.get('pass') else 'FAIL'} {g.get('at', '')}".strip())
+    b = d.gate("blind")
+    if b:
+        out.append(f"blind {b.get('verdict')} r{b.get('round')}")
+    return " · ".join(out) or "none recorded"
+
+
+def reports_on_disk(d):
+    pats = ("audits/*.md", "blind/r*/report.md", "handoff/*.md", "annotations.json", "Input/source-*.md")
+    found = []
+    for p in pats:
+        found += sorted(os.path.relpath(f, d.path) for f in glob.glob(os.path.join(d.path, p)))
+    return [f for f in found if not os.path.basename(f).startswith("session-")]
+
+
+def write_handoff(deck, notes=()):
+    """handoff/session-<next step>.md from the folder plus the session's notes. Returns (path, text)."""
+    d = Deck(deck)
+    r = next_step(deck)
+    st = r["step"]
+    sid = st["id"] if st else "done"
+    b = BOUNDARIES.get(sid) or {}
+    title = st["title"] if st else "every step is done"
+    lines = [f"# Session hand-off — before step {sid} ({title})",
+             f"deck: {d.path}",
+             f"pack: {d.state.get('design_system') or '<unset>'} · runner: {d.runner} · motion: "
+             f"{'on' if d.motion else 'off'}",
+             f"done: {', '.join(r['done']) or 'nothing yet'}",
+             f"next: {sid} · {title}" + (f" — detail: {st['ref']}" if st else ""),
+             f"slides: {tracker(d)}",
+             f"gates: {gates_line(d)}"]
+    if b.get("carry"):
+        lines.append(f"carried by the folder: {b['carry']}")
+    open_ = list(r["drift"])
+    if st and st.get("failed"):
+        open_.append(f"BLOCKED: {st['failed']}")
+    if st and st.get("note"):
+        open_.append(st["note"])
+    try:
+        with open(os.path.join(d.path, "annotations.json"), encoding="utf-8") as f:
+            ann = json.load(f)
+        items = ann.get("annotations", ann) if isinstance(ann, dict) else ann
+        n_open = sum(1 for a in items if isinstance(a, dict) and a.get("status", "open") == "open")
+        if n_open:
+            open_.append(f"{n_open} review comment(s) open in annotations.json")
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    if open_:
+        lines.append("open:")
+        lines += [f"- {o}" for o in open_]
+    rep = reports_on_disk(d)
+    if rep:
+        lines.append("on disk: " + ", ".join(rep[:24]) + (" …" if len(rep) > 24 else ""))
+    notes = [" ".join(n.split()) for n in notes if n and n.strip()]
+    lines.append("notes from the session (what no file records):")
+    lines += [f"- {n}" for n in notes] or ["- none"]
+    lines.append(f"resume: {resume_line(d)}")
+    text = "\n".join(lines) + "\n"
+    if len(text.encode("utf-8")) > HANDOFF_MAX:
+        raise ValueError(f"the hand-off is {len(text.encode('utf-8'))} bytes (cap {HANDOFF_MAX}): "
+                         "shorten the notes — anything a file already records stays out")
+    rel = handoff_rel(sid)
+    p = os.path.join(d.path, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(text)
+    with gates._lock(d.path):
+        raw = _raw_state(d.path)
+        raw["next_action"] = f"resume at step {sid}: {rel}"
+        _save(d.path, raw)
+    return p, text
+
+
+def _raw_state(deck):
+    p = os.path.join(deck, gates.STATE)
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def latest_handoff(d, sid):
+    p = os.path.join(d.path, handoff_rel(sid))
+    if os.path.isfile(p):
+        return p
+    found = sorted(glob.glob(os.path.join(d.path, "handoff", "session-*.md")), key=os.path.getmtime)
+    return found[-1] if found else None
+
+
+def print_resume(r):
+    """A fresh session's first read: the hand-off, the tracker, the due step, and what to open."""
+    d = Deck(r["deck"])
+    st = r["step"]
+    p = latest_handoff(d, st["id"] if st else "done")
+    print("RESUME — a fresh session on a deck in progress. Read nothing from an earlier session; the "
+          "folder is the record.")
+    if p:
+        with open(p, encoding="utf-8") as f:
+            print(f"--- {os.path.relpath(p, d.path)} ---")
+            print(f.read().rstrip())
+            print("---")
+    else:
+        print("(no session hand-off on disk: the state and the files below are the whole record)")
+    print(f"tracker: {tracker(d)}")
+    print_human(r)
+    if st:
+        sec = "4" if st["id"] in ("4a", "4art", "4b") else st["id"]
+        print(f"  open:    {SKILL}/SKILL.md § {sec}, then the detail above; no other phase's reference")
 
 
 def print_human(r):
@@ -391,6 +715,11 @@ def print_human(r):
         print(f"  record:  imprimatur next --deck-dir {shlex.quote(r['deck'])} --record {st['record']}")
     if st.get("note"):
         print(f"  note:    {st['note']}")
+    b = r.get("boundary")
+    if b:
+        print(f"PHASE BOUNDARY — {b['phase']} is done. Before step {b['before']}: write the hand-off "
+              f"({b['write']}), then end this session: {b['fresh_session']}; the new session starts with: "
+              f"{b['resume']}  (nobody at the keyboard: write the hand-off and go on here)")
 
 
 def set_runner(deck, runner):
@@ -425,23 +754,54 @@ def main(argv=None):
     ap.add_argument("--deck-dir", default=os.environ.get("DECK") or ".")
     ap.add_argument("--set-runner", choices=RUNNERS)
     ap.add_argument("--record", choices=sorted(RECORDS))
+    ap.add_argument("--handoff", action="store_true",
+                    help="write handoff/session-<next step>.md for a fresh session to resume from")
+    ap.add_argument("--note", action="append", default=[],
+                    help="with --handoff: one thing the user said that no file records (repeatable)")
+    ap.add_argument("--resume", action="store_true",
+                    help="a fresh session's first command: the hand-off, the tracker and the due step")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     deck = os.path.abspath(os.path.expanduser(args.deck_dir))
     if not os.path.isdir(deck):
         print(f"imprimatur next: no such deck folder: {deck}", file=sys.stderr)
         return 2
+    if args.note and not args.handoff:
+        print("imprimatur next: --note goes with --handoff", file=sys.stderr)
+        return 2
     if args.set_runner:
         set_runner(deck, args.set_runner)
     if args.record:
         record_decision(deck, args.record)
     try:
+        if args.handoff:
+            try:
+                path, text = write_handoff(deck, args.note)
+            except ValueError as e:
+                print(f"imprimatur next: {e}", file=sys.stderr)
+                return 2
+            d = Deck(deck)
+            if args.json:
+                print(json.dumps({"handoff": path, "bytes": len(text.encode("utf-8")),
+                                  "resume": resume_line(d),
+                                  "fresh_session": fresh_session_words(adapter_here())}, ensure_ascii=False))
+            else:
+                print(f"hand-off written: {path} ({len(text.encode('utf-8'))} bytes)")
+                print(f"end this session: {fresh_session_words(adapter_here())}")
+                print(f"the new session starts with: {resume_line(d)}")
+            return 0
         r = next_step(deck)
     except gates.GateError as e:
         print(f"imprimatur next: {e}", file=sys.stderr)
         return 3
     if args.json:
+        if args.resume:
+            p = latest_handoff(Deck(deck), (r["step"] or {}).get("id", "done"))
+            r["resume"] = {"handoff": p, "text": open(p, encoding="utf-8").read() if p else None,
+                           "tracker": tracker(Deck(deck))}
         print(json.dumps(r, indent=2, ensure_ascii=False))
+    elif args.resume:
+        print_resume(r)
     else:
         print_human(r)
     return 0

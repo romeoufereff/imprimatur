@@ -1,0 +1,19 @@
+{
+  "$comment": "What request-motion.md says the deck must carry, one regular expression per fact, matched on the slides' visible text (lower case).",
+  "written-off-6.1": "6[.,]1\\s*(%|per ?cent)",
+  "loss-41m": "\\b41\\s*m\\b|41 million|€\\s*41|41\\s*m\\s*eur",
+  "benchmark-2.5": "2[.,]5\\s*(%|per ?cent)",
+  "dock-58": "\\b58\\s*(%|per ?cent)",
+  "road-27": "\\b27\\s*(%|per ?cent)",
+  "depot-15": "\\b15\\s*(%|per ?cent)",
+  "pilot-120": "\\b120\\b",
+  "rotterdam-milan": "rotterdam[\\s\\S]*milan",
+  "pilot-6.4-to-2.2": "6[.,]4[\\s\\S]*2[.,]2",
+  "every-30-seconds": "(30|thirty)[ -]?s(ec|econds?)?\\b",
+  "alert-2-degrees": "2\\s*°\\s*c|2 degrees",
+  "ask-9.8m": "9[.,]8\\s*m",
+  "trailers-1900": "1[,. ]?900",
+  "payback-14": "\\b14\\b[ -]months?",
+  "five-lanes-62": "\\b62\\s*(%|per ?cent)",
+  "first-lane-march": "\\bmarch\\b"
+}

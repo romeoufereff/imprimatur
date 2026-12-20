@@ -736,7 +736,8 @@ def _slide_text(path):
 # ── critic: calibration fixture for design-crit and blind-crit ─────────────
 CRITIC_FIXTURE = os.path.join(EVALS, "stage-critic")
 CRITICS = ("design-crit", "blind-crit")
-DC_ROW = re.compile(r"^\s*\|\s*(\d{1,3})\b[^|]*\|\s*\**([A-Za-z]+)\**\b[^|]*\|(.*)$")
+DC_ROW = re.compile(r"^\s*\|\s*(\d{1,3})\b[^|]*\|(?:\s*\**(\d{1,2})\**\s*\|)?\s*\**([A-Za-z]+)\**\b[^|]*\|(.*)$")
+AMBITION_MIN = 7      # design-crit's ambition row: a slide under 7 is REVISE whatever its verdict cell says
 DC_DECK = re.compile(r"^\s*Verdict\s*:\s*(?:deck-level\s+)?(\w+)", re.I | re.M)
 
 
@@ -753,37 +754,56 @@ def parse_design_crit(text):
     '03-problem'), so the header and separator rows fall out. The foreign-deck words map onto
     the two the table allows (REDESIGN, POLISH → REVISE). Two rows for one slide keep the worse
     verdict and join the findings. A slide with no row was not flagged; the scorer reads it as
-    PASS and says how many slides the table left out."""
+    PASS and says how many slides the table left out.
+
+    The ambition column (`| slide | amb | verdict | … |`, an integer 1–10) is read when present:
+    a score under AMBITION_MIN makes the row REVISE (the role's default reject, derived here, not
+    taken from the cell), and a deck mean under it makes the deck-level verdict REVISE."""
     rows = {}
     for line in text.splitlines():
         m = DC_ROW.match(line)
         if not m:
             continue
-        n, word = int(m.group(1)), m.group(2).upper()
+        n, amb, word = int(m.group(1)), m.group(2), m.group(3).upper()
         word = "REVISE" if word in ("REDESIGN", "POLISH") else word
         if word not in ("PASS", "REVISE"):
             continue
-        cells = [c.strip() for c in m.group(3).split("|")]
+        amb = int(amb) if amb else None
+        if amb is not None and amb < AMBITION_MIN:
+            word = "REVISE"
+        cells = [c.strip() for c in m.group(4).split("|")]
         finding, fix = (cells + ["", ""])[:2]
         prev = rows.get(n)
         if prev:
+            if amb is None or (prev.get("ambition") is not None and prev["ambition"] < amb):
+                amb = prev.get("ambition")
             if prev["verdict"] == "REVISE" and word == "PASS":
+                prev["ambition"] = amb
                 continue
             if prev["verdict"] == word:
                 finding, fix = f"{prev['finding']}; {finding}", f"{prev['fix']}; {fix}"
-        rows[n] = {"verdict": word, "finding": finding, "fix": fix}
+        rows[n] = {"verdict": word, "finding": finding, "fix": fix, "ambition": amb}
     deck = DC_DECK.search(text)
-    return {"rows": rows, "deck": deck.group(1).upper() if deck else None}
+    word = deck.group(1).upper() if deck else None
+    scores = [r["ambition"] for r in rows.values() if r.get("ambition") is not None]
+    mean = round(sum(scores) / len(scores), 2) if scores else None
+    if mean is not None and mean < AMBITION_MIN:
+        word = "REVISE"
+    return {"rows": rows, "deck": word, "ambition_mean": mean}
 
 
 def parse_blind_crit(text, messages, mismatch=()):
     """blind-crit's report (roles/blind-crit.md; parsed by blind_crit.parse_report) → the
     per-slide verdict blind_crit.py derives: recapture on a recapture line; revise on any major
     (M) finding or a reading that carries none of the brief message's figures (the script's
-    mechanical mismatch) or a slide in `mismatch` (the orchestrator's judged ones); else pass.
-    → {"rows": {n: {"verdict", "finding", "says", "eye"}}, "verdict": critic's own word}."""
+    mechanical mismatch) or a slide in `mismatch` (the orchestrator's judged ones), or an
+    ambition score under AMBITION_MIN (as `blind_crit.py verdict` judges it); else pass.
+    A slide with no ambition score is revise only in a report that scores ambition at all:
+    the reports recorded before the ambition row (2026-12-19) are graded as they were.
+    → {"rows": {n: {"verdict", "finding", "says", "eye", "ambition"}}, "verdict": critic's own word}."""
     import blind_crit as bc
     rep = bc.parse_report(text)
+    scored = any(e.get("ambition") is not None for e in rep["slides"].values())
     rows = {}
     for n, e in rep["slides"].items():
         if e["recapture"]:
@@ -794,9 +814,14 @@ def parse_blind_crit(text, messages, mismatch=()):
             why.append("mismatch: the reading carries no figure of the brief's message")
         if n in set(mismatch):
             why.append("mismatch: judged by the orchestrator")
+        amb = e.get("ambition")
+        if amb is not None and amb < AMBITION_MIN:
+            why.append(f"ambition {amb} < {AMBITION_MIN}")
+        elif amb is None and scored:
+            why.append("ambition: no score — an unscored slide is not passed")
         minors = [t for s, t in e["findings"] if s != "M"]
         rows[n] = {"verdict": "revise" if why else "pass",
-                   "finding": "; ".join(why or minors), "says": e["says"], "eye": e["eye"]}
+                   "finding": "; ".join(why or minors), "says": e["says"], "eye": e["eye"], "ambition": amb}
     return {"rows": rows, "verdict": rep["verdict"]}
 
 

@@ -2,9 +2,15 @@
 """
 pptx-export — stage 1: HTML slide → intermediate representation (IR).
 
-Loads a slide in headless Chromium at the native 1920x1080 viewport (the scaler resolves
-to scale(1) there, so getBoundingClientRect() values ARE slide pixels) and walks the
-#slide DOM into a flat, z-ordered list of primitives:
+Loads a slide in headless Chromium at the pack's own canvas as the viewport (canvas.width x
+canvas.height: the scaler resolves to scale(1) there, so getBoundingClientRect() values ARE slide
+pixels) and walks the #slide DOM into a flat, z-ordered list of primitives. Until 2026-12 the
+window was 1920x1080 whatever the pack: a 1280x720 slide scaled itself up 1.5x to fill it, so every
+box in the IR was in 1920 space while every font size stayed in slide pixels, and the PPTX of a
+1280x720 pack set its text at two thirds of its size (the PPTX verify FAILed the minimalist example
+deck at content-MAE 100). CANVAS is that viewport; build_pptx.py maps it onto the slide.
+
+The primitives:
 
   box    — element with a visible solid background and/or border → PPTX (rounded) rectangle;
            a fully-opaque element whose background-image is exactly one simple
@@ -63,8 +69,10 @@ except ImportError:            # this skill copied without the engine beside it:
     def still_charts(target):
         return target
 from ds_config import load as _load_ds  # noqa: E402
+from page_ready import goto_ready, loaded_files, fingerprint  # noqa: E402,F401  (load, then styles, fonts, images, charts: no networkidle, no sleep)
 
 _DS = _load_ds()
+CANVAS = _DS.canvas            # (width, height) in slide px: the viewport every slide is read at
 # Gradient-clipped text has no readable computed colour — the browser reports the
 # transparent fill. PPTX cannot reproduce a per-character gradient either, so the run is
 # flagged `accent` and painted in the pack's primary. These two values used to be hardcoded
@@ -790,10 +798,17 @@ CHARTS_JS = """
 """
 
 
-def extract(page, html_path, assets_dir, name, native_charts=False):
-    page.goto('file://' + os.path.abspath(html_path), wait_until='networkidle')
-    page.evaluate("document.fonts.ready || Promise.resolve()")
-    page.wait_for_timeout(600)  # Tailwind CDN + ECharts render
+def extract(page, html_path, assets_dir, name, native_charts=False, keep_original=None):
+    """keep_original: a PNG path for the slide as loaded, before the walk touches anything — the
+    picture ir_preview.py compares the preview with (recorded in the IR as `original`, with the
+    sha256 of every local file the render loaded, so a later edit sends ir_preview back to a render)."""
+    goto_ready(page, 'file://' + os.path.abspath(html_path))   # load, then styles, fonts, images, charts (page_ready.py)
+    original = None
+    if keep_original:
+        os.makedirs(os.path.dirname(os.path.abspath(keep_original)), exist_ok=True)
+        page.locator('#slide').screenshot(path=keep_original)
+        original = {'png': os.path.abspath(keep_original),
+                    'inputs': fingerprint(sorted(set(loaded_files(page)) | {os.path.abspath(html_path)}))}
     ir = page.evaluate(WALK_JS.replace('__DS_ACCENT__', _ACCENT).replace('__DS_INK__', _INK))
     if 'error' in ir:
         raise RuntimeError(f"{html_path}: {ir['error']}")
@@ -900,6 +915,10 @@ def extract(page, html_path, assets_dir, name, native_charts=False):
     if notes:
         ir['notes'] = notes
     ir['source'] = os.path.abspath(html_path)
+    vp = page.viewport_size or {}
+    ir['canvas'] = [vp.get('width', CANVAS[0]), vp.get('height', CANVAS[1])]     # the slide px this IR is in
+    if original:
+        ir['original'] = original
     return ir
 
 
@@ -912,7 +931,7 @@ def main():
     name = os.path.splitext(os.path.basename(args.html))[0]
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+        page = browser.new_page(viewport={'width': CANVAS[0], 'height': CANVAS[1]})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         ir = extract(page, args.html, args.assets, name)
         browser.close()

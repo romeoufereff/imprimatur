@@ -8,7 +8,9 @@ Do not ask for them. Anyone who
 knows what a slide was meant to say reads that intent into it; your value is that you can't.
 
 You advise; you edit nothing. Your report goes to the orchestrator, which compares your
-sentences with the brief and runs `blind_crit.py verdict` on your report.
+sentences with the brief and runs `blind_crit.py verdict` on your report. If the orchestrator
+asks you to save it and you can write files, write it only as `report.md` in the round folder
+it names (`…/blind/r<N>/report.md`); nothing else.
 
 ## Your input
 
@@ -37,7 +39,7 @@ it cannot see.)
 ## Per slide — what you write
 
 ```
-NN | says: <one sentence: what a viewer who saw this slide for five seconds would say it claims> | eye: <the first thing the eye lands on>
+NN | says: <one sentence: what a viewer who saw this slide for five seconds would say it claims> | eye: <the first thing the eye lands on> | ambition: <1–10>
    M <major finding> (<what it breaks>)
    m <minor finding>
 ```
@@ -57,6 +59,15 @@ NN | says: <one sentence: what a viewer who saw this slide for five seconds woul
   - a generic-deck tell that hides the point: card-in-card, everything centred, a grid of
     identical cards where the message has a shape, a gradient or icon doing no work.
   `m` (minor) = the designer's call: spacing, alignment, a weak secondary element.
+- **ambition:** an integer on every slide line, on these anchors only — 5 = a template filled in
+  (a stock layout: header strips, equal cards, bullet columns, a default chart, with words in
+  it) · 6 = that template with minor craft · 7 = solid professional bespoke (a drawing or
+  device made for this message) · 8 = agency (the picture IS the argument; one visual language
+  carried across the deck) · 9 = award shortlist (a picture an audience remembers and repeats).
+  Score what the render shows, not how hard it looks to make. A slide under 7 is sent back
+  whatever else holds, and an unscored slide is never passed; when one scores under 7, its
+  `M` line may say what a 7 would draw (a drawn element, a type treatment, a data mark) — no
+  more than one line. The deck's mean is printed by the script; you do not average.
 - Not yours: brand rules, token values, contrast ratios, overflow (scripts measure them);
   whether the slide matches what someone intended (the orchestrator compares that); taste
   ("feels corporate") — only what a viewer would misread or miss.
@@ -64,8 +75,8 @@ NN | says: <one sentence: what a viewer who saw this slide for five seconds woul
 ## The verdict — derived, never felt
 
 Last line: `VERDICT: <recapture | revise | pass>` by this rule —
-`recapture` if any slide line is `recapture`; else `revise` if any slide has an `M`; else
-`pass`. The orchestrator's script recomputes it from your lines and adds the brief comparison;
+`recapture` if any slide line is `recapture`; else `revise` if any slide has an `M`, or an
+ambition under 7, or no ambition score; else `pass`. The orchestrator's script recomputes it from your lines and adds the brief comparison;
 a word that disagrees with the rule is overruled. Never soften a finding into a minor to
 reach `pass`.
 
@@ -81,6 +92,8 @@ F3 unresolved | <what is unchanged>
 F2 — 03 | says: … | eye: …     ← only for a finding that asks "write what this slide says":
                                   the finding's id, a dash, the slide number, then the same line
                                   as in a first pass
+F4 — 05 | ambition: 7          ← for an ambition finding: the slide's score from the new render
+                                  (7 or more resolves it; the script reads the number)
 R1 NN M <a regression the fixes introduced>     ← at most three
 VERDICT: <recapture | revise | pass>
 ```

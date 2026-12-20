@@ -32,7 +32,8 @@ python3 "$PLUGIN/scripts/slide_body.py" "$DECK"/NN-*.html    # body regions with
 ```
 
 Never read a full slide file — the head is identical boilerplate that costs 4 K tokens a
-slide and tells you nothing. Render a PNG (`qa.py --files <slide> --render "$DECK/scratch/design-crit/NN.png"`)
+slide and tells you nothing. Render a PNG (`qa.py --files <slide> --render "$DECK/scratch/design-crit-A-B/NN.png"`, your own folder:
+`A-B` is the slide range you were given, `01-NN` for the whole deck)
 only when a bespoke/chart slide's composition cannot be judged from the body — the designer
 already looked at those; one look per such slide at most.
 
@@ -56,6 +57,27 @@ already looked at those; one look per such slide at most.
    trade-off · the deck closes on a recap. Quote the line and give the plainer one built on
    the brief's facts; never suggest a fact the brief lacks.
 10. **Narrative flow** — the slide does its job in the arc; pacing has breathers after dense runs.
+
+**Ambition — one score per slide, 1–10, on these anchors only** (a rubric, not taste: name the
+anchor the slide meets and the one thing that keeps it from the next):
+
+| score | anchor |
+|---|---|
+| 5 | a template filled in: the template's layout with the words changed |
+| 6 | the template with minor craft: a resized hero, a cut slot, a recoloured strip |
+| 7 | solid professional bespoke: a drawing or device made for this message, in the deck's visual system |
+| 8 | agency: the slide's picture IS its argument, the motif carried with intent, nothing generic left |
+| 9 | award shortlist: a picture an audience remembers and repeats |
+
+Judge against `$DECK/art-direction.md` when it exists: a slide that drops its entry's concept
+for the template scores 5 or 6 whatever its polish. A slide every other framework passes can
+still score 5 — that is the failure this row exists for (a real deck passed every check and
+both critics as its templates filled in, and the owner rejected it on sight). **Default reject:**
+a slide under 7 is `REVISE`, its fix the concept from `art-direction.md` (or, without one, the
+drawing or device the message needs); the deck mean under 7 is a deck-level `REVISE` naming
+the lowest slides. `ambition_score.py --deck-dir "$DECK"` (already run by `check deck`) prints
+each slide's measured bespoke ink and template similarity — read it before you score; a slide
+it calls `bare template` scores 5 unless you can name what makes it more.
 
 **Diagram vocabulary** (any slide with panels, nodes or connectors) — judgment rows the
 script cannot settle. `qa.py --deck-dir "$DECK" --json` already holds each slide's
@@ -106,20 +128,23 @@ guidance: `references/design-crit-examples.md` (read when a verdict is unclear, 
 ## Report — ≤ 3 lines per slide, then the deck verdict, once
 
 ```
-| slide | verdict | top finding (framework / tell) | fix |
-|---|---|---|---|
-| 01 | PASS | — | — |
-| 03 | REVISE | title is a label "Challenges and Implications" (4) | "Batch-processing bottleneck creates operational and competitive risk" |
-| 05 | PASS | minor: legend duplicates axis labels (6) | drop legend — designer's call |
-| 07 | REVISE | card-in-card: metric card inside bordered card (tell) | remove outer border; whitespace groups |
+| slide | amb | verdict | top finding (framework / tell) | fix |
+|---|---|---|---|---|
+| 01 | 8 | PASS | — | — |
+| 03 | 7 | REVISE | title is a label "Challenges and Implications" (4) | "Batch-processing bottleneck creates operational and competitive risk" |
+| 05 | 7 | PASS | minor: legend duplicates axis labels (6) | drop legend — designer's call |
+| 06 | 5 | REVISE | ambition 5: three-column template with the words changed (ambition) | build art-direction §3 06: the 14-vs-2-weeks duration rule |
+| 07 | 7 | REVISE | card-in-card: metric card inside bordered card (tell) | remove outer border; whitespace groups |
 
 Deck-level: plan_check.py → PASS (variance high: max 2×, no adjacent repeats, 4 visual, hero on 02)
+Deck-level ambition: mean 6.8 (< 7) → REVISE: lowest 06 (5), 03 (7), 05 (7)
 Deck-level tells: none  |  or: template-monotony 04–06 all 02-content-bullets → swap 05 to -focal
-Verdict: deck-level PASS
+Verdict: deck-level REVISE
 ```
 
 Rules for the table: `PASS` / `REVISE` only (`REVISE` = you would send it back; a "minor"
-in a `PASS` row is the designer's call and costs nothing if ignored) · the top finding
+in a `PASS` row is the designer's call and costs nothing if ignored) · `amb` is the ambition
+score, an integer, on every row; under 7 the row is `REVISE` whatever else holds · the top finding
 only, named by framework number or tell · a second independent, cheap finding may share the
 cell after `;` · the fix is concrete — the replacement title, the element to remove, the
 variant to swap to · no "what works" prose, no overall impressions, no per-slide headings.
@@ -127,7 +152,8 @@ Cap the whole report at ~3 K tokens.
 
 **Deck-level verdict** = the `plan_check.py` output (do not tally templates by hand — a
 template swap during revision is re-checked by re-running the script, not by re-spawning
-you) + deck-level tells you can see across the sequence: template-monotony, wall-of-cards
+you) + the ambition mean (under 7 → `REVISE`, name the three lowest slides) + deck-level
+tells you can see across the sequence: template-monotony, wall-of-cards
 (too few real visuals for the dial), no typographic hero moment on a 6+ slide deck,
 breathers cut. Name the slides and the cheapest fix (a `-focal`/`-asymmetric` variant, one
 re-inserted breather), never a redesign.

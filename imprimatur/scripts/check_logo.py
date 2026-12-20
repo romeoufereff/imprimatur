@@ -40,6 +40,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 from ds_config import load  # noqa: E402
 
 DEFAULT_SELECTOR = "svg.logo, #logo, [data-logo]"
@@ -112,8 +113,7 @@ def _template_metrics(page, ds, stem, selector):
         try:
             tpage = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
             still_charts(tpage)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
-            tpage.goto("file://" + os.path.abspath(path), wait_until="networkidle")
-            tpage.wait_for_timeout(250)
+            goto_ready(tpage, "file://" + os.path.abspath(path))
             ref = tpage.evaluate(MEASURE_JS, selector)
         except Exception as e:
             ref = {"error": str(e)}
@@ -179,8 +179,7 @@ def main():
         page = browser.new_page(viewport={"width": cw, "height": ch})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
-            page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
-            page.wait_for_timeout(300)
+            goto_ready(page, "file://" + os.path.abspath(f))
             findings, info = analyze_page(page, ds, os.path.basename(f))
             if findings is None:
                 print(f"{os.path.basename(f)}: skipped ({info})")

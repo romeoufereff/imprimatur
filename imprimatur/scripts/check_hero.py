@@ -41,6 +41,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
+from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts: no networkidle, no sleep)
 from check_gradient import _lum, _ratio  # noqa: E402  (one luminance and ratio for every sampler)
 
 DEFAULT_MAX_BYTES = 400_000
@@ -228,9 +229,7 @@ def main():
         page = b.new_page(viewport={"width": cw, "height": ch})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
-            page.goto("file://" + os.path.abspath(f), wait_until="networkidle")
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(400)
+            goto_ready(page, "file://" + os.path.abspath(f))
             fs, info = analyze_page(page, ds)
             fs = fs if fs is not None else [f"error: {info.get('error')}"]
             total += len(fs)

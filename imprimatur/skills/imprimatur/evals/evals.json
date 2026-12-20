@@ -183,7 +183,7 @@
       "estimated_slides": 10,
       "cost_tracking": {
         "expected_designer_spawns": 2,
-        "note": "10 slides = two parallel chunks of 5 (chunks are always ≤ 5 slides). Record per-agent turns, ctx peak and minutes as the small-deck baseline for comparison against eval 11's larger run."
+        "note": "10 slides = four or more parallel chunks (≤ 3 slides each, a bespoke, chart or pipeline slide alone). Record per-agent turns, ctx peak and minutes as the small-deck baseline for comparison against eval 11's larger run."
       },
       "files": []
     },
@@ -205,7 +205,7 @@
       "estimated_slides": 7,
       "cost_tracking": {
         "expected_designer_spawns": 2,
-        "note": "Two parallel chunks (≤ 5 slides each)."
+        "note": "Parallel chunks of ≤ 3 slides (a visual slide alone)."
       },
       "files": []
     },
@@ -228,7 +228,7 @@
       "estimated_slides": 8,
       "cost_tracking": {
         "expected_designer_spawns": 2,
-        "note": "Two parallel chunks (≤ 5 slides each)."
+        "note": "Parallel chunks of ≤ 3 slides (a visual slide alone)."
       },
       "files": []
     },
@@ -236,9 +236,9 @@
       "id": 11,
       "tier": "acceptance",
       "name": "large-deck-chunked-designer",
-      "description": "20-slide Executive Readout — the acceptance eval that exercises §4 at scale: four parallel ≤ 5-slide chunks against a pre-locked design plan, where cross-chunk consistency comes from design-decisions.md + plan_check.py rather than agent memory",
+      "description": "20-slide Executive Readout — the acceptance eval that exercises §4 at scale: parallel ≤ 3-slide chunks (a visual slide alone) against a pre-locked design plan, where cross-chunk consistency comes from design-decisions.md + plan_check.py rather than agent memory",
       "prompt": "We need an Executive Readout for a data platform modernization program at a large retail client (fictional: 'Norstrand Retail'). Audience is C-suite plus a steering committee. 20 slides covering: situation, proposed solution, architecture, a phased rollout across 4 workstreams, risk mitigation, investment breakdown, a 12-month timeline, governance model, and closing with decisions and an ask. High variance — this needs real visual rhythm across 20 slides, not a wall of cards.",
-      "expected_output": "A complete 20-slide on-brand deck. Phase 4 runs as four designer-agent spawns (≤ 5 slides each) launched in the same turn with run_in_background: true, after the orchestrator's design plan passed plan_check.py.",
+      "expected_output": "A complete 20-slide on-brand deck. Phase 4 runs as one designer-agent spawn per ≤ 3-slide chunk (a bespoke, chart or pipeline slide alone) launched in the same turn with run_in_background: true, after the orchestrator's design plan passed plan_check.py.",
       "acceptance_criteria": [
         "All 20 slides generated successfully",
         "design-decisions.md shows entries spanning the full deck, not just the last chunk — confirms cross-chunk continuity held",

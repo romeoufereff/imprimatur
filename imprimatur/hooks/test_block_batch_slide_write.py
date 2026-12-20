@@ -160,6 +160,22 @@ CASES = [
      "python3 -c \"import pathlib; [pathlib.Path(p).write_text('') for p in range(3)]\""),
     (BLOCK, "no .html path, but a loop calling new_slide.py (checked before the early exit)",
      'for n in 1 2; do python3 scripts/new_slide.py --deck-dir "/d" --template t --n $n --slug s; done'),
+
+    # 2026-12: a role saving its report with a heredoc — the report's text names slides
+    # ("01-cover.html -> PASS", "for the deck in one line"); it is data, not a slide write.
+    (ALLOW, "report heredoc into audits/design-crit.md naming slides",
+     "cat > audits/design-crit.md <<'EOF'\n| 01 | 01-cover.html -> PASS | title for the deck in one line |\n"
+     "| 02 | moved 02-plan.html > 03-ask.html |\nEOF"),
+    (ALLOW, "report heredoc teed into blind/r2/report.md",
+     "tee blind/r2/report.md <<'EOF'\n01-cover.html -> the eye lands on the title\nEOF"),
+    (ALLOW, "report heredoc into motion/motion-crit.md",
+     "cat >> motion/motion-crit.md <<EOF\nfor each slide in order: 04-plan.html > 05-ask.html\nEOF"),
+    (BLOCK, "report heredoc, then a cp onto a slide path (the rest is still checked)",
+     "cat > audits/brand-audit.md <<'EOF'\nok\nEOF\ncp draft.html 04-solution.html"),
+    (BLOCK, "heredoc into a non-report .md that names slides with arrows (unchanged)",
+     "cat > notes.md <<'EOF'\n01-cover.html -> 02-x.html\nEOF"),
+    (BLOCK, "heredoc into a slide file under audits/ is no report",
+     "cat > audits/03-problem.html <<'EOF'\n<html>…</html>\nEOF"),
 ]
 
 

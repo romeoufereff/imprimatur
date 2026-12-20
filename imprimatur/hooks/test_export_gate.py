@@ -121,6 +121,11 @@ def main():
     code, err = run_hook(f'python3 pdf_renderer.py 01-cover.html --output "{d}/01.pdf"')
     check("pdf_renderer.py gated via --output", 2, code, err)
 
+    # 11b. The video export names the deck as its first argument (H11, 2026-12).
+    d = deck("via-export-video")
+    code, err = run_hook(f'python3 export_video.py "{d}" --fps 30')
+    check("export_video.py gated via its deck argument", 2, code, err)
+
     # 12. An --output whose parent is a reviewed deck must still be allowed through.
     d = deck("reviewed", state={"review": {"offered": True}})
     make_ready(d, review=False)
