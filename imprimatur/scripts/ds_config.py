@@ -79,6 +79,7 @@ MOTION_DEFAULTS = {
     "blur": "subtle",             # how much defocus the brand allows: none · subtle (≈ 40 %) · full
     "focusPull": "on",            # off: a director's focus-pull becomes a settle on the focal element (no whole-slide defocus)
     "coverDepth": False,          # true: the cover / closing depth layers drift (idle depth-drift, choreograph.depth_idle; forge depth_layers.py)
+    "ambient": "none",            # living bookends (A7): none · subtle (two slow periods, then still) · full (until the slide is left) — choreograph.ambient_idle
     "transition": {"type": "crossfade", "durationMs": 450},   # crossfade | push | zoom-through | none
     "gsapUrl": "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js",
     "roleSelectors": {},

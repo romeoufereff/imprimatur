@@ -395,7 +395,7 @@ TURN_SWEEPS_JS = _with_els(r"""
   const out = [];
   (m.spec.beats || []).forEach(b => {
     if (b.effect !== 'turn' || typeof b.via !== 'number') return;
-    elsOf(b.sel).filter(Boolean).forEach(el => {
+    elsOf(b.sel, b._els).filter(Boolean).forEach(el => {
       const r0 = el.style.rotate, o0 = el.style.transformOrigin, rs = [];
       if (typeof b.origin === 'string') el.style.transformOrigin = b.origin;
       [+b.fromDeg || 0, 0, b.via].forEach(a => { el.style.rotate = a + 'deg'; rs.push(el.getBoundingClientRect()); });
@@ -443,7 +443,8 @@ MORPH_ZONES_JS = _with_els(r"""
 TEXT_BOXES_JS = r"""
 () => {
   const root = document.getElementById('slide'); if (!root) return {};
-  const pathOf = el => { const p = []; for (let e = el; e && e !== root; e = e.parentElement) p.unshift([...e.parentElement.children].indexOf(e) + 1); return p.join('.'); };
+  // (a travel's born token is a sibling the resting slide does not have: left out of the path, or every later text reads one place off)
+  const pathOf = el => { const p = []; for (let e = el; e && e !== root; e = e.parentElement) p.unshift([...e.parentElement.children].filter(c => !c.hasAttribute('data-motion-token')).indexOf(e) + 1); return p.join('.'); };
   const blockOf = el => {
     for (let e = el; e && e !== root; e = e.parentElement) {
       if (e.ownerSVGElement || e.tagName.toLowerCase() === 'svg') { if (e.tagName.toLowerCase() === 'text') return e; continue; }
@@ -556,6 +557,23 @@ TARGETS_JS = _with_els(r"""
 
                  x: Math.min(...boxes.map(r => r.left)) - hw, y: Math.min(...boxes.map(r => r.top)) - hh,
                  x2: Math.max(...boxes.map(r => r.right)) + hw, y2: Math.max(...boxes.map(r => r.bottom)) + hh, walls});
+  });
+  // (A8) a deeper lap (`repeat-deeper`: a born token whose route is drawn toward its hub by `inset`) is a
+  // pass over what the first lap already met: what it crosses changes because of it, while it runs —
+  // its zone is the inset route's box, padded by the token, its window the lap's own span
+  (m.spec.beats || []).forEach(b => {
+    const k = +b.inset;
+    if (b.effect !== 'travel' || b.token || !(k > 0 && k < 1)) return;
+    const wps = (b._wps || (b.waypoints || []).map(w => elsOf(w)[0])).filter(Boolean), src = (b._els || elsOf(b.sel))[0];
+    const pts = wps.concat(src ? [src] : []).map(e => { const r = e.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, h: Math.max(r.width, r.height) / 2}; });
+    if (!pts.length) return;
+    const hx = pts.reduce((s, p) => s + p.x, 0) / pts.length, hy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const ins = pts.map(p => ({x: hx + (p.x - hx) * k, y: hy + (p.y - hy) * k})), pad = Math.max(...pts.map(p => p.h)) + 4;
+    const via = (b.via || []).map(Number), stops = (b.waypoints || []).filter((_, i) => via.indexOf(i) < 0).length;
+    const legs = Array.isArray(b.legS) ? b.legS.reduce((s, x) => s + (+x || 0), 0) : (b.waypoints || []).length * Math.max(0.25, +b.leg || 0.55) * 1.6;
+    tokens.push({id: b.id, at: +b.at || 0, end: (+b.at || 0) + 0.4 + legs + stops * Math.max(0, +b.dwell || 0.3) + 0.4 + 0.5,   // (birth, the legs and dwells, the token's 0.4 s fade over what it last passed)
+                 x: Math.min(...ins.map(p => p.x)) - pad, y: Math.min(...ins.map(p => p.y)) - pad,
+                 x2: Math.max(...ins.map(p => p.x)) + pad, y2: Math.max(...ins.map(p => p.y)) + pad, walls: []});
   });
   return {targets: out, duration: m.tl ? m.tl.duration() : null, file: m.spec.file, orphans, tokens};
 }
@@ -1843,7 +1861,7 @@ class HookViewer:
 # of a text element (a Range rectangle), the border box of anything else — how much of it shows
 # (opacity down the ancestor chain) and whether it is hidden.
 CARRY_EL_JS = r"""
-() => { const root = document.getElementById('slide'); if (!root) return [];
+(other) => { const root = document.getElementById('slide'); if (!root) return [];
   const pick = el => { if (!el) return null; let n = el, op = 1; const cs0 = getComputedStyle(el);
     while (n && n.nodeType === 1) { op *= parseFloat(getComputedStyle(n).opacity); n = n.parentElement; }
     let r = el.getBoundingClientRect(), text = false; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const tn = []; let t;
@@ -1855,7 +1873,7 @@ CARRY_EL_JS = r"""
       const cp = cs0.clipPath || '', mm = /^inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px ([-\d.]+)px/.exec(cp), q = mm ? mm.slice(1).map(parseFloat) : [0, 0, 0, 0];
       const kk = root.getBoundingClientRect().width / (root.offsetWidth || 1920) || 1;
       const x = b.left + q[3] * kk, y = b.top + q[0] * kk, w = Math.max(0, b.width - (q[1] + q[3]) * kk), h = Math.max(0, b.height - (q[0] + q[2]) * kk);
-      return { x, y, w, h, op, vis: cs0.visibility !== 'hidden' && cs0.display !== 'none', text: false, morph: true, words: '', bx: x, by: y, bw: w, bh: h };
+      return { x, y, w, h, op, vis: cs0.visibility !== 'hidden' && cs0.display !== 'none', text: false, morph: true, cross: el.hasAttribute('data-motion-cross'), words: '', bx: x, by: y, bw: w, bh: h };
     }
     return { x: r.left, y: r.top, w: r.width, h: r.height, op, vis: cs0.visibility !== 'hidden' && cs0.display !== 'none', text,
              words: text ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) : '', bx: b.left, by: b.top, bw: b.width, bh: b.height, own: own(el, b) }; };
@@ -1867,17 +1885,22 @@ CARRY_EL_JS = r"""
     const q = n.getBoundingClientRect(); return q.left <= b.left + 0.5 && q.top <= b.top + 0.5 && q.right >= b.right - 0.5 && q.bottom >= b.bottom - 0.5; });
   const k = root.getBoundingClientRect().width / (root.offsetWidth || 1920) || 1;
   const ids = new Set([...root.querySelectorAll('[data-carry]')].map(e => e.getAttribute('data-carry')));
+  // (A9, 2026-12-20) only the marks this cut carries: a slide may hold the mark of its NEXT pair (or of a refused one),
+  // which is no element of this cut and was reported CARRIED ELEMENT LOST. A spec with no tables keeps every mark.
+  try { const sp = JSON.parse(document.getElementById('imprimatur-motion-spec').textContent), c = sp.carry || {}, nx = sp.carryNext || {};
+    if (other && (c.move || nx.move)) { const mine = new Set([...(c.from === other ? c.move || [] : []), ...(nx.to === other ? nx.move || [] : [])].map(m => m.id));
+      [...ids].forEach(i => { if (!mine.has(i)) ids.delete(i); }); } } catch (e) {}
   [...root.querySelectorAll('[data-motion-standin]')].forEach(e => { if (e.getAttribute('data-motion-standin')) ids.add(e.getAttribute('data-motion-standin')); });
   return [...ids].map(id => ({ id, k, orig: pick(root.querySelector('[data-carry="' + id + '"]')), clone: pick(root.querySelector('[data-motion-standin="' + id + '"]')) }));
 }
 """
 
 
-def _carried(frame, st):
+def _carried(frame, st, other=None):
     """{id: the one of {stand-in, original} that is on show on this stage} in viewer coordinates
     (`k`: screen px per slide px), each with `which` and its opacity through the stage."""
     try:
-        els = frame.evaluate(CARRY_EL_JS) or []
+        els = frame.evaluate(CARRY_EL_JS, other) or []
     except Exception:
         return {}
     ks = st["w"] / float(VIEW[0]) if st["w"] else 1.0
@@ -1945,7 +1968,13 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
         # a morph (H8): the BOX is what continues through the cut — its border box against the box of the element
         # left; its content does not (the old one leaves with its stage, the new one is wiped in): no pixel check
         morph = any((v or {}).get("morph") for _t, v in seen) or bool((b1 or {}).get("morph"))
-        row["morph"] = morph
+        # a resize (A9): the same box, but the layout left is in it at the swap and it settles like any carry — judged as one
+        cross = any((v or {}).get("cross") for _t, v in seen) or bool((b1 or {}).get("cross"))
+        row["morph"], row["cross"] = morph, cross
+        if morph:           # (the box is what travels: the element, once it takes over, is followed by its border box too)
+            seen = [(t, dict(v, x=v["bx"], y=v["by"], w=v["bw"], h=v["bh"])) for t, v in seen]
+            last = seen[-1][1]
+            row["rest"] = [round(last["x"], 2), round(last["y"], 2)]
         if morph and b0 and b1:
             b0 = dict(b0, x=b0["bx"], y=b0["by"], w=b0["bw"], h=b0["bh"])
         if b0 and b1:
@@ -2021,7 +2050,7 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
             if row["box_jump_px"] >= JUMP_PX:
                 findings.append({"kind": "CARRIED ELEMENT JUMPS", "el": name, "t": ms / 1000.0,
                                  "detail": f"its box moves {row['box_jump_px']} px between the stage being left and the one arriving (limit {JUMP_PX} px)"})
-            if row["swap_mae"] is not None and row["swap_mae"] >= SWAP_MAE and not morph:
+            if row["swap_mae"] is not None and row["swap_mae"] >= SWAP_MAE and (cross or not morph):
                 findings.append({"kind": "CARRIED ELEMENT POPS", "el": name, "t": ms / 1000.0,
                                  "detail": f"its pixels differ by MAE {row['swap_mae']} (largest {row['swap_max']} / 255) between the two stages (limit {SWAP_MAE}): "
                                            "the stand-in is not painted where the element was"})
@@ -2030,7 +2059,7 @@ def carry_report(plan, step, times, frames, tracks, in_blocks, swap, rest_out, r
         settle = row["at_rest_s"]
         if settle is not None and row.get("flip_at") is not None and settle > row["flip_at"] + step + 1e-6:
             settle = row["flip_at"]
-        if not morph and settle is not None and settle > CARRY_SETTLE + step + 1e-6:
+        if (cross or not morph) and settle is not None and settle > CARRY_SETTLE + step + 1e-6:
             findings.append({"kind": "CARRIED ELEMENT LATE", "el": name, "t": settle,
                              "detail": f"at rest {settle} s after the key press, {row['travel_px']} px travelled (limit {CARRY_SETTLE} s): "
                                        "a carried move is capped to settle in time (choreograph.CARRY_MOVE_MAX_S) — plan the deck again with this engine"})
@@ -2131,7 +2160,7 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
                     hosts = {}
             scale_series[sid].append(hosts)
         if carry:
-            tr = {"top": "in" if s_in["opacity"] >= 0.5 else "out", "in": _carried(stage_of[plan["inStage"]], s_in), "out": _carried(stage_of[plan["outStage"]], s_out)}
+            tr = {"top": "in" if s_in["opacity"] >= 0.5 else "out", "in": _carried(stage_of[plan["inStage"]], s_in, plan["from"]), "out": _carried(stage_of[plan["outStage"]], s_out, plan["to"])}
             tracks.append(tr); in_blocks.append(ib)
             # a carried element is on show: the screen is not empty, however small the element is
             kept.append(any(v["op"] >= 0.9 for sd in ("in", "out") for v in tr[sd].values()))
@@ -2147,11 +2176,11 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
         viewer.seek(ms - 1.0)
         tag = page.add_style_tag(content=f"#{plan['inStage']}{{opacity:0 !important}}")
         st = {x["id"]: x for x in page.evaluate(STAGES_JS)}
-        swap["before"] = (_shot(page), _carried(stage_of[plan["outStage"]], dict(st[plan["outStage"]], opacity=1.0)))
+        swap["before"] = (_shot(page), _carried(stage_of[plan["outStage"]], dict(st[plan["outStage"]], opacity=1.0), plan["to"]))
         tag.evaluate("e => e.remove()")
         viewer.seek(float(ms))
         st = {x["id"]: x for x in page.evaluate(STAGES_JS)}
-        swap["after"] = (_shot(page), _carried(stage_of[plan["inStage"]], st[plan["inStage"]]))
+        swap["after"] = (_shot(page), _carried(stage_of[plan["inStage"]], st[plan["inStage"]], plan["from"]))
     viewer.release()
     page.wait_for_timeout(120)
     final = _shot(page)          # the arrived screen: the arrival residue (every cut), the end state (back, carry)

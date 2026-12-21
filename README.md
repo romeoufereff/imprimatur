@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.14.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.15.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -150,7 +150,7 @@ Be honest about the effort. Colours and fonts are an afternoon. Templates are th
 
 ## The review round
 
-Before export, the deck opens as a review page. You click an element and say what to change, or drag it, resize it, retype it yourself. Both land in `annotations.json`. The refine step turns comments into edits, re-runs the checks on the touched slides, and regenerates the page, until nothing is open and you say so. ▶ Present (P) plays the assembled deck inside the review page, motion and cuts included, from the slide under review; Esc brings you back to that slide and C opens a comment on it. The export gate reads the same file, so a forgotten comment is a blocked export, not a surprise in the PDF.
+Before export, the deck opens as a review page. You click an element and say what to change, or drag it, resize it, retype it yourself. Both land in `annotations.json`. The refine step turns comments into edits, re-runs the checks on the touched slides, and regenerates the page, until nothing is open and you say so. ▶ Present (P) plays the assembled deck inside the review page, motion and cuts included, from the slide under review; Esc brings you back to that slide and C opens a comment on it. In the deck viewer, N opens a presenter view in a second window: the slide the room sees at its step, the next step or slide, the speaker notes, and timers; keys in either window drive both, offline in the single-file export too. The export gate reads the same file, so a forgotten comment is a blocked export, not a surprise in the PDF.
 
 The same skill reviews decks nobody built with this engine: hand it a single-file HTML deck from a colleague and it renders, critiques, restyles into a pack and QAs it.
 
@@ -174,6 +174,10 @@ Opt in once, at intake, and each slide constructs itself on open: eyebrow, title
 
 Slides that carry a bespoke diagram can get a directed scene instead: a token travels the pipeline as the narration reaches each stage. A critic scores the result from frozen frames and rejects under eight out of ten.
 
+Where the pack allows it, the bookends live: the cover's motif image (a lamp beam, a water line) keeps moving a little while the cover is on screen, and the close's copy of it moves the same way, so the deck ends in the world it opened in. A calm pack keeps both still.
+
+A cycle whose point is that it compounds can say so in motion: the token runs the loop once, then once more, faster and closer to the hub, bringing in the deeper layer as it passes (`repeat-deeper`, the second lap its own key press).
+
 ### How the motion got here
 
 **October 2026: build it, then make it quieter.** Motion arrived in 1.5.0 as an intake question with a script behind it: `choreograph.py` reads the finished slide and plans the build, no agent decides it, and a deck that says no costs nothing. Variety, a cinematic level and directed scenes followed within days. Then the owner's reviews: the same animation every time, too much blur, too much zoom, an element that flickers as it lands. Each complaint was probed before it was fixed. The flicker turned out to be text re-rasterising while it shrank, so corporate and premium decks stopped scaling text at all. 1.6.0 gave each pack one motion personality (one arrival ease, one hero ease, one move ease), added `motion_harness.py`, which compares every element with the resting slide every 50 ms, and added `motion-crit`.
@@ -187,7 +191,7 @@ The work came in slices, each measured with the same ruler before and after:
 | A · instruments that see what the audience sees | Counters are a function of timeline time, so a seek shows what play shows. Only the slide's main number counts, done within 2 s. A travel clamp stops a mover crossing text already on stage. A hero budget per deck (one loud gesture in a corporate deck, never on adjacent slides). The cut lands what two slides share in place and brings the next title in with the cut, so there is no empty frame | harness findings on the house templates 167 → 6, on ACME 2 → 0; on an 18-slide deck, near-blank frames during a cut on 17 of 17 cuts → 0, key press to readable title (median) 0.775 s → 0.375 s |
 | B · presenter steps | The planner groups a slide into 2 to 4 ideas from its layout alone: cards one per card, a flow one per stage, a claim then its proof. About a quarter of a deck's slides are stepped, at most 1.5 key presses per slide on average. Off by default; `T` in the viewer or `?steps=1` turns it on, and back steps back | all 92 house templates as one deck: 23 stepped, 1.50 presses per slide, 69 settled steps with no finding; the older one-step-per-beat mode had cost 50 presses on an 18-slide deck |
 | C · chart motion | A static SVG chart whose parts are marked (`data-chart-part`) builds as a chart: axes and gridlines, then bars grow or lines trace in story order, the focal mark last, then the annotation. Bars grow by geometry, never by scale | on the three ACME chart templates the frame lands before any mark and the chart is complete by 1.2 to 1.95 s; no text scaled on 276 text elements |
-| C2 · an element that travels across the cut | Mark the same thing on two neighbouring slides with `data-carry` and it stays on screen and moves to its new place while the next slide builds. A pair that is not the same thing on both sides (other words, another size) is refused by name | box jump at most 0.02 px; pixels inside the box unchanged at 1920 × 1080 and within 0.37 MAE at smaller viewports, where a transform-based stand-in had measured 3.9 to 4.9 |
+| C2 · an element that travels across the cut | Mark the same thing on two neighbouring slides with `data-carry` and it stays on screen and moves to its new place while the next slide builds. An image, a shape, a chart frame or a card may change size on the way: the box resizes by a clip, its two layouts cross-fade, nothing is scaled. A pair that is not the same thing on both sides (other words, a line of text at another size) is refused by name | box jump at most 0.02 px; pixels inside the box unchanged at 1920 × 1080 and within 0.37 MAE at smaller viewports, where a transform-based stand-in had measured 3.9 to 4.9 |
 | One axis per slide | Everything that travels on a slide travels one way, and the direction turns after three slides in a row. Titles start with the first beat and have landed by half a second | slides mixing directions: house 68 of 92 → 0, ACME 17 of 29 → 0; titles not yet readable at 0.5 s: 48 of 81 → 2 of 81; house harness findings 6 → 1, a library-drawn chart that redraws |
 | Directed scenes | Written per slide by `motion-director` and exempt from the axis check; the auto-planned beats around them must still share one axis | a real 16-slide deck with twelve directed scenes: end state equal to the static slide on 16 of 16, 15 cuts each way with no near-blank frame |
 | Offline folder deck | The deck folder plays with no network (see Export) | every template of the house pack and ACME: no request leaves the folder, static render identical to the network version |
@@ -212,7 +216,7 @@ All of the December work shipped in 1.9.0.
 
 ## Which agents run it
 
-Since 1.10.0 the engine owns the process, so any coding agent that can read a skill, run a shell command and edit files runs the whole pipeline. `imprimatur next` names the step that is due and who does it, `imprimatur check <gate>` runs that step's gate, and every exporter refuses a deck whose gates have not passed. Hooks only make a check come sooner; nothing is allowed because an agent has none. The adapters in `imprimatur/adapters/` are generated from one manifest, `imprimatur/pipeline.json`, and an agent with no adapter still works from the skills folder and the `imprimatur` command.
+Since 1.10.0 the engine owns the process, so any coding agent that can read a skill, run a shell command and edit files runs the whole pipeline. `imprimatur next` names the step that is due and who does it, `imprimatur run <step>` runs that step's mechanical commands in order (assembly, choreography, the checks; listed once in `pipeline.json`) and stops on the first failure, `imprimatur check <gate>` runs one gate, and every exporter refuses a deck whose gates have not passed. Every script the orchestrator uses has a command of its own (`imprimatur --help`), so its instructions name `imprimatur …` commands only and the script flags live in each script's `--help`. Hooks only make a check come sooner; nothing is allowed because an agent has none. The adapters in `imprimatur/adapters/` are generated from one manifest, `imprimatur/pipeline.json`, and an agent with no adapter still works from the skills folder and the `imprimatur` command.
 
 Every agent gets the same seven-slide request and pack from the conformance kit (`imprimatur/conformance/`), and the kit verifies the deck folder, not the agent's account of it. A run counts when it went through every step with no human help, either to an export that verifies or to a stop the pipeline asks for: the revision round cap, where a finding only the user can waive is handed to the user.
 
@@ -308,7 +312,8 @@ imprimatur/                      the engine (MIT)
 ├── scripts/                     the checks, the choreographer, the motion runtime and harness,
 │                                assembly, release, doctor
 ├── bin/imprimatur               doctor (is this install ready), next (the step that is due),
-│                                check (a gate), blind (the blind pass without subagents)
+│                                run (a step's commands), check (a gate), blind, export,
+│                                and one command per script the orchestrator uses
 └── design-system/               the default pack: the ACME pack
 packs/                           Game Studio and Minimalist
 docs/readme/                     the images above and the scripts that render them

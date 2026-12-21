@@ -65,7 +65,10 @@ The index.html file provides:
 - Slide viewer (displays HTML slides in an iframe)
 - Navigation buttons (prev/next)
 - Slide counter (current / total)
-- Keyboard shortcuts (arrow keys to navigate)
+- Keyboard shortcuts (arrow keys to navigate; `N` opens the presenter view: a second window with
+  the slide on stage, the next one, the slide's speaker notes and timers, driven by the keys of
+  either window. The notes are read from the slides when the script runs, so re-assemble after
+  editing them)
 
 When the deck opted into motion at §1 (`deck-state.json` → `motion.enabled: true`) **and** the
 pack declares a `motion` block, the script writes the two-stage motion viewer instead and

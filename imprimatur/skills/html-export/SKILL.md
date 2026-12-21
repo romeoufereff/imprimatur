@@ -48,7 +48,8 @@ python3 "{PLUGIN}/skills/html-export/scripts/verify_html_export.py" --deck-dir "
 It must print PASS: zero blocked network requests, zero console errors, no file reads beyond
 the page, forward and back arrow navigation with transitions observed, per-slide MAE against
 the original slides ≤ 1.0 (same metric as `check_motion.py`), `?static=1` static on every
-slide. Note: a slide entered through a `zoom-blur` transition can sit up to ~0.8 MAE from a
+slide, and the presenter view: `N` opens a second window on the slide on stage, and a key
+pressed in it or in the deck moves both. Note: a slide entered through a `zoom-blur` transition can sit up to ~0.8 MAE from a
 bare render; `index.html` shows the same residue, so it is the viewer's, not the export's.
 
 `scripts/test_export_static.py` exports and verifies a scratch deck without motion the same way.
@@ -115,6 +116,9 @@ warnings: <none | export_html.py's theme-mismatch warning, the worst-MAE slide, 
   at boot and every slide document (an iframe `srcdoc`) points at those.
 - The viewer is the deck's own `motion/viewer.js` with one line patched (`src` becomes `srcdoc`).
   Keys, transitions, step reveals, `S`/`R`/`F`, `?static=1` are unchanged.
+- The presenter view (`N`, both viewers) travels inside the file: its script and the slides'
+  speaker notes are part of `index.html`, and its previews are the embedded slide documents, so
+  it opens offline with no request too.
 
 ## Limits
 

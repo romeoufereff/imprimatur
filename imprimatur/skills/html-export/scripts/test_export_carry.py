@@ -12,17 +12,20 @@ take anyone's deck past the gate. Every export a person asks for goes through ex
 whose main() runs the gate first. Writing a review flag into a deck-state.json to get past the
 gate is not the way: the flag is a record that a review happened.
 
-The deck: four copies of the active pack's first template, with two marked pairs on top:
+The deck: six copies of the active pack's first template, with three marked pairs on top:
   1 → 2   `mark`  a 64 × 64 square that travels from the lower right to the upper right
   3 → 4   `tile`  a 64 × 64 square centred on its place by its own translate(-50%, -50%),
                   travelling from the lower right to the lower left (an element's own transform)
+  5 → 6   `grow`  a 64 × 64 square that grows into a 360 × 240 card on its way to the upper
+                  left (A9: a resize — the layout the slide being left hands over at the cut
+                  travels through the export's srcdoc frames too)
 Checks
-  plan     choreograph.py plans both carries (`carry \`mark\` travels`, `carry \`tile\` travels`)
+  plan     choreograph.py plans the three carries (`mark` and `tile` travel, `grow` resizes)
   export   export_html.build() writes the file, offline, both slides carrying data-carry
   verify   verify_html_export.py passes: no request, no console error, every slide within its
            threshold of the static render, keys forward and back, ?static=1
-  walk     real key presses on the export, 1 → 4 and back to 1, every animation frame sampled:
-           on each of the four carried cuts the element is on show (opacity ≥ 0.9 on a visible
+  walk     real key presses on the export, 1 → 6 and back to 1, every animation frame sampled:
+           on each of the six carried cuts the element is on show (opacity ≥ 0.9 on a visible
            stage) in every frame from the key press until it rests, a stand-in did travel
            (the carry cut played, not the deck's own), the counter moves, and 1.4 s after the
            press the arriving slide holds the element at rest and no stand-in shows on screen
@@ -48,10 +51,12 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 sys.path.insert(0, HERE)
 sys.path.insert(0, SCRIPTS)
 
-SQUARE = ('<div data-carry="{id}" style="position:absolute;left:{x}px;top:{y}px;width:64px;height:64px;'
+SQUARE = ('<div data-carry="{id}" style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;'
           'z-index:50;background:currentColor;border-radius:12px{extra}"></div>')
 PAIRS = {1: ("mark", 1600, 820, ""), 2: ("mark", 1600, 180, ""),
-         3: ("tile", 1600, 860, ";transform:translate(-50%,-50%)"), 4: ("tile", 300, 860, ";transform:translate(-50%,-50%)")}
+         3: ("tile", 1600, 860, ";transform:translate(-50%,-50%)"), 4: ("tile", 300, 860, ";transform:translate(-50%,-50%)"),
+         5: ("grow", 1000, 560, ""), 6: ("grow", 120, 200, "")}
+SIZES = {6: (360, 240)}      # (64 × 64 elsewhere)
 
 # every animation frame of the viewer: per stage its opacity and, inside it, the carried element's
 WALK_JS = r"""
@@ -84,7 +89,7 @@ def make_deck(root, pack, stem):
     os.makedirs(deck)
     env = dict(os.environ, DECK_DESIGN_SYSTEM=pack)
     files = []
-    for n in range(1, 5):
+    for n in range(1, 7):
         p = run([os.path.join(SCRIPTS, "new_slide.py"), "--deck-dir", deck, "--template", stem, "--n", str(n), "--slug", f"carry-{n}"], env=env)
         if p.returncode:
             raise RuntimeError(f"new_slide: {p.stderr[-300:]}")
@@ -92,7 +97,7 @@ def make_deck(root, pack, stem):
         path = os.path.join(deck, f)
         html = open(path, encoding="utf-8").read()
         i, x, y, extra = PAIRS[n]
-        html, k = re.subn(r'(<div[^>]*\bid="slide"[^>]*>)', lambda m: m.group(1) + SQUARE.format(id=i, x=x, y=y, extra=extra), html, count=1)
+        html, k = re.subn(r'(<div[^>]*\bid="slide"[^>]*>)', lambda m: m.group(1) + SQUARE.format(id=i, x=x, y=y, extra=extra, w=SIZES.get(n, (64, 64))[0], h=SIZES.get(n, (64, 64))[1]), html, count=1)
         if not k:
             raise RuntimeError(f"{stem}: no <div id=\"slide\">")
         open(path, "w", encoding="utf-8").write(html)
@@ -107,7 +112,7 @@ def make_deck(root, pack, stem):
 
 def walk(html, n_slides, carried, settle_ms=1800):
     """Real key presses on the export: ArrowRight to the last slide, ArrowLeft back to the first.
-    → (rows, failures). `carried` = {(from, to): id} for the four carried cuts (1-based)."""
+    → (rows, failures). `carried` = {(from, to): id} for the carried cuts (1-based)."""
     from playwright.sync_api import sync_playwright
     rows, fails = [], []
     with sync_playwright() as pw:
@@ -185,21 +190,22 @@ def main():
     try:
         deck, files, asm, cho = make_deck(root, ds.root, stems[0])
         check("assemble + choreograph: exit 0", asm.returncode == 0 and cho.returncode == 0, (asm.stderr + cho.stdout + cho.stderr)[-600:])
-        check("plan: both pairs carry (1 → 2 `mark`, 3 → 4 `tile`, the one with its own translate(-50%, -50%))",
-              "carry `mark` travels" in cho.stdout and "carry `tile` travels" in cho.stdout, [l for l in cho.stdout.splitlines() if "carry" in l])
+        check("plan: the three pairs carry (1 → 2 `mark`, 3 → 4 `tile`, the one with its own translate(-50%, -50%), 5 → 6 `grow` resizes 64×64 → 360×240)",
+              "carry `mark` travels" in cho.stdout and "carry `tile` travels" in cho.stdout and "carry `grow` resizes 64×64 → 360×240" in cho.stdout,
+              [l for l in cho.stdout.splitlines() if "carry" in l])
         out = os.path.join(root, "deck.html")
         size, n, _ = export_html.build(deck, out)          # (the test-only path: no gate, this scratch deck only — see the docstring)
         page = open(out, encoding="utf-8").read()
-        check("export: the file is written, holds all four slides and both carried pairs, and names no remote script",
-              n == 4 and all(('data-carry=\\"%s\\"' % i) in page for i in ("mark", "tile"))     # (the slides sit JSON-encoded in the data block)
+        check("export: the file is written, holds all six slides and the three carried pairs, and names no remote script",
+              n == 6 and all(('data-carry=\\"%s\\"' % i) in page for i in ("mark", "tile", "grow"))     # (the slides sit JSON-encoded in the data block)
               and "cdn.jsdelivr" not in page and "cdn.tailwindcss" not in page, (n, size))
         v = run([os.path.join(HERE, "verify_html_export.py"), "--deck-dir", deck, "--html", out])
         check("verify_html_export.py: PASS (offline, faithful, keys forward and back, ?static=1)", v.returncode == 0, (v.stdout + v.stderr)[-900:])
-        rows, fails = walk(out, n, {(1, 2): "mark", (2, 1): "mark", (3, 4): "tile", (4, 3): "tile"})
+        rows, fails = walk(out, n, {(1, 2): "mark", (2, 1): "mark", (3, 4): "tile", (4, 3): "tile", (5, 6): "grow", (6, 5): "grow"})
         for r in rows:
             print("      " + json.dumps(r))
-        check("walk: real key presses 1 → 4 → 1 on the export land on every slide; on all four carried cuts the element stays on show in every frame, "
-              "a stand-in travels, and it rests on the arriving slide with no stand-in left", not fails and len(rows) == 6, fails)
+        check("walk: real key presses 1 → 6 → 1 on the export land on every slide; on all six carried cuts the element stays on show in every frame, "
+              "a stand-in travels, and it rests on the arriving slide with no stand-in left", not fails and len(rows) == 10, fails)
 
         # The same deck with ~1 s cuts: the viewer takes no key while one is running, so a verifier
         # that waits a fixed 700 ms presses Home into the cut End started and reports "Home did not

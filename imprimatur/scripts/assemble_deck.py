@@ -80,6 +80,7 @@ INDEX_TEMPLATE = """<!DOCTYPE html>
     <button onclick="next()">Next →</button>
   </div>
 
+  {presenter}
   <script>
     const slides = [
 {slide_list}
@@ -93,14 +94,25 @@ INDEX_TEMPLATE = """<!DOCTYPE html>
       i = Math.max(0, Math.min(slides.length - 1, n));
       frame.src = slides[i];
       counter.textContent = `${{i + 1}} / ${{slides.length}}`;
+      if (presenter) presenter.update();
     }}
 
     function next() {{ go(i + 1); }}
     function prev() {{ go(i - 1); }}
 
+    function onKey(key) {{
+      if (key === 'ArrowRight' || key === 'ArrowDown') next();
+      if (key === 'ArrowLeft' || key === 'ArrowUp') prev();
+      if ((key === 'n' || key === 'N') && presenter) presenter.open();
+    }}
+    // N: the presenter view (presenter.js above): this slide, the next, the notes, timers
+    const presenter = window.__imprimaturPresenter ? window.__imprimaturPresenter({{
+      slides: slides, state: () => ({{ current: i, stage: 0, stages: 0, stepping: false }}), key: onKey
+    }}) : null;
+
     document.addEventListener('keydown', (e) => {{
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next();
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') prev();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      onKey(e.key);
     }});
 
     go(0);
@@ -155,6 +167,7 @@ MOTION_INDEX_TEMPLATE = """<!DOCTYPE html>
     <button id="steps-toggle" title="T toggles presenter steps: forward plays a stepped slide one idea at a time">Steps: off</button>
   </div>
 
+  {presenter}
   <script>
     window.__DECK = {deck_config};
   </script>
@@ -218,7 +231,22 @@ def parse_intake(brief_path):
     return out
 
 
-def build_index_html(title, slide_files):
+PRESENTER_JS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presenter.js")
+
+
+def presenter_block(deck_dir, slide_files):
+    """The presenter view (N in the viewer, scripts/presenter.js) and the slides' speaker notes,
+    inlined: the single-file export and the offline folder carry them with no extra file. The
+    notes are read from the slides (speaker_notes.py, the PPTX export's convention), so they are
+    written once, in the slide; re-assemble after editing them."""
+    import speaker_notes
+    notes = speaker_notes.deck_notes(deck_dir, slide_files) if deck_dir else {}
+    js = open(PRESENTER_JS, encoding="utf-8").read()
+    return ('<script type="application/json" id="deck-notes">' + speaker_notes.script_json(notes) + "</script>\n"
+            "  <script>\n" + js + "  </script>")
+
+
+def build_index_html(title, slide_files, deck_dir=None):
     slide_list = ",\n".join(f"      '{s}'" for s in slide_files)
     try:
         font_family = _load_ds().get("typography.familyLabel", "sans-serif")
@@ -227,6 +255,7 @@ def build_index_html(title, slide_files):
     return INDEX_TEMPLATE.format(
         title=title, first_slide=slide_files[0] if slide_files else "",
         count=len(slide_files), slide_list=slide_list, font_family=font_family,
+        presenter=presenter_block(deck_dir, slide_files),
     )
 
 
@@ -301,7 +330,7 @@ def motion_settings(state, deck_dir, ds):
     }
 
 
-def build_motion_index_html(title, slide_files, settings, font_family):
+def build_motion_index_html(title, slide_files, settings, font_family, deck_dir=None):
     deck_config = json.dumps({
         "slides": slide_files,
         "transition": settings["transition"],
@@ -314,7 +343,8 @@ def build_motion_index_html(title, slide_files, settings, font_family):
         "steps": settings["steps"],
     }, ensure_ascii=False)
     return MOTION_INDEX_TEMPLATE.format(title=title, count=len(slide_files),
-                                        deck_config=deck_config, font_family=font_family)
+                                        deck_config=deck_config, font_family=font_family,
+                                        presenter=presenter_block(deck_dir, slide_files))
 
 
 def install_motion_runtime(deck_dir):
@@ -432,9 +462,9 @@ def main():
     with open(index_path, "w", encoding="utf-8") as f:
         if settings:
             font_family = ds.get("typography.familyLabel", "sans-serif")
-            f.write(build_motion_index_html(title, slide_files, settings, font_family))
+            f.write(build_motion_index_html(title, slide_files, settings, font_family, deck_dir))
         else:
-            f.write(build_index_html(title, slide_files))
+            f.write(build_index_html(title, slide_files, deck_dir))
     runtime = install_motion_runtime(deck_dir) if settings else []
 
     # deck-metadata.json — merge onto whatever already exists so an export

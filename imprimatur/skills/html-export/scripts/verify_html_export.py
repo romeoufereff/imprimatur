@@ -14,6 +14,9 @@ One chromium, pages reused. Checks:
   3. arrow-key forward 1 -> N and back to 1: the counter moves each press and a transition
      animation is observed running on every slide whose transition is not "none".
   4. ?static=1: every slide reports static, carries no motion veil, and matches the reference.
+  5. the presenter view: N opens a second window that shows the slide on stage; ArrowRight in
+     that window and ArrowLeft in the deck's move both together; the deck's own elements are
+     unchanged. Its requests and console errors count in 1.
 Exit 0 only when every check passes.
 
 A static deck (assemble_deck.py's plain viewer: one iframe, arrow keys, no transitions) is
@@ -202,6 +205,97 @@ def cut_animations(page):
         await new Promise(r => setTimeout(r, 10)); } return 0; }""")
 
 
+PRESENTER_STATE = """() => { const t = id => (document.getElementById(id) || {}).textContent || '';
+    return {pos: t('p-pos'), step: t('p-step'), next: t('p-next-label'), notes: [...document.querySelectorAll('#p-notes p')].map(p => p.textContent.trim()).join(' '),
+            elapsed: (document.querySelector('#p-elapsed b') || {}).textContent || '',
+            slide_time: (document.querySelector('#p-slide-time b') || {}).textContent || ''}; }"""
+SLIDE_TEXT = "() => { const s = document.getElementById('slide'); return s ? s.innerText.replace(/\\s+/g, ' ').trim() : null; }"
+
+
+def presenter_frame(popup, which="p-current-frame", timeout=10000):
+    """The presenter view's preview frame, once its slide document is in."""
+    t0 = time.time()
+    while time.time() - t0 < timeout / 1000:
+        el = popup.query_selector("#" + which)
+        fr = el.content_frame() if el else None
+        try:
+            if fr and fr.evaluate("() => document.readyState === 'complete' && !!document.getElementById('slide')"):
+                fr.evaluate("document.fonts.ready.then(() => true)")
+                return fr
+        except Exception:
+            pass
+        popup.wait_for_timeout(100)
+    return None
+
+
+def presenter_agrees(page, popup, timeout=10000):
+    """Both windows at rest on the same slide: the view's "Slide k / N" is the counter, and its
+    current preview holds the slide the audience frame holds (the same #slide text). → (ok, detail)"""
+    t0, last = time.time(), None
+    while time.time() - t0 < timeout / 1000:
+        try:
+            k = counter(page)
+            st = popup.evaluate(PRESENTER_STATE)
+            fa, fp = active_frame(page), presenter_frame(popup, timeout=2000)
+            ta = fa.evaluate(SLIDE_TEXT) if fa else None
+            tp = fp.evaluate(SLIDE_TEXT) if fp else None
+            last = {"counter": k, "view": st["pos"], "step": st["step"], "same_slide_text": ta is not None and ta == tp}
+            if st["pos"].startswith(f"Slide {k} /") and ta is not None and ta == tp:
+                return True, last
+        except Exception as e:
+            last = {"error": str(e)[:200]}
+        page.wait_for_timeout(150)
+    return False, last
+
+
+def presenter_check(page, n, errors=None, timeout=10000):
+    """The presenter view (N): it opens as a second window without changing the audience
+    window, shows the slide on stage, and a key pressed in either window moves both.
+    Leaves the deck on the slide it found it on. → (fails, report)"""
+    fails, rep = [], {}
+    body = "() => [...document.body.children].map(e => e.tagName + '#' + e.id + ':' + getComputedStyle(e).display + '/' + getComputedStyle(e).visibility).join('|')"
+    before = page.evaluate(body)
+    start = counter(page)
+    try:
+        with page.expect_popup(timeout=timeout) as pi:
+            page.keyboard.press("n")
+        popup = pi.value
+    except Exception as e:
+        return [f"presenter view: N opened no window ({str(e)[:120]})"], {"opened": False}
+    if errors is not None:
+        popup.on("console", lambda m: errors.append("presenter: " + m.text) if m.type == "error" else None)
+        popup.on("pageerror", lambda e: errors.append("presenter pageerror: " + str(e)))
+    popup.wait_for_load_state()
+    ok0, d0 = presenter_agrees(page, popup, timeout)
+    if not ok0:
+        fails.append(f"presenter view: does not show the audience's slide on opening: {d0}")
+    # forward from the view's own window, back from the audience's
+    popup.keyboard.press("ArrowRight")
+    moved = False
+    t0 = time.time()
+    while time.time() - t0 < timeout / 1000 and not moved:
+        moved = counter(page) != start or popup.evaluate(PRESENTER_STATE)["step"] != d0.get("step", "")
+        page.wait_for_timeout(100)
+    ok1, d1 = presenter_agrees(page, popup, timeout)
+    if start < n and not (moved and ok1):
+        fails.append(f"presenter view: ArrowRight in the view did not move both windows together: {d1}")
+    page.keyboard.press("ArrowLeft")
+    t0 = time.time()
+    while start < n and counter(page) != start and time.time() - t0 < timeout / 1000:
+        page.wait_for_timeout(100)
+    ok2, d2 = presenter_agrees(page, popup, timeout)
+    if not ok2:
+        fails.append(f"presenter view: after ArrowLeft in the audience window the view shows another slide: {d2}")
+    rep = {"opened": True, "agree_on_open": ok0, "agree_after_view_key": ok1, "agree_after_audience_key": ok2,
+           "notes_panel": popup.evaluate(PRESENTER_STATE)["notes"][:80]}
+    popup.close()
+    page.wait_for_timeout(100)
+    if page.evaluate(body) != before:
+        fails.append("presenter view: the audience window's own elements changed")
+    rep["audience_unchanged"] = page.evaluate(body) == before
+    return fails, rep
+
+
 def shot(page):
     fr = active_frame(page)
     try:   # the end state, so the idle drift loop (which runs forever after the entrance) is parked
@@ -250,7 +344,8 @@ def main():
             return route.abort()
         ctx.route("**/*", gate)
         page = ctx.new_page()
-        page.on("request", lambda r: (attempts.append(r.url) if not r.url.startswith(OK_SCHEMES) and r.url not in attempts
+        # (on the context: the presenter view's window and its previews are counted too)
+        ctx.on("request", lambda r: (attempts.append(r.url) if not r.url.startswith(OK_SCHEMES) and r.url not in attempts
                                       else file_reqs.append(r.url) if r.url.startswith("file:") else None))
         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: console_errors.append("pageerror: " + str(e)))
@@ -310,6 +405,9 @@ def main():
             page.keyboard.press("Home")
             if not wait_counter(page, 1):
                 fails.append("Home did not return to slide 1")
+        # ── 5: the presenter view (N), on the slide the walk ended on ──
+        pfails, report["presenter_view"] = presenter_check(page, n, console_errors)
+        fails += pfails
         worst = max(range(n), key=lambda i: maes[i])
         for i, m in enumerate(maes):
             if m > a.max_mae:

@@ -9,8 +9,8 @@
  * Parent ↔ slide protocol (postMessage, {ns:"imprimatur-motion", type, ...}, origin "*" —
  * local files, nothing secret):
  *   slide → viewer : ready{total_ms, steps, stages, static} · key{key, shiftKey} · step{stage, of, settled, remaining} ·
- *                    complete · entered{first_ms, landed, ink_ms, moved} · seeked · ended · carry{n} · left{kept}
- *   viewer → slide : enter{from, cover, meet, back, carry} · play · seek{t} · next-step · prev-step · to-end · restart ·
+ *                    complete · entered{first_ms, landed, ink_ms, moved} · seeked · ended · carry{n, snap} · left{kept}
+ *   viewer → slide : enter{from, cover, meet, back, carry, snap} · play · seek{t} · next-step · prev-step · to-end · restart ·
  *                    set-static{value} · carry?{with} · leave{to, ms, held} · seek-leave{t}
  *
  * GOING BACK shows the earlier slide finished: nothing is built a second time. Two finished slides
@@ -29,7 +29,9 @@
  *
  * Keys: → ↓ Space PageDown = next slide · ← ↑ PageUp = previous slide (shown in its end state) ·
  *       Home / End · digits + Enter = go to slide · F = fullscreen · S = toggle motion (persisted) ·
- *       T = toggle presenter steps · ?static=1 on index.html forces the static deck · ?slide=N opens on slide N.
+ *       T = toggle presenter steps · N = presenter view (a second window: this slide at its step, the next,
+ *       the speaker notes, timers; keys in either window drive both — scripts/presenter.js) ·
+ *       ?static=1 on index.html forces the static deck · ?slide=N opens on slide N.
  *       Inside the review page (Present mode) the viewer reports at{n} to it and hands Esc / C back as host-key.
  *
  * PRESENTER STEPS (off unless the deck asked for them at intake; T or the Steps button; ?steps=1 /
@@ -90,6 +92,7 @@
   function toHost(msg) { if (host) try { host.postMessage(Object.assign({ ns: NS }, msg), "*"); } catch (e) {} }
   var busy = false;
   var digits = "";
+  var presenter = null;   // the presenter view (N), set up below
   var state = [newState(), newState()];   // per frame: what the slide reported
 
   function newState() { return { file: null, ready: false, steps: 0, remaining: 0, totalMs: 0, complete: false, loaded: false, stages: 0, stage: 0, settled: false }; }
@@ -99,10 +102,11 @@
   }
   function setCounter() {
     toHost({ type: "at", n: current, total: slides.length });
-    if (!counter) return;
+    if (!counter) { if (presenter) presenter.update(); return; }
     var st = state[active], text = (current + 1) + " / " + slides.length;
     if (stepping && !staticMode && st && st.stages > 1) text += " · " + (st.stage + 1) + "/" + st.stages;     // which step of this slide is on screen
     counter.textContent = text;
+    if (presenter) presenter.update();
   }
 
   // ── loading ────────────────────────────────────────────────────────────────
@@ -322,7 +326,9 @@
   // neighbour (the arrow keys) — and only when both slides say they can: the one being left that
   // it keeps something on stage, the one arriving that it has something to move. → a promise of
   // "fwd" | "back" | null (null: the deck's own cut).
+  var carrySnap = null;
   function carryCut(n, neighbour) {
+    carrySnap = null;
     if (!neighbour || staticMode || reducedMotion || navigator.webdriver) return Promise.resolve(null);
     var dirn = (n === current + 1 && perSlide[slides[n]] === "carry") ? "fwd" : (n === current - 1 && perSlide[slides[current]] === "carry") ? "back" : null;
     var idle = 1 - active;
@@ -331,7 +337,11 @@
     var a = ack(active, "carry", 150), b = ack(idle, "carry", state[idle].ready ? 150 : 800);
     post(frames[active], { type: "carry?", "with": slides[n] });
     post(frames[idle], { type: "carry?", "with": slides[current], arriving: true });   // (arriving: shown settled, its traveller at rest — never "left mid-travel")
-    return Promise.all([a, b]).then(function (r) { return (r[0] && r[1] && r[0].n > 0 && r[1].n > 0) ? dirn : null; });
+    return Promise.all([a, b]).then(function (r) {
+      var ok = r[0] && r[1] && r[0].n > 0 && r[1].n > 0;
+      carrySnap = ok && r[0].snap ? r[0].snap : null;      // (A9) the slide being left's layout of a resized element, for the slide arriving
+      return ok ? dirn : null;
+    });
   }
   function go(n, dir, neighbour) {
     n = Math.max(0, Math.min(slides.length - 1, n));
@@ -357,11 +367,11 @@
       if (dirSign > 0) {
         // the slide answers `entered` within a frame; a slide that never answers plays on the default schedule
         ack(idle, "entered", 150).then(function (entered) { playAfter(playTime(spec, entered)); });
-        post(inF, { type: "enter", from: slides[current], cover: spec.cover, meet: spec.meetAt, carry: !!carry });
+        post(inF, { type: "enter", from: slides[current], cover: spec.cover, meet: spec.meetAt, carry: !!carry, snap: carry ? carrySnap : null });
       } else if (spec.backAt === null) post(inF, { type: "to-end" });
       else {
         ack(idle, "entered", 150).then(function () { playAfter(spec.backAt); });
-        post(inF, { type: "enter", from: slides[current], back: true, carry: !!carry });
+        post(inF, { type: "enter", from: slides[current], back: true, carry: !!carry, snap: carry ? carrySnap : null });
       }
       return finishLayers(startLayers(spec, stages[active], stages[idle], false));
     }).then(function () { arrived(idle, n); });
@@ -405,8 +415,8 @@
         if (carry) post(frames[out], { type: "leave", to: slides[n], ms: spec.ms, held: true });
         if (back && spec.backAt === null) { var e = ack(idle, "ended", 6000); post(frames[idle], { type: "to-end" }); return e.then(function () { return null; }); }
         var p = ack(idle, "entered", 6000);
-        post(frames[idle], back ? { type: "enter", from: slides[current], back: true, carry: !!carry }
-                                : { type: "enter", from: slides[current], cover: spec.cover, meet: spec.meetAt, carry: !!carry });
+        post(frames[idle], back ? { type: "enter", from: slides[current], back: true, carry: !!carry, snap: carry ? carrySnap : null }
+                                : { type: "enter", from: slides[current], cover: spec.cover, meet: spec.meetAt, carry: !!carry, snap: carry ? carrySnap : null });
         return p;
       }).then(function (entered) {
         spec.playAt = back ? (spec.backAt === null ? 0 : spec.backAt) : playTime(spec, entered);
@@ -487,6 +497,7 @@
       case "f": case "F": fullscreen(); break;
       case "s": case "S": toggleMotion(); break;
       case "t": case "T": toggleSteps(); break;
+      case "n": case "N": if (presenter) presenter.open(); break;
       case "r": case "R": post(frames[active], { type: "restart" }); state[active].remaining = state[active].steps; break;
       case "Escape": case "c": case "C": toHost({ type: "host-key", key: key, n: current }); break;
     }
@@ -495,7 +506,7 @@
   document.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var handled = ["ArrowRight", "ArrowDown", "PageDown", " ", "Spacebar", "ArrowLeft", "ArrowUp", "PageUp",
-                   "Backspace", "Home", "End", "Enter", "f", "F", "s", "S", "r", "R", "t", "T"];
+                   "Backspace", "Home", "End", "Enter", "f", "F", "s", "S", "r", "R", "t", "T", "n", "N"];
     if (host && (e.key === "c" || e.key === "C" || e.key === "Escape")) e.preventDefault();
     if (handled.indexOf(e.key) >= 0 || /^[0-9]$/.test(e.key)) e.preventDefault();
     onKey(e.key, e.shiftKey);
@@ -571,6 +582,14 @@
     stepsBtn.textContent = stepping ? "Steps: on" : "Steps: off";
     stepsBtn.addEventListener("click", toggleSteps);
   }
+
+  // ── the presenter view (N): defined by scripts/presenter.js, inlined in index.html by
+  //    assemble_deck.py; an index.html assembled before it has none and N does nothing ──
+  presenter = typeof window.__imprimaturPresenter === "function" ? window.__imprimaturPresenter({
+    slides: slides,
+    state: function () { var st = state[active]; return { current: current, stage: st.stage, stages: st.stages, stepping: stepping && !staticMode }; },
+    key: function (key, shift) { onKey(key, shift); }
+  }) : null;
 
   // ── boot ──────────────────────────────────────────────────────────────────
   hide(stages[1]);

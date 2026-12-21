@@ -23,7 +23,7 @@ questions in full, the boundaries, and the fast-track rule.
    press) or **auto** (every slide builds itself; the steps stay one key, `T`, away). Decided **once, here**: a *no* means
    §7b never runs, the viewer stays plain and not one token is spent on motion; a *yes* costs
    one script run at §7b and nothing before it. Default when never asked = no. Only offer it
-   when the active pack declares a `motion` block (`ds_config.py` prints `motion: on`); a pack
+   when the active pack declares a `motion` block (`imprimatur pack` prints `motion: on`); a pack
    without one cannot say how its brand moves, so the question is moot.
 
 8. **Deck idea** — not a question you ask cold: once you have the context and the sources,
@@ -63,7 +63,7 @@ A deck without an idea is a template with a client's name on it. Write three lin
   ("a modern data platform for a modern pharma company"), not an idea: go back to the anchor
   and rebuild. Record the result as `breaks — <why it stops working with another name on it>`.
 
-`plan_check.py` refuses the plan at 4a while any of the three is missing, still the
+The plan check refuses the plan at 4a while any of the three is missing, still the
 template placeholder, or the swap test does not read `breaks`. A status update or an internal
 readout has an anchor too — the one number or decision this period turns on. The narrative
 agent runs the same test on the arc and on every title (`roles/deck-narrative.md`), and
@@ -91,7 +91,7 @@ Everything a deck needs falls into one of two buckets, sourced by different peop
 materials above — the pack cannot contain any of that; gathering it is your job. *Internal
 design mechanism* — which template a content shape maps to, whether the pack ships a
 component for it — belongs to whoever has actually looked at the pack: you at phase 4a via
-`pack_inventory.py` + `content-shape-map.md`, and the designer when it escalates. On a
+`imprimatur inventory` + `content-shape-map.md`, and the designer when it escalates. On a
 real deck a shallow `find -iname "*map*"` over the pack came up empty, an external map
 image was pasted in, and the host template already carried a purpose-built native
 component. If you suspect the pack lacks something, say so in the plan and let the designer
@@ -122,13 +122,13 @@ disagree; with neither it falls back to medium.
   `Domain:` and `Speaker notes:` lines, so
   narrative, designer and design-crit read the same locked intent instead of re-deriving it
   from chat.
-- **`deck-state.json`** gets the runner once (`bin/imprimatur next --deck-dir <deck>
+- **`deck-state.json`** gets the runner once (`imprimatur next --deck-dir <deck>
   --set-runner subagents`, or `sequential` on an agent that cannot start a fresh agent per role)
   and the deck-level `motion` field at the same moment
   (`{"enabled": false}` or `{"enabled": true, "transition": "crossfade", "steps": false}`);
-  `assemble_deck.py` and `choreograph.py` read it, with the brief's `Motion:` line as fallback.
+  assembly and choreography read it, with the brief's `Motion:` line as fallback.
 - **`design-decisions.md`** from `templates/design-decisions-template.md`, title filled,
-  otherwise empty. Phase 4a fills the plan into it; `log_slide.py` updates it per slide;
+  otherwise empty. Phase 4a fills the plan into it; the slide log updates it per slide;
   design-crit and every fresh designer read it. It is the durable record that makes
   parallel chunk agents and a resumed session behave like one designer.
 

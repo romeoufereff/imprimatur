@@ -167,7 +167,10 @@ presenter view. Put them anywhere in the slide file:
 ```
 
 Keep the aside `display:none` (the extractor skips invisible elements, and PDF export
-never shows it). `html2pptx.py` prints `+ N note paragraph(s)` per slide that has them.
+never shows it). The same notes are the deck viewer's presenter view (`N` in `index.html`):
+`assemble_deck.py` reads them with `scripts/speaker_notes.py`, which recognises the same
+spellings. `data-seconds="45"` on the aside is an optional rehearsal target for the slide: the
+presenter view shows the time on the slide against it; the PPTX ignores it. `html2pptx.py` prints `+ N note paragraph(s)` per slide that has them.
 In the pipeline the notes are opt-in per deck: `deck-brief.md` → `Speaker notes: yes` makes
 deck-narrative write a `Notes:` line per content slide and deck-designer put it in this
 aside, as the last element of the body region. The engine's checks treat it as the

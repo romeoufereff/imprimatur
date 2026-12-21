@@ -201,6 +201,11 @@ if [[ $FAST -eq 0 ]]; then
 else
   stage "gates without hooks (no browser)" "$PY" "$HERE/test_gates.py" --no-browser
 fi
+if [[ $FAST -eq 0 ]]; then
+  stage "imprimatur run: a step's commands, the same gates, stops on a failure" "$PY" "$HERE/test_run.py"
+else
+  stage "imprimatur run (no browser)" "$PY" "$HERE/test_run.py" --no-browser
+fi
 # The conformance kit (stage 5): the reference deck is what the ACME templates give now, and
 # the engine part holds — the good path to a verified PDF, the reference QA reproduced, one
 # planted defect per gate refused by the check and by the exporter. Uses ACME whatever pack is
@@ -356,6 +361,13 @@ if [[ $FAST -eq 0 ]]; then
   stage "video export: frame(t), chunks, resume, check" "$PY" "$PLUGIN/skills/html-export/scripts/test_export_video.py"
 else
   stage "offline deck (no browser)"      "$PY" "$HERE/test_deck_offline.py" --no-browser
+fi
+# The presenter view (N in the viewer): notes read as the PPTX export reads them, inlined by
+# assemble_deck.py; full run: two windows that move together, in the folder, the export and the plain viewer.
+if [[ $FAST -eq 0 ]]; then
+  stage "presenter view: notes, timers, two windows in step" "$PY" "$HERE/test_presenter_view.py"
+else
+  stage "presenter view (no browser)"   "$PY" "$HERE/test_presenter_view.py" --no-browser
 fi
 stage "pptx-export unit tests (svg2shapes, fonts, verify)" env -C "$PLUGIN/skills/pptx-export" "$PY" -m pytest tests/ -q -p no:cacheprovider
 # PDF export verify (verify_pdf_export.py): count, page size and blank pages on drawn PDFs always;

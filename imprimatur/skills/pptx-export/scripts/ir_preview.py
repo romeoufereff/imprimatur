@@ -319,9 +319,13 @@ def main():
                 want = 0
             want = want or len(jobs)
             from pptx import Presentation
-            got = len(Presentation(args.pptx).slides)
-            print(f'{args.pptx}: {got} slide(s); the deck has {want}; {len(jobs)} IR(s) previewed')
-            if got != want:
+            if not os.path.isfile(args.pptx):
+                got = None
+                fails.append(f'no .pptx at {args.pptx} (did the export run and finish? html2pptx.py stops at the export door)')
+            else:
+                got = len(Presentation(args.pptx).slides)
+                print(f'{args.pptx}: {got} slide(s); the deck has {want}; {len(jobs)} IR(s) previewed')
+            if got is not None and got != want:
                 fails.append(f'count: the .pptx has {got} slide(s), the deck {want}')
             if len(jobs) != want:
                 fails.append(f'count: {len(jobs)} IR(s) for {want} slide(s) (stale or partial {ir_dir}?)')

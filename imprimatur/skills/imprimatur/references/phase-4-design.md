@@ -8,8 +8,8 @@ step in full, the spawn prompt, the archive step, and why the constraints exist.
 The orchestrator, not the designer, decides accent and template for every slide, once.
 Chunk agents then run in parallel without needing each other's output.
 
-1. `python3 {PLUGIN}/scripts/pack_inventory.py --deck-dir {DECK}` — what this pack actually ships. Never name
-   a template you did not see listed.
+1. `imprimatur inventory --deck-dir {DECK}` — what this pack actually ships. Never name a
+   template you did not see listed.
 2. For each SLIDE BRIEF in `narrative-outline.md`, map `Structure:` + `Visual:` to a layout
    via `content-shape-map.md`, pick the pack template that provides it (prefer `-focal` /
    `-asymmetric` / `-compact` variants on a `high`-variance deck), and write the row into
@@ -17,41 +17,37 @@ Chunk agents then run in parallel without needing each other's output.
 3. Lock the accent as a `Locked choices` bullet (`- accent: <role>`) plus any cross-slide
    constraint the brief implies (icon style, chart colour mapping). If a locked choice needs
    CSS to hold across the deck — a gradient override or a token remap — write it **once**
-   as `{DECK}/deck-overrides.html` (a `<style>`/`<script>` fragment); `new_slide.py` injects
-   it into every slide's `<head>` at copy time and the head-identity check tolerates it.
-   Never ask the designer to retype an override per slide (one real deck carried the same
-   459-character block as a hand Edit on all eleven).
+   as `{DECK}/deck-overrides.html` (a `<style>`/`<script>` fragment); every slide copy gets
+   it in its `<head>` and the head-identity check tolerates it. Never ask the designer to
+   retype an override per slide (one real deck carried the same 459-character block as a
+   hand Edit on all eleven).
    **A co-brand lockup is declared, not pasted.** Copy the client's logo (PNG or SVG,
    transparent background, dark ink) into `{DECK}/assets/` and add to `deck-state.json`:
    `"cobrand": {"logo": "assets/<client>.png", "position": "left"}` (optional `"name"` for
    the alt text, optional `"sizes"` — defaults: content 22 px client mark + 24 px gap,
    cover 48 px + 40 px; the pack logo keeps the template's own height). Do it before the
-   first `new_slide.py` call: every copy then carries the client mark left of the pack logo,
+   first slide exists: every copy then carries the client mark left of the pack logo,
    centres aligned, rendered white where the template's logo is white — the designer never
-   touches the logo row and no agent runs a deck-local script. Slides created before the
-   declaration: `python3 {PLUGIN}/scripts/cobrand.py --deck-dir {DECK}` (idempotent).
-   `qa.py` then measures every lockup (both marks present, client mark left with the
-   declared gap and size, one vertical centre ±2 px, the same bottom offset as the other
-   content slides, white client mark exactly when the pack logo is white) and FAILs a slide
-   that breaks it. Why: on 2026-10-20 designers hand-pasted a 23 KB base64 wordmark per
-   slide and truncated it twice, the deck's own helper script was denied to subagents, and
-   `data-logo="ok"` exempted the lockup from every check.
-4. `python3 {PLUGIN}/scripts/plan_check.py --deck-dir D` — fix every violation it prints
-   (max repeats, adjacent repeat on `high`, min visual slides, breather cadence, hero moment)
-   until it says PASS. A storyline fixed in advance that cannot take a breather: the owner can
-   waive that one rule (`plan.cadence`, `taste-dials.md` § VARIANCE); never waive it yourself. The pack declares its breather templates (`templateRoles.breather` in
-   `design-system.json`; `pack_brief.py` prints them). For a pack that does not, write the
-   deck's breather stems into `deck-state.json` → `"breathers": ["<stem>", …]` (a divider,
-   big-idea, big-stat or quote-shaped template of that pack); `plan_check.py` and
-   `imprimatur check plan` both read it, so the gate sees the plan you checked (a
-   `--breather` flag lasts one run). This replaces the designer's old "rhythm check" and design-crit's
-   manual tally.
+   touches the logo row. Slides created before the declaration: `imprimatur cobrand`
+   (idempotent). QA then measures every lockup (both marks, the declared gap and size, one
+   vertical centre ±2 px, the content slides' bottom offset, white exactly when the pack logo
+   is white) and FAILs a slide that breaks it. Why: on 2026-10-20 designers hand-pasted a
+   23 KB base64 wordmark per slide and truncated it twice, and `data-logo="ok"` exempted the
+   lockup from every check.
+4. `imprimatur run 4a` (the plan check) — fix every violation it prints (max repeats, adjacent
+   repeat on `high`, min visual slides, breather cadence, hero moment) until it says PASS. A
+   storyline fixed in advance that cannot take a breather: the owner can waive that one rule
+   (`plan.cadence`, `taste-dials.md` § VARIANCE); never waive it yourself. The pack declares
+   its breather templates (`templateRoles.breather`; `imprimatur pack-brief` prints them). For
+   a pack that does not, write the deck's breather stems into `deck-state.json` →
+   `"breathers": ["<stem>", …]` (a divider, big-idea, big-stat or quote-shaped template of that
+   pack): every plan check reads it.
    **Rotate the breathers.** A deck with two breather slots uses two *different* breather
    templates, and a `high`-variance deck never reuses the breather the previous deck for
    the same client used. Across the first 16 decks one breather template took 7 of 9
-   breather slots while two others were never picked — the pack brief now lists all of
-   them so there is no excuse. The same goes for variants: `pack_brief.py` lists every
-   `-focal` / `-asymmetric` / `-compact` variant beneath its base; on `high` prefer them.
+   breather slots while two others were never picked. The same goes for variants: the pack
+   brief lists every `-focal` / `-asymmetric` / `-compact` variant beneath its base; on `high`
+   prefer them.
 5. Seed `deck-state.json` with one `pending` entry per slide (`n`, `file`, `title`,
    `template`, `visual`).
 
@@ -95,9 +91,9 @@ named rules hold on every slide; no imported icons, photos or fonts.
 List `NN-*.html` in the deck folder that are not in `deck-state.json`. If any exist (a
 previous run, a renumbered deck), tell the user once and move them:
 `mkdir -p "<deck>/_archive/<YYYY-MM-DD>" && mv <deck>/<stale>.html "<deck>/_archive/<YYYY-MM-DD>/"`.
-`build_review.py`, `qa.py --deck-dir`, `batch_convert.py` and `html2pptx.py` take the slide
-list from `deck-state.json` when present, so an orphan cannot reach the harness or the
-export — on a real deck eight orphans did, and the user annotated the wrong slides.
+The review page, QA and the exporters take the slide list from `deck-state.json` when present,
+so an orphan cannot reach the harness or the export — on a real deck eight orphans did, and
+the user annotated the wrong slides.
 
 ## 4c · Chunk and spawn — all chunks at once
 
@@ -107,18 +103,16 @@ chunk of its own (slides 1–3, 4, 5–7 …). One fresh `deck-designer` per chu
 the same turn** in the background. Each prompt is ≤ 3 KB, paths only:
 
 ```
-PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>      ← python3 {PLUGIN}/scripts/ds_config.py --header --deck-dir {DECK}
+PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>      ← imprimatur header --deck-dir {DECK}
 Chunk: slides 5–7 of 12
 Brief: <deck>/deck-brief.md
 Briefs: <deck>/narrative-outline.md  (SLIDE 5 … SLIDE 7)
 Plan:  <deck>/design-decisions.md   (locked — templates and accent are not yours to change)
 Art:   <deck>/art-direction.md      (the visual system + SLIDE 5 … SLIDE 7's concepts: build them;
                                      the template is a starting grid, not the slide)
-Do: per slide new_slide.py → one ranged Read → Edits → log_slide.py; static verdict fixed
-    before moving on; then ONE `qa.py --deck-dir DECK --files <your slides> --json`, fix,
-    re-run on touched files only; report = `log_slide.py --summary --slides A-B` (its own
-    chunk only) + escalations.
-    No per-slide prose.
+Do: your brief's per-slide loop, static verdict fixed before moving on; then one batch QA on
+    your slides and `check chunk --slides 5-7` clean; report = your chunk's log summary +
+    escalations. No per-slide prose.
 ```
 
 **Stream the brand audit.** The moment a chunk reports and its `check chunk` passes, start
@@ -134,24 +128,17 @@ what makes `DECK` unambiguous when the hook's `cwd` holds several decks.
 
 When every chunk agent has reported (or been blocked by the stop gate and fixed itself):
 
-```bash
-python3 {PLUGIN}/scripts/log_slide.py --deck-dir D --summary        # the designers' batch report
-python3 - <<'EOF'   # deck-state vs disk, one call
-import json,glob,os; D="<deck>"
-s={x["file"]:x["status"] for x in json.load(open(f"{D}/deck-state.json"))["slides"]}
-disk=sorted(os.path.basename(p) for p in glob.glob(f"{D}/[0-9][0-9]-*.html"))
-print("missing on disk:",[f for f in s if f not in disk]); print("not in state:",[f for f in disk if f not in s]); print(s)
-EOF
-{PLUGIN}/bin/imprimatur check deck --deck-dir D                       # whole-deck qa.py, then ambition_score.py
-```
+`imprimatur run 4b` — the designers' log summary (the whole file, once), then `check deck`
+(whole-deck QA, then the ambition measure) — and `imprimatur next`, whose `drift:` lines are
+the state-vs-disk diff (a file the state does not know, a row whose file is missing).
 
 Never trust an agent's claim that it logged a slide — the summary and the state file are
 what the auditors and any resumed session will see. A row missing that a report claims →
 that chunk is not done; the same agent fixes the log (a message to it) before you proceed. A
-`written` slide with no file → same. Any deck-level `qa.py` FAIL → a revision before the
+`written` slide with no file → same. Any deck-level QA FAIL → a revision before the
 audits (§ Revision routing: script first, then one designer).
 
-**Ambition.** `check deck` runs `ambition_score.py` once `art-direction.md` exists. Per slide it
+**Ambition.** `check deck` runs the ambition measure once `art-direction.md` exists. Per slide it
 measures, from the HTML and one render: the share of the slide's ink that is its own drawing
 (an `<svg>`, `<canvas>` or painted box the template does not have), how much of the slide's DOM
 is its template's (tag + class signatures), and for a slide with little drawing whether it has a
@@ -181,7 +168,7 @@ PLUGIN=<abs> · PACK=<abs> · DECK=<abs> · DS_NAME=<name>
 Revision round 1 of the audits · plan: <deck>/design-decisions.md (locked)
 1. 03-x.html:41 — acronym "GTS" unexplained (brand-audit) → "GTS (global trade services)"
 2. 05-y.html — focal point: four equal columns (design-crit, accepted) → lead with column 1 …
-Re-check: qa.py --files <touched> --json; log each slide revised; report the summary.
+Re-check: QA on the touched files; log each slide revised; report the summary.
 ```
 
 ## Why it is built this way
@@ -191,9 +178,9 @@ Re-check: qa.py --files <touched> --json; log each slide revised; report the sum
   is not "broker every slide" — it is "no tool call produces more than one slide", enforced
   by `block_batch_slide_write.py` (`hooks.md`).
 - **Copy-then-edit.** Retyping a template as output was 50 % of every slide's cost and the
-  mechanism behind brand drift. `new_slide.py` byte-copies; `validate.py` FAILs a head that
-  differs from the head of the template it names in `data-template` (additions tolerated,
-  deletions/rewrites FAIL).
+  mechanism behind brand drift. A slide is a byte copy of its template; the static check FAILs
+  a head that differs from the head of the template it names in `data-template` (additions
+  tolerated, deletions/rewrites FAIL).
 - **≤ 3-slide chunks, parallel; a visual slide alone.** One agent kept alive for a 23-slide
   deck peaked at 548 K context and 338 min; every session crash happened on a long-lived
   agent. Five-slide chunks still climbed from 17.5 K to 128–220 K within the chunk and took
@@ -209,11 +196,10 @@ Re-check: qa.py --files <touched> --json; log each slide revised; report the sum
 
 ## Done when
 
-- [ ] Plan locked in `design-decisions.md`, `plan_check.py` PASS, `deck-state.json` seeded
+- [ ] Plan locked in `design-decisions.md`, `imprimatur run 4a` PASS, `deck-state.json` seeded
 - [ ] `art-direction.md` written by the art director, `check art` PASS
 - [ ] Stale slides archived (or none found)
 - [ ] All chunk agents spawned in parallel with the header block, ≤ 3 KB prompts
-- [ ] `log_slide.py --summary` shows every slide `written`; state matches disk
-- [ ] `check deck` PASS: whole-deck `qa.py` clean and ambition PASS (or FAILs routed and re-cleared)
+- [ ] `imprimatur run 4b` PASS: every slide `written` in the summary, whole-deck QA clean, ambition PASS (or FAILs routed and re-cleared); no `drift:` from `next`
 - [ ] Phase boundary: `{DECK}/handoff/session-5.md` written (`next --handoff`) and the user offered a
       fresh session for the audits (`state-tracking.md` § Phase boundaries)

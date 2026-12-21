@@ -156,6 +156,7 @@
       "slow": 700
     },
     "personality": "corporate",
+    "ambient": "subtle",
     "easing": {
       "transition": "power2.inOut"
     },

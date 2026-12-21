@@ -144,6 +144,7 @@
       "slow": 700
     },
     "personality": "premium",
+    "ambient": "none",
     "easing": {
       "transition": "power2.inOut"
     },

@@ -407,7 +407,7 @@ def steps(d):
             [] if blind.get("pass") else
             [f"the blind verdict is {blind.get('verdict')} (round {blind.get('round')}): re-check after the "
              "revision, or escalate at the round cap" if blind else
-             "no blind verdict on record: run blind_crit.py verdict on the critic's report"])
+             "no blind verdict on record: run imprimatur blind verdict on the critic's report"])
         st = base("6", note="; ".join(notes) or None)
         st["failed"] = st["failed"] or ambition_failed()
         st["outputs"] += handoffs("6", ["deck-designer"])
@@ -829,14 +829,13 @@ def blind_main(argv=None):
     folder = os.path.join(deck, "blind", f"r{args.round}")
     pngs = sorted(f for f in os.listdir(folder) if f.endswith(".png")) if os.path.isdir(folder) else []
     if not pngs:
-        print(f"imprimatur blind: no renders in {folder} — run python3 "
-              f"{shlex.quote(os.path.join(PLUGIN, 'scripts', 'blind_crit.py'))} render --deck-dir "
-              f"{shlex.quote(deck)} --round {args.round} first",
+        print(f"imprimatur blind: no renders in {folder} — run imprimatur blind render --deck-dir "
+              f"{shlex.quote(deck)} --round {args.round} first (blind_crit.py render)",
               file=sys.stderr)
         return 2
     with open(os.path.join(folder, "isolation.json"), "w", encoding="utf-8") as f:
         json.dump({"isolated": False, "renders": len(pngs)}, f)
-    verdict = (f"python3 {shlex.quote(os.path.join(PLUGIN, 'scripts', 'blind_crit.py'))} verdict "
+    verdict = (f"{shlex.quote(os.path.join(PLUGIN, 'bin', 'imprimatur'))} blind verdict "
                f"--deck-dir {shlex.quote(deck)} --round {args.round}")
     print(BLIND_INSTRUCTION.format(n=args.round, folder=folder, brief=brief_of("blind-crit"), verdict=verdict))
     return 0

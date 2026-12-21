@@ -116,6 +116,12 @@ def runtime_gestures(src=None):
     helpers["depthDrift("] = _func_body(src, "depthDrift")
     m = re.search(r"var DEPTH_MAX_PX\s*=\s*(\d+(?:\.\d+)?)", src)
     helpers["const:DEPTH_MAX_PX"] = m.group(1) if m else ""
+    # living bookends (A7): the ambient loop's helper, its per-slide budget and its caps
+    helpers["ambientLoop("] = _func_body(src, "ambientLoop")
+    m = re.search(r"var AMBIENT_MAX\s*=\s*(\d+)", src)
+    helpers["const:AMBIENT_MAX"] = m.group(1) if m else ""
+    m = re.search(r"var AMBIENT_CAP\s*=\s*\{([^}]*)\}", src)
+    helpers["const:AMBIENT_CAP"] = m.group(1) if m else ""
     return beats, idle, helpers
 
 
@@ -197,6 +203,8 @@ def choreograph_tables():
             "recipes": set(getattr(choreograph, "SCENE_RECIPES", ())),
             "annotation": annotation_table(),
             "depth": {"maxPx": choreograph.DEPTH_MAX_PX, "templateRoles": list(choreograph.DEPTH_ROLES)},
+            "ambient": {"max": choreograph.AMBIENT_MAX, "caps": dict(choreograph.AMBIENT_CAP), "modes": list(choreograph.AMBIENT_MODES),
+                        "templateRoles": list(choreograph.AMBIENT_ROLES), "dials": list(choreograph.AMBIENT_DIALS)},
             "roles": set(choreograph.TIER) | {"emphasis", "hero-title", "scene", "visit"}}
 
 
@@ -252,6 +260,36 @@ def depth_lint(I, idle, helpers, tables):
         fails.append(f"idle `depth-drift`: the runtime reads b.{reads}, the catalogue declares params {declared}")
     if "depth-drift" in idle and "depthDrift(" not in idle["depth-drift"]:
         fails.append("idle `depth-drift`: the addIdle case no longer hands the stack to depthDrift()")
+    return fails
+
+
+def ambient_lint(I, idle, helpers, tables):
+    """Living bookends (A7): the catalogue's per-slide budget, amplitude caps, modes, slide roles,
+    opt-in and parameters against the runtime (AMBIENT_MAX, AMBIENT_CAP, what ambientLoop reads) and
+    choreograph (AMBIENT_MAX, AMBIENT_CAP, AMBIENT_ROLES, AMBIENT_DIALS)."""
+    fails = []
+    g, body = I.get("ambient"), helpers.get("ambientLoop(") or ""
+    if g is None:
+        return fails
+    a = tables.get("ambient") or {}
+    rt_max = helpers.get("const:AMBIENT_MAX") or ""
+    if g.get("maxPerSlide") != a.get("max") or str(g.get("maxPerSlide")) != rt_max:
+        fails.append(f"idle `ambient`: catalogue maxPerSlide {g.get('maxPerSlide')} ≠ choreograph.AMBIENT_MAX {a.get('max')} / motion.js AMBIENT_MAX {rt_max or 'missing'}")
+    rt_cap = {k: float(v) for k, v in re.findall(r"(\w+):\s*([\d.]+)", helpers.get("const:AMBIENT_CAP") or "")}
+    if {k: float(v) for k, v in (g.get("caps") or {}).items()} != {k: float(v) for k, v in (a.get("caps") or {}).items()} or rt_cap != {k: float(v) for k, v in (g.get("caps") or {}).items()}:
+        fails.append(f"idle `ambient`: catalogue caps {g.get('caps')} ≠ choreograph.AMBIENT_CAP {a.get('caps')} / motion.js AMBIENT_CAP {rt_cap or 'missing'}")
+    if sorted(g.get("modes") or {}) != sorted(a.get("modes") or []):
+        fails.append(f"idle `ambient`: catalogue modes {sorted(g.get('modes') or {})} ≠ choreograph.AMBIENT_MODES {sorted(a.get('modes') or [])}")
+    if list(g.get("templateRoles") or []) != list(a.get("templateRoles") or []):
+        fails.append(f"idle `ambient`: catalogue templateRoles {g.get('templateRoles')} ≠ choreograph.AMBIENT_ROLES {a.get('templateRoles')}")
+    if g.get("optIn") != "motion.ambient" or list(g.get("dials") or []) != list(a.get("dials") or []):
+        fails.append(f"idle `ambient`: must say it is opt-in per pack (optIn: motion.ambient) with the dials {a.get('dials')}")
+    reads = sorted({p for p in re.findall(r"\bb\.(\w+)", body) if not p.startswith("_")} - {"sel"})
+    declared = sorted((g.get("params") or {}).keys())
+    if reads != declared:
+        fails.append(f"idle `ambient`: the runtime reads b.{reads}, the catalogue declares params {declared}")
+    if "ambient" in idle and "ambientLoop(" not in idle["ambient"]:
+        fails.append("idle `ambient`: the addIdle case no longer hands the beat to ambientLoop()")
     return fails
 
 
@@ -409,6 +447,7 @@ def lint(cat, beats=None, idle=None, helpers=None, choreo=None, tables=None, vie
             if nm not in ((G.get(other) or I.get(other) or {}).get("notWith") or []):
                 fails.append(f"idle `{nm}` excludes `{other}` but not the other way round")
     fails += depth_lint(I, idle or {}, helpers or {}, tables)
+    fails += ambient_lint(I, idle or {}, helpers or {}, tables)
     want = {n: g["blurPx"] for n, g in G.items() if g.get("blurPx")}
     if radius != want:
         fails.append(f"check_motion.py cost radius table {radius} ≠ catalogue blurPx {want}")

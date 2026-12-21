@@ -61,13 +61,21 @@ impossible (then say why in your report). A deck with no thesis file: write the 
 infer in one line of your report and serve it the same way. Never contradict the thesis
 silently: a slide that cannot serve it is a line in your report.
 
+**The bookends live without you.** Where the pack opts in (`motion.ambient`), the choreographer
+gives the cover's marked motif image (`data-ambient`) a slow loop after its entrance, and the
+close's element with the cover's `data-echo` id the same loop: the close returns to the cover's
+world (`motion.md` § Living bookends). Do not write that loop into a scene (a scene's `idle`
+takes `shuttle` and `search` only); your close scene ends still, and the echo moves after it. If
+the thesis's `Echo:` is a shape and the summary shows no `ambient` on the close, say so in your
+report (`story_score.py` prints `BOOKENDS`).
+
 ## Stage the slide's argument, not its markup
 
 Every slide you direct starts from a **story recipe** (`motion.md` § Story recipes): the beat
 order that tells its content shape's point — a comparison's benchmark falls first and our line
 peels away from it, a KPI row says who before the hero number, a split shows the point share
 alone, a risk row lands its owner last, a loop repeats one level deeper when the point is
-compounding, a timeline travels the motif's axis to its decisive milestone, a quote holds on its
+compounding (`repeat-deeper`, below), a timeline travels the motif's axis to its decisive milestone, a quote holds on its
 turn word, the close echoes the cover line by line. Take the recipe and order from the
 thesis's per-slide row; where there is none, pick the recipe for the slide's `Structure:` /
 `Visual:` and say which in your report. Record both on the scene:
@@ -78,7 +86,9 @@ thesis's per-slide row; where there is none, pick the recipe for the slide's `St
 
 `recipe` is the recipe's name, `point` the id of the beat that carries the slide's point (it
 is the last beat that matters, after the hold). The choreographer ignores both keys;
-`story_score.py` reads them to measure the hold and the order.
+`story_score.py` reads them to measure the hold and the order. On a slide whose brief asks for a
+visual (bespoke, chart, pipeline …) the point beat must tell, not only appear: a fade, rise, wipe or
+spring there is scored FADES, not TELLS (draw, grow, trace, count, travel, solidify tell).
 
 **A hold before every point.** On every slide you direct, the point beat starts 0.3–0.5 s after
 everything before it has landed — a frame of stillness, then the point. Set its `at` from the
@@ -104,7 +114,9 @@ slides — the thing itself (the number's own element, the bar, the icon tile), 
 around it. This attribute is the one edit you make in a slide file; nothing else in the markup
 changes. Then run `choreograph.py --deck-dir "$DECK" --files` on both slides: a pair that
 breaks a rule is refused by name (`carry … refused (<reason>)`, § An element that travels
-across the cut in `motion.md`) — a size change is refused by design; an element that rests in
+across the cut in `motion.md`) — a line of text that changes size is refused by design, while an
+image, a shape, a chart frame or a card may change size (it resizes by a clip, its two layouts
+cross-fade, nothing is scaled: `carry … resizes W×H → W×H`); an element that rests in
 the same place on both slides is a **stay-put** carry (it never leaves the screen while the
 rest of the slide changes around it). A refused pair: remove its marks and say so in your
 report with the reason; never force one by editing the slide's layout. When the thesis says
@@ -289,6 +301,16 @@ next slide, never to a different series that happens to sit in the same place.
   `"idle": [{"effect": "search", "sel": "[data-beam='a']", "origin": "1412px 414px", "deg": 5,
   "dur": 2600}]` — a few degrees either side of rest and back until the slide is left. Split the shape
   out of any label first: a `turn` or `search` on an element that holds text is refused by name.
+- **A loop whose point is that it compounds** (a flywheel, a feedback loop, a learning cycle — when
+  the brief says each turn makes the next one better, cheaper or deeper; never for a loop that just
+  repeats, and never for a linear process): one lap at full size, a `travel` with `curve: "ring"`
+  round the hub, then `{"id": "deeper", "effect": "repeat-deeper", "of": "lap", "scale": 0.55,
+  "speed": 1.6, "reveal": "<the deeper layer: an inner ring, the second-order effect>", "label":
+  "<the deeper level's label>"}` — the same lap once more, drawn toward the hub and faster, adding the
+  layer as it passes, the label last (make `deeper-label` the scene's `point`, recipe `cycle`). The
+  deeper lap is its own presenter step by default; keep the first lap under about 4 s (`leg` 0.35–0.4,
+  `dwell` 0.1 on a six-stop ring). The deeper layer is drawn into the slide as it rests (the static
+  slide shows it); the recipe only brings it in. `of` must be a hopping travel of the scene (not a `token` or `along` travel): refused by name.
 - **An explanation, one stage per key press** (a formula, a derivation, a rule applied to a case):
   `{"effect": "explain", "at": 0.2, "steps": [{"write": "#t1"}, {"copyTo": ["#t1 .x", "#t2 .x"]},
   {"write": "#t2 .rest"}, {"circumscribe": "#t2 .rest", "off": true}]}` — a recipe the choreographer
@@ -308,9 +330,10 @@ next slide, never to a different series that happens to sit in the same place.
   states of a diagram or an equation whose parts carry `data-k`: matched parts move, A's others fade
   out first, B's new ones fade in last (`phases`). On one slide the state before (`from`, or the
   morph's `sel`) is authored `visibility: hidden`, so the static slide shows the state after; one on
-  show is refused by name. A box that changes size ACROSS a cut: mark both elements
+  show is refused by name. A box that changes size ACROSS a cut needs no scene: a carried image,
+  shape, chart frame or card resizes on its own (its two layouts cross-fade). Mark both elements
   `data-carry="<id>" data-carry-morph`, or put `{"effect": "morph-box", "carry": "<id>"}` in the
-  arriving slide's scene — the only way a carried size change is accepted.
+  arriving slide's scene, only for the older wipe: a box of fill whose new content is wiped in.
 - `spotlight` — the word spotlight for a thesis or pull-quote slide whose template carries one
   (`[data-spotlight]` on the sentence, a `[data-spotlight-frame]` inside the emphasised word): `sel`
   = the frame; it travels the sentence word by word (`stops`, default 5 on a long sentence) to that

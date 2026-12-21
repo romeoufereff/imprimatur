@@ -32,8 +32,8 @@
  *
  * Messages (parent viewer ↔ this slide), {ns:"imprimatur-motion", type, ...}:
  *   out: ready{total_ms, steps, stages, static} · key{key, shiftKey} · step{stage, of, settled, remaining} ·
- *        complete · entered{first_ms, landed, swapped, ink_ms, moved, back} · seeked · ended · carry{n} · left{kept}
- *   in : enter{from, cover, meet, back, carry} · play · seek{t} · next-step · prev-step · to-end · restart ·
+ *        complete · entered{first_ms, landed, swapped, ink_ms, moved, back} · seeked · ended · carry{n, snap} · left{kept}
+ *   in : enter{from, cover, meet, back, carry, snap} · play · seek{t} · next-step · prev-step · to-end · restart ·
  *        set-static{value} · carry?{with} · leave{to, ms, held} · seek-leave{t}
  * `enter` is how a slide arrives through a cut (see enter() below): what is the same in the same
  * place as on the slide being left is on stage from the first frame. `enter{back}` shows the slide
@@ -98,6 +98,8 @@
   try {
     stepsOn = /[?&]steps=1(?:&|$)/.test(location.search) || !!window.__IMPRIMATUR_STEPS;
     var mk0 = /[?&]step=(\d+)(?:&|$)/.exec(location.search); if (mk0) { stepK = parseInt(mk0[1], 10); stepsOn = true; }
+    // (the single-file export's srcdoc has no query: the presenter view's frozen step comes as a global)
+    if (stepK === null && window.__IMPRIMATUR_STEP > 0) { stepK = parseInt(window.__IMPRIMATUR_STEP, 10); stepsOn = true; }
   } catch (e) {}
   var gsapUrl = (selfEl && selfEl.getAttribute("data-gsap")) || spec.gsapUrl ||
                 "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js";
@@ -1667,6 +1669,19 @@
           if (!hub || w.via || !beat.orbit || beat.orbit === "through") return c0;
           var ux = c0.x - hub.x, uy = c0.y - hub.y, U = Math.hypot(ux, uy) || 1, rr = radiusOf(w.el) * (beat.orbit === "inner" ? -1 : 1);
           return { x: c0.x + ux / U * rr, y: c0.y + uy / U * rr }; };
+        // (A8, 2026-12) a deeper lap (choreograph's `repeat-deeper`): the same route drawn toward the hub
+        // by `inset` (0.3–0.95) — every point, the start too, at hub + (p − hub) · inset — by a smaller
+        // token that touches no stop (no acknowledgement, no trace): the stops were met on the first lap
+        var inset = +beat.inset > 0 && +beat.inset < 1 ? Math.max(0.3, Math.min(0.95, +beat.inset)) : 1;
+        if (inset < 1) {
+          if (!hub) { var real2 = wps.filter(function (w) { return !w.via; }); if (!real2.length) real2 = wps;
+            var hx = 0, hy = 0; real2.forEach(function (w) { var c1 = centerOf(w.el); hx += c1.x; hy += c1.y; });
+            hub = { x: hx / real2.length, y: hy / real2.length }; }
+          var inward = function (p) { return { x: hub.x + (p.x - hub.x) * inset, y: hub.y + (p.y - hub.y) * inset }; };
+          var pointOf0 = pointOf;
+          pointOf = function (w) { return inward(pointOf0(w)); };
+          start = inward(start);
+        }
         // the points of one leg, a (excluded) → b (included)
         var segment = function (a, b2, legNo) {
           if (ring) {
@@ -1682,7 +1697,7 @@
           return [{ x: (a.x + b2.x) / 2 - vy / L * bow, y: (a.y + b2.y) / 2 + vx / L * bow }, b2];
         };
         var token = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        token.setAttribute("cx", start.x); token.setAttribute("cy", start.y); token.setAttribute("r", +beat.r || Math.max(8, (+src.getAttribute("r") || 40) * 0.4));
+        token.setAttribute("cx", start.x); token.setAttribute("cy", start.y); token.setAttribute("r", (+beat.r || Math.max(8, (+src.getAttribute("r") || 40) * 0.4)) * Math.max(0.6, inset));
         var fill = beat.fill || src.getAttribute("fill") || "currentColor";
         token.setAttribute("fill", fill); token.setAttribute("data-motion-token", "");
         if (beat.stroke) { token.setAttribute("stroke", beat.stroke); token.setAttribute("stroke-width", "3"); }
@@ -1710,7 +1725,7 @@
           // the visit: the island acknowledges, a trace stays behind
           var stop = w.el, springIn = beat.visitEffect === "spring";
           remember(stop);
-          if (!springIn) {   // with visitEffect "spring" the reveal itself is the acknowledgement
+          if (!springIn && inset === 1) {   // with visitEffect "spring" the reveal itself is the acknowledgement (a deeper lap touches no stop)
             if (cfg.textScale) { tl.to(stop, { scale: 1.08, transformOrigin: "50% 50%", duration: 0.16, ease: cfg.ease }, t - 0.05); tl.to(stop, { scale: 1, duration: 0.22, ease: cfg.move }, t + 0.11); }
             // (where nothing may scale, the visit is acknowledged by the trace it leaves, nothing more)
           }
@@ -1988,6 +2003,109 @@
     } });
     st.tl.fromTo(px, { v: 0 }, { v: 1, duration: total, ease: "none", immediateRender: true }, at);
     return { clone: shell, off: { x: A.x - B.x, y: A.y - B.y }, left: B.x, top: B.y, ease: easeName };
+  }
+
+  // ── a resize across the cut (2026-12-20, A9) ─────────────────────────────
+  // An image, a shape, a chart frame or a card whose box changes size between the two slides (no
+  // mark needed; a text element is refused by the planner). The traveller is the morph box: a
+  // childless-looking shell moved by its LAYOUT position (left / top: it starts laid out exactly
+  // where the element was on the slide being left, so it is painted on the same pixels) and
+  // resized by a clip-path inset (round r) — never a transform, never a scale. Inside it, the
+  // element laid out at each side's own size: the layout of the slide being left (a snapshot it
+  // hands over at the cut, every computed style inlined, so it paints here as it painted there)
+  // and this slide's own (a clone of the element). Both are centred in the box; the arriving one
+  // fades in over the first 55 % of the move, the one left fades out over the last 55 %: the two
+  // cross-fade, the glyphs of neither are resized. The box is at rest after moveS (capped by the
+  // planner: at rest 0.75 s after the key press); at `flip` the element itself takes over.
+  var SNAP_SKIP = /^(transition|animation|will-change|visibility|cursor|pointer-events|user-select|-webkit-user-|caret|scroll|view-transition|content-visibility|contain|container|anchor|position-|inset-area|interpolate-size|field-sizing)/;
+  function inlineComputed(src, dst, pseudo) {
+    var cs = getComputedStyle(src, pseudo || null), out = [];
+    for (var i = 0; i < cs.length; i++) {
+      var p = cs[i]; if (p.indexOf("--") === 0 || SNAP_SKIP.test(p)) continue;
+      var v = cs.getPropertyValue(p); if (v !== "") out.push(p + ":" + v);
+    }
+    dst.setAttribute("style", out.join(";"));
+    return cs;
+  }
+  // The element as this slide lays it out, as markup that paints the same in another slide's
+  // document: every element's computed style inlined (its pseudo-elements made real spans), ids,
+  // classes and carry marks dropped (an <svg>'s own ids stay: its gradients refer to them), a
+  // canvas turned into its picture. Read from the untouched DOM (prepareCarry), so no from-state.
+  function snapshotOf(el) {
+    var slide = document.getElementById("slide"); if (!slide || !el) return null;
+    var c = el.cloneNode(true), src = [el].concat([].slice.call(el.querySelectorAll("*"))), dst = [c].concat([].slice.call(c.querySelectorAll("*")));
+    if (src.length !== dst.length) return null;
+    src.forEach(function (n, i) {
+      var d = dst[i];
+      if (/^(script|style)$/i.test(n.tagName)) { d.parentNode && d.parentNode.removeChild(d); return; }
+      inlineComputed(n, d);
+      ["::before", "::after"].forEach(function (ps) {
+        if (n instanceof SVGElement || /^(img|canvas|video|input|br|hr)$/i.test(n.tagName)) return;
+        var pc = getComputedStyle(n, ps), ct = pc.content;
+        if (!ct || ct === "none" || ct === "normal") return;
+        var sp = document.createElement("span"); inlineComputed(n, sp, ps);
+        var mt = /^"((?:[^"\\]|\\.)*)"$/.exec(ct); sp.textContent = mt ? mt[1].replace(/\\(.)/g, "$1") : "";
+        if (ps === "::before") d.insertBefore(sp, d.firstChild); else d.appendChild(sp);
+      });
+      if (n.tagName && n.tagName.toLowerCase() === "canvas") {
+        try { var im = document.createElement("img"); im.src = n.toDataURL(); im.setAttribute("style", d.getAttribute("style")); d.parentNode ? d.parentNode.replaceChild(im, d) : (c = im); } catch (e) {}
+      }
+      if (d.removeAttribute) {
+        if (!d.closest || !d.closest("svg") || d.tagName.toLowerCase() === "svg") d.removeAttribute("id");
+        d.removeAttribute("class"); d.removeAttribute("data-carry"); d.removeAttribute("data-carry-morph");
+        if (d.tagName && d.tagName.toLowerCase() === "img") { d.removeAttribute("loading"); d.setAttribute("decoding", "sync"); }
+      }
+    });
+    var sr = slide.getBoundingClientRect(), k = slideScale(), r = el.getBoundingClientRect(), cs = getComputedStyle(el), st = c.style;
+    st.position = "absolute"; st.margin = "0"; st.left = "0px"; st.top = "0px"; st.right = "auto"; st.bottom = "auto";
+    st.width = (r.width / k) + "px"; st.height = (r.height / k) + "px"; st.boxSizing = "border-box"; st.maxWidth = "none"; st.maxHeight = "none"; st.minWidth = "0"; st.minHeight = "0";
+    st.transform = "none"; st.translate = "none"; st.rotate = "none"; st.scale = "none"; st.flex = "none";
+    if (/^inline/.test(cs.display) && cs.display !== "inline-flex" && cs.display !== "inline-grid") st.display = "inline-block";
+    var above = shownOpacity(el, true); st.opacity = String((parseFloat(cs.opacity) || 1) * above);
+    c.setAttribute("aria-hidden", "true");
+    return c.outerHTML;
+  }
+  function addCrossTraveller(st, mv, at, flip) {
+    var el = liveEl(mv), slide = document.getElementById("slide"), g = mv.morph;
+    if (!el || !slide || !mv._clone || !g || !Array.isArray(g.a) || !Array.isArray(g.b)) return false;
+    var A = { x: g.a[0], y: g.a[1], w: g.a[2], h: g.a[3] }, B = { x: g.b[0], y: g.b[1], w: g.b[2], h: g.b[3] }, W = Math.max(A.w, B.w), H = Math.max(A.h, B.h);
+    var r = Array.isArray(g.r) ? g.r : [0, 0], ease = (spec.easing && spec.easing.move) || "power2.inOut";
+    var shell = morphShell(B, W, H, mv.id); shell.setAttribute("data-motion-standin", mv.id || ""); shell.setAttribute("data-motion-cross", "");
+    shell.style.overflow = "visible";
+    // the layout left: the other slide's snapshot; without one (a viewer older than A9) this slide's element laid out at that size
+    var la = null;
+    if (mv._snap) { var tmp = document.createElement("div"); tmp.innerHTML = mv._snap; la = tmp.firstElementChild; }
+    if (!la) { la = mv._clone.cloneNode(true); la.style.width = A.w + "px"; la.style.height = A.h + "px"; }
+    var lb = mv._clone.cloneNode(true);
+    la.setAttribute("data-motion-layer", mv._snap ? "left" : "left-here"); lb.setAttribute("data-motion-layer", "here");
+    [la, lb].forEach(function (n) { n.removeAttribute("data-motion-standin");n.style.position = "absolute"; n.style.margin = "0"; n.style.left = "0px"; n.style.top = "0px"; n.style.zIndex = "auto"; });
+    var oa = parseFloat(la.style.opacity), ob = parseFloat(lb.style.opacity); if (isNaN(oa)) oa = 1; if (isNaN(ob)) ob = 1;
+    shell.appendChild(la); shell.appendChild(lb);
+    slide.appendChild(shell); st.clones.push(shell);
+    var rule = document.createElement("style");
+    rule.setAttribute("data-motion-carry", "");
+    rule.textContent = '#slide [data-carry="' + String(mv.id).replace(/["\\]/g, "\\$&") + '"]{visibility:hidden !important}';
+    (document.head || document.documentElement).appendChild(rule); st.rules.push(rule);
+    var px = {}, p = 0, shown = 0;
+    var write = function () {
+      if (shown >= 1) { rule.disabled = true; shellOff(shell); shell.style.left = B.x + "px"; shell.style.top = B.y + "px"; return; }
+      rule.disabled = false;
+      var R = { x: mixN(A.x, B.x, p), y: mixN(A.y, B.y, p), w: mixN(A.w, B.w, p), h: mixN(A.h, B.h, p) }, rr = mixN(+r[0] || 0, +r[1] || 0, p);
+      var s_ = shell.style;
+      s_.left = r3(R.x) + "px"; s_.top = r3(R.y) + "px"; s_.transform = ""; s_.opacity = ""; s_.backgroundColor = ""; s_.visibility = "visible";
+      // the box is laid out at the window's size and clipped to it (round r) while it moves; at either end
+      // the layout shown fills it exactly and no clip is set: a clip on a fractional edge re-antialiases the
+      // element's own border (measured MAE 0.66 at the swap on a 16 px rounded frame at x = 1480.4)
+      s_.width = r3(R.w) + "px"; s_.height = r3(R.h) + "px";
+      s_.clipPath = p > 0 && p < 1 ? "inset(0px round " + r3(rr) + "px)" : "none";
+      la.style.left = r3((R.w - A.w) / 2) + "px"; la.style.top = r3((R.h - A.h) / 2) + "px"; la.style.opacity = String(r3(oa * (1 - span01(p, 0.45, 1))));
+      lb.style.left = r3((R.w - B.w) / 2) + "px"; lb.style.top = r3((R.h - B.h) / 2) + "px"; lb.style.opacity = String(r3(ob * span01(p, 0, 0.55)));
+    };
+    Object.defineProperty(px, "p", { get: function () { return p; }, set: function (v) { p = v; write(); } });
+    Object.defineProperty(px, "shown", { get: function () { return shown; }, set: function (v) { shown = v; write(); } });
+    st.tl.fromTo(px, { p: 0 }, { p: 1, duration: moveS(mv), ease: ease, immediateRender: true }, at);
+    st.tl.fromTo(px, { shown: 0 }, { shown: 1, duration: 0.001, ease: "none", immediateRender: true }, Math.max(at + moveS(mv), flip) + 0.001);
+    return { clone: shell, off: { x: A.x - B.x, y: A.y - B.y }, left: B.x, top: B.y, ease: ease };
   }
 
   // ── keyed two-state morph (2026-12, H9) ──────────────────────────────────
@@ -2329,6 +2447,7 @@
       prepareCarry();           // a stand-in for every element that travels across a cut, cloned from the untouched DOM (nothing unless a pair is planned)
       prepareMorphs();          // morph-box / morph / copy-to / circumscribe / write: both states measured at rest (nothing unless a beat asks)
       var idleTl = gsap.timeline({ paused: true });
+      ambientCount = 0;         // (AMBIENT_MAX counts this build's ambient elements)
       (spec.idle || []).forEach(function (b) { addIdle(gsap, idleTl, b, cfg); (b._els || []).forEach(function (e) { idleEls.push(e); }); });
       // the camera wrapper is an idle target too
       (spec.idle || []).forEach(function (b) { if (b.effect === "camera") { var tg = (b._els || [])[0], w = tg && cameraRootFor(tg); if (w) idleEls.push(w); } });
@@ -2472,6 +2591,9 @@
       case "depth-drift":   // the cover's depth layers (H14): a few px by layer weight, a finite yoyo, the still itself at rest
         (b._els || resolve(b.sel)).slice(0, 1).forEach(function (stack) { depthDrift(tl, stack, b); });
         break;
+      case "ambient":       // a bookend's own imagery (A7): beams sway, a water level swells, a shape floats or glows — see ambientLoop()
+        ambientLoop(tl, b);
+        break;
       case "breathe":
         (b._els || resolve(b.sel)).forEach(function (el) {
           remember(el);
@@ -2481,6 +2603,60 @@
     }
   }
   function stopIdle() { if (api.idle) { api.idle.pause(); api.idle.progress(0); } }
+  // ── ambient motion on a bookend (A7, 2026-12) ─────────────────────────────────────────────
+  // The cover's own imagery keeps living while the presenter talks, and the close returns to it:
+  // an element marked `data-ambient="sway|swell|float|glow"` (choreograph.py plans it on the first
+  // and last slide only, where the pack opts in with `motion.ambient`) moves a little about its
+  // rest, a sine of the idle timeline's own time — seekable: the same t shows the same frame from
+  // anywhere. sway: a rotation of `amp` degrees either side of rest (a beam, a needle); swell: a
+  // vertical scale of 1 ± amp from its bottom edge (a water level breathing); float: a vertical
+  // travel of ± amp px; glow: its opacity dips by at most `amp` of its own and comes back. Never on
+  // anything that holds text (skipped here, refused by choreograph.py), at most AMBIENT_MAX
+  // elements a slide, every amplitude capped here whatever the spec asks. Written through the CSS
+  // individual properties (rotate / scale / translate) and opacity, never the element's
+  // `transform` attribute; at every half period (sway, swell, float), every period (glow) and the
+  // end of `cycles`, each property is back as authored: the static DOM. `cycles` 0 loops until the
+  // slide is left. Like every idle loop it starts when the entrance is complete (after the last
+  // presenter step), stops the moment a step, a seek or a cut takes the timeline, and never runs in
+  // the static render, the exports or reduced motion.
+  var AMBIENT_MAX = 2;
+  var AMBIENT_CAP = { sway: 8, swell: 0.04, float: 8, glow: 0.35 };
+  var AMBIENT_AMP = { sway: 3, swell: 0.015, float: 4, glow: 0.2 };
+  var ambientCount = 0;
+  function ambientLoop(tl, b) {
+    var mode = AMBIENT_CAP.hasOwnProperty(b.mode) ? b.mode : "float";
+    var amp = Math.min(AMBIENT_CAP[mode], Math.abs(+b.amp || AMBIENT_AMP[mode]));
+    var period = Math.max(3, (+b.dur || 6000) / 1000), cycles = Math.max(0, Math.min(8, Math.round(+b.cycles || 0)));
+    var els = (b._els || resolve(b.sel)).filter(function (el) { return !holdsText(el); });
+    els = els.slice(0, Math.max(0, AMBIENT_MAX - ambientCount));
+    ambientCount += els.length;
+    b._els = els;
+    els.forEach(function (el, i) {
+      remember(el);
+      var st = el.style, o0 = st.opacity, r0 = st.rotate, s0 = st.scale, t0 = st.translate, tor0 = st.transformOrigin, tb0 = st.transformBox;
+      var own0 = parseFloat(getComputedStyle(el).opacity); if (isNaN(own0)) own0 = 1;
+      var origin = typeof b.origin === "string" ? b.origin : (mode === "swell" ? "50% 100%" : "50% 50%");
+      var boxed = !/px/.test(origin) && !!el.ownerSVGElement;      // a % origin on an SVG shape: about its own box
+      var cur = 0, px = {};
+      var write = function (v) {
+        var a = 2 * Math.PI * v, k = mode === "glow" ? (1 - Math.cos(a)) / 2 : Math.sin(a);
+        if (Math.abs(k) < 1e-9) {           // at rest: the element as authored
+          st.opacity = o0; st.rotate = r0; st.scale = s0; st.translate = t0; st.transformOrigin = tor0; st.transformBox = tb0;
+          if (!el.getAttribute("style")) el.removeAttribute("style");
+          return;
+        }
+        if (mode === "glow") { st.opacity = (own0 * (1 - amp * k)).toFixed(4); return; }
+        if (mode === "float") { st.translate = "0px " + (-amp * k).toFixed(3) + "px"; return; }
+        st.transformOrigin = origin; if (boxed) st.transformBox = "fill-box";
+        if (mode === "sway") st.rotate = (amp * k).toFixed(4) + "deg";
+        else st.scale = "1 " + (1 + amp * k).toFixed(5);
+      };
+      Object.defineProperty(px, "v", { get: function () { return cur; }, set: function (v) { cur = Math.round(v * 1e6) / 1e6; write(cur % 1 === 0 ? 0 : cur); } });
+      var start = Math.max(0, +b.delay || 0) + i * Math.max(0, +b.stagger || 0);
+      if (cycles) tl.fromTo(px, { v: 0 }, { v: cycles, duration: period * cycles, ease: "none", immediateRender: false }, start);
+      else tl.fromTo(px, { v: 0 }, { v: 1, duration: period, ease: "none", repeat: -1, immediateRender: false }, start);
+    });
+  }
   // ── depth layers on the cover (H14, 2026-12) ──────────────────────────────────────────────
   // The forge cut the approved cover still into 2–3 layers (design-system-forge depth_layers.py)
   // that recompose it exactly: in the slide they sit over the still inside `[data-depth-stack]`,
@@ -2604,6 +2780,8 @@
     ((spec.carry || {}).move || []).concat((spec.carryNext || {}).move || [], keep).forEach(function (mv) {
       mv._el = resolve(mv.sel)[0] || null;
       mv._clone = mv._el ? makeStandIn(mv._el) : null;
+      // a resize (A9): this side's layout, handed to the neighbour at the cut (the `carry` answer)
+      if (mv._el && mv.morph && mv.morph.cross && !mv.keep) { try { mv._snapHtml = snapshotOf(mv._el); } catch (e) { mv._snapHtml = null; } }
     });
   }
   api.standIn = makeStandIn;       // (a probe may compare a stand-in with the element it stands for)
@@ -2629,6 +2807,7 @@
   // The stand-in of one move, added to an arrival's timeline: at the place the element had on the
   // other slide when the timeline is at `at`, at rest MOVE_S later, exchanged for the original at `flip`.
   function addTraveller(st, mv, at, flip) {
+    if (mv.morph && mv.morph.cross) return addCrossTraveller(st, mv, at, flip);      // an image, a shape, a chart frame, a card that changes size (A9)
     if (mv.morph) return addMorphTraveller(st, mv, at, flip);      // a box that changes size across the cut (H8): see addMorphTraveller()
     var el = liveEl(mv), slide = document.getElementById("slide");
     if (!el || !mv._clone || !slide) return false;
@@ -2872,6 +3051,7 @@
     unleave();
     // the carry cut (the viewer says so, and only between the planned pair): what travels in from the slide being left
     var moves = (m && m.carry) ? carryWith(m.from).filter(function (mv) { return mv._clone; }) : [];
+    moves.forEach(function (mv) { mv._snap = (m && m.snap && typeof m.snap[mv.id] === "string") ? m.snap[mv.id] : null; });     // (A9: the other side's layout of a resized element)
     // Going back — or forward again into a slide that has already played, with something carried in:
     // the slide is shown settled, never built a second time; only its traveller moves.
     if ((m && m.back) || ((api.entered || api.restored) && moves.length)) { arriveSettled(m, moves); return; }
@@ -3045,7 +3225,11 @@
         if (api.tl && !settledIn) { stopIdle(); api.tl.pause(); api.tl.time(Math.max(0, Math.min((api.t0 || 0) + (+m.t || 0), api.stages ? stageSettle(0) : api.tl.duration())), true); }
         post({ type: "seeked" }); }); break;
       case "frame": frameAt(m.t, !!m.rel).then(function (f) { post(Object.assign({ type: "framed" }, f)); }); break;
-      case "carry?": build().then(function () { post({ type: "carry", n: api.tl ? carryWith(m["with"]).filter(function (mv) { return mv._clone && (m.arriving || !awayFromRest(mv)); }).length : 0 }); }); break;
+      case "carry?": build().then(function () {
+        var mvs = api.tl ? carryWith(m["with"]).filter(function (mv) { return mv._clone && (m.arriving || !awayFromRest(mv)); }) : [], snap = {};
+        // the slide being left hands over its layout of a resized element (A9): the viewer passes it to the slide arriving
+        if (!m.arriving) mvs.forEach(function (mv) { if (mv._snapHtml) snap[mv.id] = mv._snapHtml; });
+        post(Object.assign({ type: "carry", n: mvs.length }, Object.keys(snap).length ? { snap: snap } : {})); }); break;
       case "leave": build().then(function () { leave(m); }); break;
       case "seek-leave": if (leaveState) { leaveState.tl.pause(); leaveState.tl.time(Math.max(0, Math.min(+m.t || 0, leaveState.tl.duration())), true); } break;
       case "next-step": nextStep(); break;

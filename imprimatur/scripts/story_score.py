@@ -15,7 +15,9 @@ Reads what the pipeline already wrote — `motion/motion.json` (the plan the run
              keep their whole span); kept chrome and kept decor (decor_beats) never shorten it
   verdict    TELLS, or ORDER when the slide would tell but reaches its point out of its recipe's
              order (order_faults: the benchmark not landing alone before ours; what the point
-             reveals already on screen before it), with the reason as a finding
+             reveals already on screen before it), with the reason as a finding; or FADES when
+             the slide's brief asks for a visual (bespoke, chart, pipeline …) and its point only
+             appears (a fade, rise, wipe, spring: no effect of MEANING), a finding too (plan D9)
   order      how the point is reached: `scene` (a director scene, `recipe` named when the
              scene records one), `last` (the auto plan lands the point last), or `-`
   entrance   the entrance length in seconds
@@ -32,6 +34,10 @@ per `Carry:` pair of the thesis (thesis_carry_check), whether the slides carry i
 `refused` / `one side` / `not marked` / `not adjacent` — and whether the close carries the thesis's
 `Echo:` of the cover (a shared `data-echo` mark or a line of the same words); each miss is a
 finding, as are fewer than two pairs with no `Carry: none — <reason>` and no `Echo:` line;
+
+the bookends (A7, bookend_check): whether the close plays the cover's ambient motion on the
+cover's `data-echo` motif — `echoed`, else `cover only` / `unlinked` / `close only` (each a
+finding) or `still` (no ambient motion: a calm pack);
 
 and per deck: directed slides, carried elements, cut-direction consistency (against the
 thesis's `Cut:` when there is one, else the most common direction), the spread of entrance
@@ -218,6 +224,26 @@ def thesis_carry_check(deck, plan, thesis):
         words = lambda s: {_norm(b.get("text")) for b in s.get("beats") or [] if _norm(b.get("text"))}
         echo = "echoed" if (marks(cover) & marks(close)) or (words(cover) & words(close)) else "missing"
     return {"pairs": rows, "echo": echo}
+
+
+def bookend_check(plan):
+    """(A7, 2026-12) Living bookends: does the close return to the cover's world in motion? The
+    `ambient` idle loops of the deck's first and last slides (motion.json). `echoed`: the close plays
+    an ambient loop on an element with a `data-echo` id the cover's ambient element also carries (the
+    same motif, moving); `cover only`: the cover lives and the close is still; `unlinked`: both live,
+    on no shared motif; `close only`: the close lives and the cover is still; `still`: neither (no
+    finding — a calm pack, or a deck with no marked imagery). None for a deck of one slide."""
+    specs = plan.get("slides") or []
+    if len(specs) < 2:
+        return None
+    amb = lambda s: [b for b in s.get("idle") or [] if isinstance(b, dict) and b.get("effect") == "ambient"]
+    cov, clo = amb(specs[0]), amb(specs[-1])
+    ids = {b.get("echo") for b in cov if b.get("echo")}
+    motif = sorted({b.get("echo") for b in clo if b.get("echo") in ids})
+    state = ("echoed" if motif else "unlinked" if cov and clo else "cover only" if cov else "close only" if clo else "still")
+    desc = lambda bs: [f"{b.get('mode')}" + (f" `{b['echo']}`" if b.get("echo") else "") for b in bs]
+    return {"state": state, "motif": motif, "cover": desc(cov), "close": desc(clo),
+            "cover_file": specs[0].get("file"), "close_file": specs[-1].get("file")}
 
 
 def _read(p):
@@ -496,9 +522,11 @@ def score_slide(i, spec, scene, brief, row=None):
     held = cover or (hold is not None and hold >= HOLD_MIN - HOLD_TOL)
     tells = has_point and order != "-" and held and told_by
     faults = order_faults(i, spec, scene, brief, row, point) if has_point else []
-    verdict = ("ORDER" if faults else "TELLS") if tells else None
-    tells = tells and not faults
     visual = (brief or {}).get("Visual", "")
+    kind = visual.split()[0].strip("(,;").lower() if visual else ""
+    point_fades = has_point and kind not in ("", "none", "text") and point.get("effect") not in MEANING
+    verdict = ("ORDER" if faults else "FADES" if point_fades else "TELLS") if tells else None
+    tells = tells and not faults and not point_fades
     return {
         "file": spec.get("file"),
         "directed": bool(spec.get("scene")),
@@ -520,6 +548,7 @@ def score_slide(i, spec, scene, brief, row=None):
         "tells": tells,
         "verdict": verdict,
         "order_faults": faults,
+        "point_fades": point_fades,
     }
 
 
@@ -677,11 +706,13 @@ def score(deck):
         "meaning_mean": round(sum(s["meaning"] for s in slides) / len(slides), 2) if slides else 0.0,
         "tells": sum(1 for s in slides if s["tells"]),
         "out_of_order": sum(1 for s in slides if s["verdict"] == "ORDER"),
+        "point_fades": sum(1 for s in slides if s["verdict"] == "FADES"),
         "joined": sum(1 for j in joins if j["join"] != "none"),
         "joins_small": sum(1 for j in joins if j["big_enough"] is False),
         "joins_planned": sum(1 for j in joins if j.get("planned") or j["join"] == "carried"),
         "thesis": thesis,
         "thesis_carry": thesis_carry_check(deck, plan, thesis) if thesis["present"] else {"pairs": [], "echo": None},
+        "bookends": bookend_check(plan),
     }
     return {"deck": deck_out, "slides": slides, "cuts": cuts, "joins": joins}
 
@@ -700,6 +731,9 @@ def findings(result):
     for s in result["slides"]:
         for f in s.get("order_faults") or []:
             out.append(f"{s['file']} out of order — {f}")
+        if s.get("verdict") == "FADES":
+            out.append(f"{s['file']} point only appears — its brief asks for a {s['visual']} and `{s['point']}` lands by "
+                       f"`{s['point_effect']}`: tell it (draw, grow, trace, count, travel, solidify …)")
     if d["carries"] == 0 and not th.get("carry_reason") and not th.get("carry_none_reason"):
         out.append("no carried element and no stated reason (motion-thesis.md `Carry: none — <reason>`)")
     tc = d.get("thesis_carry") or {}
@@ -717,6 +751,15 @@ def findings(result):
         out.append("the thesis names no echo of the cover on the close (`Echo: <the element>` or `Echo: none — <reason>`)")
     elif tc.get("echo") == "missing":
         out.append(f"thesis echo not built — `{th['echo'][:60]}`: the cover and the close share no data-echo mark and no line of the same words")
+    be = d.get("bookends") or {}
+    if be.get("state") == "cover only":
+        out.append(f"bookends: the cover's imagery lives ({', '.join(be['cover'])}) and the close does not return to it — "
+                   f"mark the cover's motif on {be['close_file']} with the same data-echo id (it takes the cover's motion)")
+    elif be.get("state") == "unlinked":
+        out.append(f"bookends: the cover ({', '.join(be['cover'])}) and the close ({', '.join(be['close'])}) both live, on no shared motif — "
+                   "the close echoes the cover when its moving element carries the cover's data-echo id")
+    elif be.get("state") == "close only":
+        out.append(f"bookends: the close lives ({', '.join(be['close'])}) and the cover is still — the cover opens the world the close returns to")
     if d["cut_consistency"] is not None and d["cut_consistency"] < 1.0:
         against = [c["into"] for c in result["cuts"] if not c["bookend"] and c["dir"] and c["dir"] != d["cut_dir"]]
         out.append(f"cuts that move against {d['cut_dir']}: " + ", ".join(against))
@@ -766,6 +809,10 @@ def text_report(result):
                  f"motif {th['motif'] or '-'} · cut {th['cut'] or '-'} · carry "
                  + (f"none ({th['carry_none_reason'] or 'no reason'})" if th["carry_none"] else str(len(th["carries"])))
                  + (f" · parts {th['parts'][:60]}" if th.get("parts") else "")))
+    be = d.get("bookends")
+    if be:
+        lines.append(f"BOOKENDS {be['state']}" + (f" `{'`, `'.join(be['motif'])}`" if be["motif"] else "")
+                     + f" · cover {', '.join(be['cover']) or 'still'} · close {', '.join(be['close']) or 'still'}")
     for f in findings(result):
         lines.append(f"  - {f}")
     return "\n".join(lines)

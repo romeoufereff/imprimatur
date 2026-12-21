@@ -366,6 +366,11 @@ before.
   foreground, or a smaller still, when it does. choreograph.py weighs the layers again on each
   slide that carries a stack and prints a WARNING past 600 KB decoded (a stack pasted by hand,
   or split with a raised `--max-bytes`); the slide still drifts.
+- **Living bookends** (`motion.ambient`: `"none"`, the default · `"subtle"` · `"full"`) — whether
+  the cover's marked motif image (`data-ambient`) may keep moving a little after its entrance and
+  the close's echo of it with it: subtle plays two slow periods and stops, full loops until the
+  slide is left. A calm brand says `"none"` and both bookends stay still. Nothing else in the pack
+  changes (`references/motion.md` § Living bookends in the imprimatur skill).
 - **Drawn annotation marks** (`motion.annotation`: `"drawn"` or `"clean"`, the default) — with
   `"drawn"`, a word marked `<span data-annotate="underline|circle|bracket">` gets a hand-drawn
   mark in the pack's `accent` from `scripts/annotate_marks.py --deck-dir D` (one word on one line,

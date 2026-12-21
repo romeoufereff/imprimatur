@@ -184,7 +184,9 @@ thesis; do not write one.
   direction (`Close cut:`), nothing else may.
 - **Carry** — at least two `Carry:` pairs, at most three, written `NN-a.html → NN-b.html: the
   thing`: an element that is the SAME on two neighbouring slides (the same words at the same type
-  size, or the same shape at the same size — the engine refuses anything else). Plan them now,
+  size — the engine refuses text that changes size — or the same picture, shape, chart or card,
+  which may grow or shrink: the small image that becomes the hero, the chart that shrinks into a
+  column). Plan them now,
   while you choose what each slide shows: motion cannot add a shared element once the slides are
   built, so a pair exists only if the story puts the thing on both slides (the number the KPI
   slide lands is the first row of the next table; the marker that ends the timeline starts the
@@ -205,7 +207,10 @@ thesis; do not write one.
 - **Echo** — `Echo: <the cover element the close repeats>`: the close answers the cover with one
   thing the eye already knows — the cover's line, its motif image, its mark — in the same words
   or shape, at the same size. Put it on the closing slide's brief as an `Echo:` line too. If the
-  close cannot repeat anything of the cover, `Echo: none — <why>`.
+  close cannot repeat anything of the cover, `Echo: none — <why>`. Where the echo is the motif
+  image (a beam, a water line, a mark — not a line of text) and the pack lets bookends live
+  (`motion.ambient`), say how it moves: `Echo: the lamp beam, sways` — the cover's beam sways while
+  it is on screen and the close's copy sways the same way (`motion.md` § Living bookends).
 - **Parts** — `Parts: <part> <how it builds>; …` when the slides draw multi-part SVGs (a field of
   code stripes, a row of pills, a dot grid, a glyph made of several strokes): ONE grammar for the
   whole deck, one way in per kind of part, in reading order — e.g. `Parts: stripes wipe-right line

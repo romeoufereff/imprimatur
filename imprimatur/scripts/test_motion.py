@@ -1002,8 +1002,7 @@ def carry_plan_checks(check):
         ("font", [num(100, 600)], [num(1100, 300, font_=1, **{"font": "serif|400|normal|normal"})]) if False else ("font", [num(100, 600)], [dict(num(1100, 300), font="serif|400|normal|normal")]),
         ("wrap", [num(100, 600)], [dict(num(1100, 300), lines=2)]),
         ("wrap", [dict(num(100, 600), lines=2, inline=True)], [dict(num(1100, 300), lines=2, inline=True)]),
-        ("box-size", [el("m", 700, 300)], [el("m", 80, 200, w=96, h=96)]),
-        ("box-size", [dict(num(100, 600), paints=True)], [dict(num(1100, 300), paints=True, box={"x": 1080, "y": 280, "w": 260, "h": 100})]),
+        ("box-size", [num(100, 600)], [dict(num(1100, 300), paints=True, box={"x": 1080, "y": 280, "w": 260, "h": 100})]),
         ("transform", [el("m", 700, 300, scale=[1.2, 1.2])], [el("m", 80, 200)]),
         ("transform", [el("m", 700, 300)], [el("m", 80, 200, rot=0.1)]),
         ("kind", [el("m", 700, 300)], [num(80, 200, **{"id": "m"})]) if False else ("kind", [el("m", 700, 300)], [dict(num(80, 200), id="m")]),
@@ -1017,7 +1016,13 @@ def carry_plan_checks(check):
     check("carry: a pair that breaks a rule is refused by name — other words, another font size or typeface, another wrap, another box, a rotated or scaled ancestor, "
           "text against a shape, hidden, marked twice — and nothing is carried",
           all(rs == [want] and n == 0 for want, rs, n in got) and all(want in C.CARRY_REASONS for want, _, _ in got), got)
-    # A12 (2026-12): a pair in the same place at the same size is a hold, not a refusal; a size change still is
+    # A9 (2026-12-20): a shape, or a box that paints, whose size changes is a resize (no longer `box-size`)
+    rz = [C.carry_moves([el("m", 700, 300)], [el("m", 80, 200, w=96, h=96)]),
+          C.carry_moves([dict(num(100, 600), paints=True)], [dict(num(1100, 300), paints=True, box={"x": 1080, "y": 280, "w": 260, "h": 100})])]
+    check("carry (A9): a shape, or a pill that paints its own box, whose size changes is carried as a resize (cross-fading layouts, capped), both ways",
+          all(len(h_) == 1 and not r_ and (h_[0].get("morph") or {}).get("cross") and (t_[0].get("morph") or {}).get("cross")
+              and h_[0]["moveS"] <= C.CARRY_MOVE_MAX_S for h_, t_, r_, _n in rz), rz)
+    # A12 (2026-12): a pair in the same place at the same size is a hold, not a refusal; a size change is a resize in place (A9)
     hh, ht, hr, hn = C.carry_moves([el("m", 700, 300)], [el("m", 702, 303)])
     h0, _, _, _ = C.carry_moves([num(100, 600)], [num(100, 600)])
     hs = C.carry_moves([el("m", 700, 300)], [el("m", 700, 300, w=96, h=96)])
@@ -1025,8 +1030,8 @@ def carry_plan_checks(check):
           len(hh) == 1 and not hr and hh[0].get("hold") is True and (hh[0]["dx"], hh[0]["dy"]) == (-2.0, -3.0) and ht[0].get("hold") is True
           and (ht[0]["dx"], ht[0]["dy"]) == (2.0, 3.0) and "holds its place" in hn[0]
           and len(h0) == 1 and h0[0].get("hold") and (h0[0]["dx"], h0[0]["dy"]) == (0.0, 0.0), (hh, ht, hr, hn, h0))
-    check("carry (A12): a same-place pair whose size changes is still refused (box-size) — nothing is scaled",
-          not hs[0] and [r["reason"] for r in hs[2]] == ["box-size"], hs)
+    check("carry (A12, A9): a same-place pair whose size changes is no hold — it resizes in place (a clip, nothing scaled)",
+          len(hs[0]) == 1 and not hs[2] and not hs[0][0].get("hold") and (hs[0][0].get("morph") or {}).get("cross"), hs)
     two = C.carry_moves([el("a", 700, 300), el("b", 900, 300)], [el("a", 80, 200), el("b", 80, 500)])
     check("carry: one element travels per cut — a second valid pair is refused (cap), never dropped in silence",
           [m_["id"] for m_ in two[0]] == ["a"] and [(r["id"], r["reason"]) for r in two[2]] == [("b", "cap")] and len(two[1]) == 1, two)

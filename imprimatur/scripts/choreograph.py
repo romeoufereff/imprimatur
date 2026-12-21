@@ -1908,7 +1908,8 @@ CARRY_REASONS = {
     "font-size": "the font size differs (text is never scaled)",
     "font": "the typeface differs (family, weight, style or letter-spacing)",
     "wrap": "the text wraps differently on the two slides",
-    "box-size": "the box is not the same size on both slides",
+    "box-size": "the box is not the same size on both slides, and on one of them it is a line of text (no box painted, nothing drawn): "
+                "text is never resized — an image, a shape, a chart frame or a card may change size",
     "transform": "a rotated or scaled ancestor",
     "hidden": "not visible on the resting slide",
     "still": "it rests in the same place on both slides: nothing to move (no longer raised: such a pair is a hold, 2026-12)",
@@ -1994,7 +1995,8 @@ CARRY_JS = r"""
              lineHeight: cs.lineHeight, color: cs.color, paints: !!paints, inline: cs.display === 'inline',
              morph: el.hasAttribute('data-carry-morph'), bg: cs.backgroundColor, radius: (v => /%/.test(v) ? parseFloat(v) / 100 * Math.min(el.getBoundingClientRect().width / k, el.getBoundingClientRect().height / k) : parseFloat(v) || 0)(cs.borderTopLeftRadius || '0'),
              scale: [Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)], rot: Math.atan2(m.b, m.a), shown: shown && op >= 0.05, own: ownGround(el),
-             svg: el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg' };
+             svg: el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg',
+             graphic: /^(img|svg|canvas|video|picture)$/i.test(el.tagName) || !!el.querySelector('img, svg, canvas, video, picture') };
   });
 }
 """
@@ -2096,16 +2098,27 @@ def ground_diff(a, c):
     return mae, rgb(ia), rgb(ic)
 
 
+def _resizable(e):
+    """May this carried element change size across the cut (A9)? Anything but a text element: no
+    words at all (an image, a shape), a box that paints (a card, a chip), or one that draws (an
+    <img>, an <svg>, a canvas: a chart frame). Its words, if any, are laid out at each size, never scaled."""
+    return not e.get("hasText") or bool(e.get("paints")) or bool(e.get("graphic"))
+
+
 def carry_moves(prev_els, cur_els, morph=()):
     """Pairs of [data-carry] elements across two adjacent slides.
 
     A pair marked `data-carry-morph` (on either side), or whose id is in `morph` (a director scene
-    asked `morph-box` with `carry`), is a MORPH (2026-12, H8): its box may change size — it is the
-    only way a size change is carried. Both sides must paint a box (CARRY_REASONS["morph"]); the
-    words, the type and the wrap may differ (the content of each side is laid out at its own size
-    and wiped in, never resized). Its move aligns the border boxes and carries "morph": {"a", "b"
-    ([x, y, w, h] on the slide left and here), "r" (corner radii), "bg" (the two fills, read from
-    the elements — the pack's own colours)}.
+    asked `morph-box` with `carry`), is a MORPH (2026-12, H8): its box may change size. Both sides
+    must paint a box (CARRY_REASONS["morph"]); the words, the type and the wrap may differ (the
+    content of each side is laid out at its own size and wiped in, never resized). Its move aligns
+    the border boxes and carries "morph": {"a", "b" ([x, y, w, h] on the slide left and here), "r"
+    (corner radii), "bg" (the two fills, read from the elements — the pack's own colours)}.
+
+    An unmarked pair whose box changes size and that is no text element on either side (_resizable:
+    an image, a shape, a chart frame, a card) is a RESIZE (2026-12-20, A9): the same "morph" record
+    with "cross": true, plus "moveS" (capped like any carried move) and "size". Its two layouts
+    cross-fade inside the box while it travels (motion.js addCrossTraveller); nothing is scaled.
 
     → (here, there, refused, notes). `here` is the move table of the incoming slide, `there` its
     mirror for the outgoing one (what it keeps on stage when it is left, and how the element
@@ -2147,6 +2160,36 @@ def carry_moves(prev_els, cur_els, morph=()):
             notes.append(f"`{i}` morphs {ba['w']:.0f}×{ba['h']:.0f} → {bc['w']:.0f}×{bc['h']:.0f} and travels {math.hypot(dx, dy):.0f} px "
                          f"(Δ {dx:g}, {dy:g}; border box; the box resizes by clip, its content is wiped in at its own size)")
             continue
+        # A box that changes size across the cut (2026-12-20, A9; Keynote's Magic Move): an image, a
+        # shape, a chart frame, a card — anything that is not a line of text. No mark is needed. The
+        # traveller is the morph box (a clip-path inset and its layout position, never a scale) that
+        # holds the element laid out at each side's own size: the one being left (a copy the slide
+        # being left hands over at the cut) fades out, the one arriving fades in. A text element
+        # (words that paint no box and draw nothing) still goes through the text rules below: a
+        # different font size is refused (`font-size`), whatever the mark says.
+        ba, bc = a["box"], c["box"]
+        if (abs(ba["w"] - bc["w"]) > CARRY_SIZE_PX or abs(ba["h"] - bc["h"]) > CARRY_SIZE_PX) and _resizable(a) and _resizable(c):
+            if any(abs(s - 1) > 0.002 for e in (a, c) for s in e.get("scale") or (1, 1)) or any(abs(e.get("rot") or 0) > 0.002 for e in (a, c)):
+                no(i, "transform"); continue
+            gd = None if (a.get("own") and c.get("own")) else ground_diff(a, c)
+            if gd and gd[0] >= GROUND_MAE:
+                no(i, "ground", f"{gd[1]} behind it on the slide before, {gd[2]} here (MAE {gd[0]:g})"); continue
+            if len(here) >= CARRY_MAX:
+                no(i, "cap", f"`{here[0]['id']}` travels in this cut"); continue
+            px = lambda v: math.floor(v + 0.5)
+            dx, dy = float(px(ba["x"]) - px(bc["x"])), float(px(ba["y"]) - px(bc["y"]))
+            box = lambda b: [round(b["x"], 3), round(b["y"], 3), round(b["w"], 3), round(b["h"], 3)]
+            mo = {"a": box(ba), "b": box(bc), "r": [round(float(a.get("radius") or 0), 3), round(float(c.get("radius") or 0), 3)],
+                  "bg": [a.get("bg") or "", c.get("bg") or ""], "cross": True}
+            mi = {"a": mo["b"], "b": mo["a"], "r": mo["r"][::-1], "bg": mo["bg"][::-1], "cross": True}
+            ms_ = carry_move_s(dx, dy)
+            here.append({"id": i, "sel": list(c["path"]), "text": False, "dx": dx, "dy": dy, "from": mo["a"][:2], "rest": mo["b"][:2], "morph": mo,
+                         "size": [round(bc["w"], 1), round(bc["h"], 1)], "moveS": ms_})
+            there.append({"id": i, "sel": list(a["path"]), "text": False, "dx": -dx, "dy": -dy, "from": mo["b"][:2], "rest": mo["a"][:2], "morph": mi,
+                          "size": [round(ba["w"], 1), round(ba["h"], 1)], "moveS": ms_})
+            notes.append(f"`{i}` resizes {ba['w']:.0f}×{ba['h']:.0f} → {bc['w']:.0f}×{bc['h']:.0f} and travels {math.hypot(dx, dy):.0f} px "
+                         f"(Δ {dx:g}, {dy:g}; border box; the box resizes by clip, its two layouts cross-fade, nothing is scaled; at rest in {ms_:g} s)")
+            continue
         if bool(a["hasText"]) != bool(c["hasText"]):
             no(i, "kind"); continue
         text = bool(a["hasText"])
@@ -2181,7 +2224,8 @@ def carry_moves(prev_els, cur_els, morph=()):
         # screen, unmoved, through the cut while the rest of the slide changes underneath it — the
         # same carry cut with a move of (at most CARRY_STILL_PX, in whole pixels) nothing. Until then
         # it was refused as `still` ("nothing to move"): the redirect's accent bar 7 → 8 could not
-        # stay. A size change is still refused above (box-size, font-size, wrap).
+        # stay. A size change of a text element is still refused above (box-size, font-size, wrap); one
+        # of an image, a shape, a chart frame or a card is a resize (A9, above).
         hold = abs(dx) <= CARRY_STILL_PX and abs(dy) <= CARRY_STILL_PX
         gd = None if (a.get("own") and c.get("own")) else ground_diff(a, c)
         if gd and gd[0] >= GROUND_MAE:
@@ -2843,6 +2887,131 @@ def depth_idle(pack_motion, role_ok, html):
             "dur": int(cfg["dur"]), "cycles": max(1, min(4, int(cfg["cycles"])))}, note
 
 
+# ── living bookends (A7, 2026-12) ─────────────────────────────────────────────────────────────
+# The cover's own imagery keeps living while the presenter talks (beams sway, a water level
+# swells), and the close returns to the cover's world: the same motif, the same motion. The
+# designer marks a decorative element (an SVG shape or group, an image wrapper — never anything
+# that holds text) `data-ambient="sway|swell|float|glow"`; the thesis's `Echo:` element carries the
+# same `data-echo="<id>"` on the cover and the close. Where the pack opts in (`motion.ambient`:
+# "subtle" — two periods, then still; "full" — until the slide is left; "none", the default, for a
+# calm pack), the cover and the close (the deck's first and last slides, or the cover / closing
+# templates) get an idle `ambient` loop on their marked elements, at most AMBIENT_MAX a slide, each
+# amplitude capped (AMBIENT_CAP, the runtime's own caps). On the close, an element with the cover's
+# `data-echo` id and no `data-ambient` of its own takes the cover's motion: the echo moves the way
+# the cover moved (`echo` on the entry; story_score.py reports the bookends). A deck-state
+# `motion.ambient` may calm the pack's dial (full → subtle → none), never raise it. Never on any
+# other slide, never on text: refused by name in the run's report.
+AMBIENT_MODES = ("sway", "swell", "float", "glow")
+AMBIENT_MAX = 2                                                  # motion.js AMBIENT_MAX
+AMBIENT_CAP = {"sway": 8, "swell": 0.04, "float": 8, "glow": 0.35}      # motion.js AMBIENT_CAP (deg, scale, px, opacity share)
+AMBIENT_AMP = {"sway": 3, "swell": 0.015, "float": 4, "glow": 0.2}      # motion.js AMBIENT_AMP: the defaults
+AMBIENT_DIALS = ("none", "subtle", "full")
+AMBIENT_CYCLES = {"subtle": 2, "full": 0}                        # 0: until the slide is left
+AMBIENT_DUR_MS = 6000                                            # one period (the runtime's floor is 3000)
+AMBIENT_ROLES = ("cover", "closing")
+AMBIENT_MARK_RE = re.compile(r"""\bdata-(?:ambient|echo)\s*=\s*["'][^"']+["']""")
+AMBIENT_JS = r"""
+() => { const root = document.getElementById('slide'); if (!root) return [];
+  const path = el => { const p = []; let n = el; while (n && n !== root) { p.unshift([].indexOf.call(n.parentElement.children, n) + 1); n = n.parentElement; } return p; };
+  const texty = el => { if (/^(text|tspan|textpath|foreignobject)$/i.test(el.tagName) || el.querySelector('text,tspan,textPath,foreignObject')) return true;
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    while (tw.nextNode()) { const h = tw.currentNode.parentElement; if (tw.currentNode.textContent.trim() && !(h && /^(style|script|title|desc)$/i.test(h.tagName))) return true; }
+    return false; };
+  return [...root.querySelectorAll('[data-ambient],[data-echo]')].map(el => ({
+    path: path(el), mode: el.getAttribute('data-ambient'), echo: el.getAttribute('data-echo'),
+    origin: el.getAttribute('data-ambient-origin'), amp: el.getAttribute('data-ambient-amp'), texty: texty(el) })); }
+"""
+
+
+def ambient_dial(pack_motion, deck_motion=None):
+    """The deck's ambient dial: the pack's `motion.ambient` (true = "subtle", false / absent = "none"),
+    calmed — never raised — by deck-state `motion.ambient`."""
+    def norm(v):
+        return "subtle" if v is True else "none" if v in (False, None) else (v if v in AMBIENT_DIALS else "none")
+    dial = norm((pack_motion or {}).get("ambient"))
+    if isinstance(deck_motion, dict) and "ambient" in deck_motion:
+        want = norm(deck_motion["ambient"])
+        dial = min(dial, want, key=AMBIENT_DIALS.index)
+    return dial
+
+
+def ambient_idle(dial, bookend, marks, cover=None):
+    """→ (idle `ambient` entries, notes for the run's report). `bookend` is "cover", "close" or None;
+    `marks` what AMBIENT_JS read; `cover` the cover's ambient entries (for the close's echo)."""
+    marked = [m for m in marks or [] if m.get("mode")]
+    echo_of = {c.get("echo"): c for c in cover or [] if c.get("echo")} if bookend == "close" else {}
+    echoes = [m for m in marks or [] if not m.get("mode") and m.get("echo") in echo_of]
+    if not marked and not echoes:
+        return [], []
+    if dial == "none":
+        return [], (["ambient: the slide marks data-ambient but the pack has not opted in (motion.ambient) — it stays still"] if marked else [])
+    if not bookend:
+        return [], ["ambient: refused — only the bookends live (the cover and the close: the deck's first and last slides)"]
+    out, notes = [], []
+    for m in marked + echoes:
+        sel = _carry_path_sel(m["path"])
+        mode = m.get("mode") or echo_of[m["echo"]]["mode"]
+        if mode not in AMBIENT_MODES:
+            notes.append(f"ambient: `{mode}` refused — one of {' | '.join(AMBIENT_MODES)}")
+            continue
+        if m.get("texty"):
+            notes.append(f"ambient: {sel} holds text, and text never moves in an ambient loop — mark the shape alone (refused)")
+            continue
+        if len(out) >= AMBIENT_MAX:
+            notes.append(f"ambient: more than {AMBIENT_MAX} elements marked — the first {AMBIENT_MAX} live, {sel} stays still")
+            continue
+        src = m if m.get("mode") else echo_of[m["echo"]]
+        try:
+            amp = abs(float(src.get("amp"))) if src.get("amp") not in (None, "") else AMBIENT_AMP[mode]
+        except (TypeError, ValueError):
+            amp = AMBIENT_AMP[mode]
+        e = {"effect": "ambient", "sel": sel, "mode": mode, "amp": round(min(AMBIENT_CAP[mode], amp), 4),
+             "dur": int(src.get("dur") or AMBIENT_DUR_MS), "cycles": AMBIENT_CYCLES[dial], "delay": round(0.6 * len(out), 3)}
+        origin = m.get("origin") or (src.get("origin") if src is not m and "px" not in str(src.get("origin") or "") else None)
+        if origin:
+            e["origin"] = origin                  # (a cover's origin in its own SVG units is not the close's: only a % one is taken over)
+        if m.get("echo"):
+            e["echo"] = m["echo"]
+        if not m.get("mode"):
+            e["echoOf"] = "cover"                 # the close took the cover's motion for its echo
+        out.append(e)
+    return out, notes
+
+
+def ambient_findings(spec):
+    """What an ambient plan may not hold, whatever wrote it (check_motion.py): a slide that is not a
+    bookend, more than AMBIENT_MAX elements, an unknown mode, an amplitude past its cap, a period
+    under 3 s or more than 8 cycles."""
+    amb = [b for b in spec.get("idle") or [] if isinstance(b, dict) and b.get("effect") == "ambient"]
+    if not amb:
+        return []
+    out = []
+    if spec.get("bookend") not in ("cover", "close"):
+        out.append("ambient motion on a slide that is not a bookend — only the cover and the close live (re-run choreograph.py)")
+    # (the inline spec writes one selector as a compact path — a list of child indexes — and several as a list of those)
+    one = lambda s: not isinstance(s, list) or all(isinstance(x, int) for x in s)
+    n = sum(1 if one(b.get("sel")) else len(b["sel"]) for b in amb)
+    if n > AMBIENT_MAX:
+        out.append(f"{n} ambient elements — at most {AMBIENT_MAX} a slide")
+    for b in amb:
+        mode = b.get("mode")
+        if mode not in AMBIENT_MODES:
+            out.append(f"ambient mode `{mode}` — one of {' | '.join(AMBIENT_MODES)}")
+            continue
+        try:
+            amp, dur, cyc = abs(float(b.get("amp") or 0)), float(b.get("dur") or AMBIENT_DUR_MS), int(b.get("cycles") or 0)
+        except (TypeError, ValueError):
+            out.append(f"ambient `{mode}`: amp / dur / cycles are not numbers")
+            continue
+        if amp > AMBIENT_CAP[mode] + 1e-9:
+            out.append(f"ambient `{mode}` amplitude {amp:g} — over its cap {AMBIENT_CAP[mode]:g}")
+        if dur < 3000:
+            out.append(f"ambient `{mode}` period {dur:.0f} ms — at least 3000 (ambient motion is slow)")
+        if not 0 <= cyc <= 8:
+            out.append(f"ambient `{mode}` cycles {cyc} — 0 (until the slide is left) to 8")
+    return out
+
+
 def scene_idle(scene, conv, texty=None):
     """→ (idle entries in spec form, refused [(effect, why)])."""
     out, refused = [], []
@@ -3103,7 +3272,7 @@ def travel_hops(b, geo):
         cur, segs = p, segs + 1
         if k in via and k < len(wps) - 1:
             continue
-        out.append((leg * (1 + 0.6 * (segs - 1)), dist))
+        out.append((leg * (1 + 0.6 * (segs - 1)), dist * float(b.get("inset") or 1)))     # (A8: a deeper lap is drawn toward its hub)
         segs, dist = 0, 0.0
     if rest and math.hypot(cur[0] - rest[0], cur[1] - rest[1]) > 2:
         out.append((leg, math.hypot(cur[0] - rest[0], cur[1] - rest[1])))
@@ -3251,7 +3420,83 @@ def morph_refusal(b, before):
 # step 1): one stage per key press when the deck steps, the whole explanation in one piece when it
 # does not. An outline that stays (`off: false`) is refused: the static slide would not have it —
 # draw it into the slide and `trace` it.
-SCENE_RECIPES = ("explain",)
+SCENE_RECIPES = ("explain", "repeat-deeper")
+REPEAT_RECIPE = SCENE_RECIPES[1]
+
+# ── loops that loop (A8, 2026-12): `repeat-deeper` ─────────────────────────────────────────────
+# A cycle whose point is that it compounds is shown, not told: the lap runs once at full size, then
+# once more, faster and drawn toward the hub, adding a layer as it passes.
+#   {"id": "lap2", "effect": "repeat-deeper", "of": "lap", "scale": 0.6, "speed": 1.5,
+#    "reveal": [null, "#inner-b", "#inner-c"] | "#inner-ring", "label": "#deeper-label", "step": true}
+# `of` names the lap: one travel beat of the scene, or a list of them in order — a token born behind
+# its source that hops its waypoints (not a `token` travel, which ends where its element rests, and
+# not `along`). Each becomes a copy `<id>-<k>` with `inset` (the route drawn toward its hub by `scale`,
+# 0.3–0.95: motion.js), `leg` and `dwell` divided by `speed` (1–3), no trail and no acknowledgement
+# at the stops (they were met on the first lap): a deeper lap is a pass, not a second arrival.
+# `reveal` adds the layer: a list beside the lap's waypoints becomes the copy's `onVisit` (each part
+# appears as the token passes its stop); one selector fades in with the lap (`<id>-layer`). `label`
+# lands last, REPEAT_HOLD_S after the lap (`<id>-label`, a fade): the recipe's point. The copies follow the lap
+# (`after` its last beat, `gap` 0.2 s) unless the recipe gives its own anchor; `step` (default true)
+# makes the deeper lap a presenter step of its own — a story over about 4.5 s is told in two presses.
+# Refused by name: no `of`, an id that is not a hopping travel of this scene, a scale or speed out of range.
+REPEAT_SCALE = (0.3, 0.95)
+REPEAT_SPEED = (1.0, 3.0)
+REPEAT_GAP_S = 0.2
+REPEAT_HOLD_S = 0.4         # the stillness before the label, the recipe's point (story_score.py HOLD_MIN 0.3)
+
+
+def expand_repeat(b, i, beats):
+    """A `repeat-deeper` recipe beat → (the beats it stands for, None) or ([], why)."""
+    rid = b.get("id") or f"d{i + 1}"
+    of = b.get("of")
+    ids = [of] if isinstance(of, str) else of if isinstance(of, list) and all(isinstance(x, str) for x in of) else None
+    if not ids:
+        return [], "give `of`: the id of the lap's travel beat (or a list of them, in order)"
+    by_id = {x.get("id"): x for x in beats if isinstance(x, dict) and x.get("id")}
+    laps = []
+    for x in ids:
+        t = by_id.get(x)
+        if not t or t.get("effect") != "travel":
+            return [], f"`{x}` is not a travel beat of this scene: a deeper lap re-runs a travel"
+        if t.get("token") or t.get("along") or not isinstance(t.get("waypoints"), list) or not t["waypoints"]:
+            return [], (f"`{x}` is a token or `along` travel, or has no waypoints: only a token born behind its source "
+                        "that hops its waypoints runs a deeper lap (a token travel ends where its element rests)")
+        laps.append(t)
+    try:
+        scale, speed = float(b.get("scale", 0.6)), float(b.get("speed", 1.5))
+    except (TypeError, ValueError):
+        return [], "`scale` and `speed` are numbers"
+    if not REPEAT_SCALE[0] <= scale <= REPEAT_SCALE[1]:
+        return [], f"`scale` {scale:g} — the deeper lap is drawn toward the hub by {REPEAT_SCALE[0]:g}–{REPEAT_SCALE[1]:g}"
+    if not REPEAT_SPEED[0] <= speed <= REPEAT_SPEED[1]:
+        return [], f"`speed` {speed:g} — the deeper lap runs {REPEAT_SPEED[0]:g}–{REPEAT_SPEED[1]:g}× the first"
+    anchored = any(b.get(k) is not None for k in ("at", "after", "with"))
+    out = []
+    for k, t in enumerate(laps):
+        nb = {key: v for key, v in t.items() if key not in ("id", "at", "after", "with", "offset", "gap", "onVisit", "trail", "legS",
+                                                            "perStep", "step", "group")}
+        nb.update(id=f"{rid}-{k + 1}", inset=round(scale, 3), trail=False,
+                  leg=round(float(t.get("leg", 0.55)) / speed, 3), dwell=round(float(t.get("dwell", 0.3)) / speed, 3))
+        rv = b.get("reveal")
+        if k == 0 and isinstance(rv, list):
+            nb["onVisit"] = rv
+        if k == 0:
+            if anchored:
+                nb.update({key: b[key] for key in ("at", "after", "with", "offset", "gap") if b.get(key) is not None})
+            else:
+                nb.update(after=ids[-1], gap=REPEAT_GAP_S)
+            if b.get("step", True):
+                nb["step"] = True
+        else:
+            nb.update(after=out[-1]["id"], gap=0.0)
+        out.append(nb)
+    if isinstance(b.get("reveal"), str):
+        out.append({"id": f"{rid}-layer", "role": "scene", "effect": "fade", "sel": b["reveal"], "with": out[0]["id"],
+                    "offset": 0.3, "dur": 0.6})
+    if isinstance(b.get("label"), str):
+        out.append({"id": f"{rid}-label", "role": "scene", "effect": "fade", "sel": b["label"], "after": out[len(laps) - 1]["id"],
+                    "gap": REPEAT_HOLD_S, "dur": 0.4})
+    return out, None
 EXPLAIN_DUR = {"write": 0.8, "copyTo": 0.7, "circumscribe": 1.0}
 EXPLAIN_GAP_S = 0.3
 
@@ -3262,6 +3507,12 @@ def expand_recipes(scene):
     for i, b in enumerate(scene.get("beats") or []):
         if not (isinstance(b, dict) and b.get("effect") in SCENE_RECIPES):
             beats.append(b)
+            continue
+        if b.get("effect") == REPEAT_RECIPE:           # (A8) a deeper lap of a travel already in the scene
+            more, why = expand_repeat(b, i, scene.get("beats") or [])
+            if why:
+                refused.append((b.get("id") or f"d{i + 1}", b["effect"], why))
+            beats += more
             continue
         rid, steps = b.get("id") or f"d{i + 1}", b.get("steps")
         if not isinstance(steps, list) or not steps:
@@ -5244,6 +5495,10 @@ def run():
             deck["axis"] = {s_["file"]: (list(axis_of_slide(s_)) if axis_of_slide(s_) else None) for s_ in old_slides if s_["file"] not in doing}
             fixed_steps = {s_["file"]: s_.get("steps") or [] for s_ in old_slides
                            if s_["file"] not in doing and all(isinstance(x, list) for x in s_.get("steps") or [])}
+            # (A7) the close echoes the cover's ambient motion: a run that does not plan the cover reads it from the last plan
+            first_ = next((s_ for s_ in old_slides if deck["order"] and s_["file"] == deck["order"][0] and s_["file"] not in doing), None)
+            if first_:
+                deck["ambient_cover"] = [b_ for b_ in first_.get("idle") or [] if b_.get("effect") == "ambient"]
         except (OSError, ValueError, KeyError):
             pass
     carry_on = dm.get("carry") is not False       # deck-state motion.carry: false — no element is carried in this deck
@@ -5369,6 +5624,18 @@ def run():
                 spec["idle"] = list(spec.get("idle") or []) + [depth]
             if depth_note:
                 results.append(f"{name}: {depth_note}")
+            if AMBIENT_MARK_RE.search(strip_block(html)):     # (A7) living bookends: the cover's imagery, echoed on the close
+                k_ = deck["order"].index(name) if name in deck["order"] else -1
+                role_ = next((k for k, v in hero_roles.items() if k in AMBIENT_ROLES and (stem in v or base in v)), None)
+                bookend = ("cover" if k_ == 0 or role_ == "cover" else
+                           "close" if (k_ == len(deck["order"]) - 1 and k_ > 0) or role_ == "closing" else None)
+                amb, amb_notes = ambient_idle(ambient_dial(pack_m, dm), bookend, page.evaluate(AMBIENT_JS), cover=deck.get("ambient_cover"))
+                if amb:
+                    spec["idle"] = list(spec.get("idle") or []) + amb
+                    spec["bookend"] = bookend
+                    if bookend == "cover":
+                        deck["ambient_cover"] = amb
+                results += [f"{name}: {x}" for x in amb_notes]
             if JOIN_MARK_RE.search(html):          # (2026-12-19) where the subject joins of this slide are: read by story_score.py
                 spec["join"] = [{"id": j_["id"], "sel": _carry_path_sel(j_["path"])} for j_ in page.evaluate(JOIN_JS) if j_.get("path")]
             specs.append(spec)

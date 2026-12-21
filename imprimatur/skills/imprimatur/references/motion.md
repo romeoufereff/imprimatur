@@ -508,12 +508,12 @@ the order per slide in `motion-thesis.md`; the motion director stages it as a sc
 | `table` | risk register; risks vs mitigations; RACI or matrix; threats with a consequence | row by row from the top, one steady rhythm: the stake → its answer → the owner (or the result) last in the row; nothing sideways |
 | `process` | process flow; architecture pipeline; swim lanes | stage by stage in flow order: the connector draws, then the node it leads to (`draw` holds the arrow tip); a token rides the flow when something travels; the outcome last |
 | `process-loop` | methodology loop; flywheel; hub with a ring | one lap of the loop (`travel`, `curve: "ring"`, about 2 s); when the point is compounding, the loop repeats once one level deeper (a lower or smaller ring) and the deeper level's label lands last |
-| `timeline` | roadmap, Gantt, milestones, maturity staircase | travel along the motif's axis (a marker rides the line, each gate appears as it is passed) → hold → the decisive milestone, the one the brief's `Emphasis:` names |
+| `cycle` (`repeat-deeper`) | cycle, feedback loop, flywheel whose point is that it compounds | one lap at full size (a token travels the loop, each stage met in turn) → the same lap once more, faster and drawn toward the hub, adding a layer as it passes (the inner ring, the second-order effect) → the deeper level's label last; the second lap is its own presenter step (§ Director scenes: loops that loop) || `timeline` | roadmap, Gantt, milestones, maturity staircase | travel along the motif's axis (a marker rides the line, each gate appears as it is passed) → hold → the decisive milestone, the one the brief's `Emphasis:` names |
 | `quote` | client quote; pull-quote breather | the quote lands → a hold of about 0.5 s on the turn word (the `spotlight` frame travels there) → the attribution |
 | `stack` | pyramid, platform layers | from the foundation up, one tier a beat; the apex (or the tier the point names) last |
 | `diagram` | bespoke diagram, ecosystem, map | the world → the protagonist arrives → the journey → the consequence → the point (§ Director scenes, below) |
-| `cover` | cover | the motif's first image (`motion-thesis.md` `Opens:`); the title readable by 0.5 s |
-| `close` | closing slide: decisions, the ask | echoes the cover (the same motif image, the thesis's `Close cut:`) → the title → the ask comes up line by line → the figure the vote is about last; the slide ends still |
+| `cover` | cover | the motif's first image (`motion-thesis.md` `Opens:`); the title readable by 0.5 s; then, where the pack opts in, the motif image lives (`data-ambient`, § Living bookends) |
+| `close` | closing slide: decisions, the ask | echoes the cover (the same motif image, the thesis's `Close cut:`) → the title → the ask comes up line by line → the figure the vote is about last; the build ends still, then the echoed motif moves as it did on the cover (its `data-echo`, § Living bookends) |
 
 **Every recipe:** a hold of 0.3–0.5 s of stillness before the point (`holdMs` of the
 personality is a floor, not the target; `story_score.py` does not let kept chrome or a kept
@@ -660,6 +660,26 @@ time and an unstepped one plays it whole. A line built over several steps gives 
 (a flex row): the harness judges every settled step, and half a sentence in one text block reads as
 TEXT MID-FLIGHT. The catalogue lists the recipe under `recipes`, its gestures under `gestures`.
 
+**Loops that loop (2026-12, `repeat-deeper`).** A cycle whose point is that it compounds is shown,
+not told: `{"id": "deeper", "effect": "repeat-deeper", "of": "lap", "scale": 0.55, "speed": 1.6,
+"reveal": "#inner-ring", "label": "#deeper-label"}` re-runs the scene's travel `lap` once more (a
+token born behind its source that hops its waypoints, `curve: "ring"` round a hub as a rule; `of`
+may list several travels, in order). `choreograph.py` expands it into `deeper-1`, a copy of the lap
+whose route — every point, its start too — is drawn toward the hub by `scale` (0.3–0.95; motion.js
+`inset`), its legs and dwells divided by `speed` (1–3), a token at most 0.6× smaller, no trail and
+no acknowledgement at the stops (they were met on the first lap: a deeper lap is a pass, never a
+second arrival, so no landed element moves again); `reveal` adds the layer — one selector fades in
+with the lap (`deeper-layer`), or a list beside the lap's waypoints becomes the copy's `onVisit`, each
+part appearing as the token passes its stop; `label` fades in last, after a 0.4 s hold once the lap is over (`deeper-label`:
+record it as the scene's `point`). The copy follows the lap (`after`, 0.2 s) unless the recipe gives
+its own anchor, and opens a presenter step (`step`, default true): the first lap is step 1, the deeper
+lap step 2, so a story over about 4.5 s is told in two presses. Nothing is scaled but the route; the
+end state is the static slide (the token is removed, the layer and label rest where the slide has
+them). Refused by name: no `of`, an id that is not a hopping travel of the scene (a `token` travel ends
+where its element rests; `along` rides a fixed path), a scale or speed out of range. Measured on a
+six-station ring (`scripts/test_motion_repeat.py`): the deeper token runs at half the radius, the
+same t from any frame is the same point, harness, `--steps` and `--determinism` without a finding.
+
 **One thing becoming another (2026-12).** `morph-box` (`from`, `to`, `hold`, `dur`, `contentIn`): a
 box changes position, size and corner radius through a `clip-path: inset(… round r)` and a translate on
 a childless box — never a scale — its fill mixing the two elements' own colours, and `to`'s content is
@@ -670,8 +690,9 @@ anything else cross-fades in place; A's unmatched parts fade out first and B's n
 (`phases`, default [0.35, 0.2, 0.8, 0.65]); the DOM ends as `to`. On one slide the state before is
 authored `visibility: hidden`, so the static slide, the export and QA show the state after. Across a
 cut, a carried pair marked `data-carry-morph` (or asked for by the arriving scene's `{"effect":
-"morph-box", "carry": "<id>"}`) is carried as a morph: the one size change the carry accepts; both
-sides must paint a box.
+"morph-box", "carry": "<id>"}`) is carried as a morph whose new content is wiped in; both sides must
+paint a box. An unmarked pair that is no line of text resizes on its own (A9, "An element that
+travels across the cut": its two layouts cross-fade).
 
 **A drawn annotation mark (2026-12, a pack's opt-in).** Where the pack sets `motion.annotation:
 "drawn"`, one word may be underlined, ringed or bracketed the way a pen would: mark it `<span
@@ -825,6 +846,50 @@ of the pack's never-animate regions (`motion.roleSelectors.never`: the logo, the
 a marked chart's own `<svg>` excepted, where the classifier lifts a generic selector on purpose;
 a director's scene beat is not judged).
 
+### Living bookends — the cover's world lives, and the close returns to it (2026-12)
+
+The cover is on screen while the room settles; the close is on screen while the room decides.
+Both may keep their own imagery alive, a little: the beams sway, the water level swells. The close
+answers the cover with the same motif moving the same way, so the deck ends in the world it
+opened in.
+
+- **Mark it.** The designer marks a decorative element of the cover, an SVG shape or group or an
+  image wrapper, never anything that holds text, `data-ambient="sway | swell | float | glow"`
+  (`data-ambient-origin="400px 200px"` for the point it turns or swells about, in the SVG's own
+  units; `data-ambient-amp` to ask for less). sway turns it `amp` degrees either side of rest (default 3, cap 8);
+  swell scales it vertically by 1 ± `amp` from its bottom edge (0.015, cap 0.04); float moves it
+  ± `amp` px up and down (4, cap 8); glow dips its opacity by at most `amp` of its own (0.2, cap
+  0.35). The thesis's `Echo:` element carries the same `data-echo="<id>"` on the cover and the
+  close (the designer already marks it). On the close the element with the cover's id needs no
+  `data-ambient`: it takes the cover's motion. Its own `data-ambient` overrides it.
+- **The pack's dial** `motion.ambient`: `"none"` (the default: a calm pack stays still — the
+  minimalist pack), `"subtle"` (two slow periods, then still — the house and acme packs),
+  `"full"` (until the slide is left — the game-studio pack). Deck-state `motion.ambient` may calm
+  it (`"none"` for a board deck), never raise it.
+- **What `choreograph.py` plans.** The idle `ambient` loop, on the deck's first and last slides
+  (or the cover / closing templates) only, at most 2 elements a slide, a period of 6 s, each amplitude
+  capped by the runtime whatever the spec asks. Refused by name in the run's report: a marked
+  element on any other slide, one that holds text, a third element, a mark where the pack says
+  none. A `--files` run on the close reads the cover's motion from the last plan; after changing
+  the cover, re-run the close with it.
+- **What the runtime guarantees.** A sine of the idle timeline's own time (no clock, no random:
+  the same t is the same frame from anywhere), written through the CSS `rotate` / `scale` /
+  `translate` properties or the opacity, never the element's `transform` attribute; at every half
+  period (glow: every period) and the end of its cycles every property is back as authored — the
+  static DOM. Like every idle loop it starts when the entrance is complete — after the last
+  presenter step — and stops the moment a step, a seek or a cut takes the timeline; never in the
+  static render, the PDF / PPTX export or reduced motion. Text never moves in it: the runtime
+  skips an element that holds text even if a spec asks.
+- **What is checked.** `check_motion.py` fails an ambient plan off a bookend, over 2 elements,
+  past a cap, faster than a 3 s period or over 8 cycles (`choreograph.ambient_findings`);
+  `story_score.py` prints `BOOKENDS echoed `<id>`` when the close moves on the cover's
+  `data-echo` motif, and a finding when the cover lives and the close is still (`cover only`), when
+  both live on no shared motif (`unlinked`) or when only the close lives. `check_gestures.py` holds
+  the catalogue's caps, budget and modes to motion.js and choreograph.py. Measured on a three-slide
+  fixture (`scripts/test_motion_ambient.py`): at idle 0, every half period and the end the frame is
+  the static frame (MAE 0) and the beam carries no inline style; harness, cuts and `--determinism`
+  without a finding.
+
 ### Presenter steps — one idea per key press
 
 A presenter who narrates a sequence wants the picture for an idea to arrive when they start
@@ -944,7 +1009,7 @@ is a report, not an error.
 | `font-size` | text: the same font size. Text is never scaled, so a 112 px divider title and a 48 px content title are not a pair (measured: every way of carrying them blanks the screen or shows the words twice) |
 | `font` | text: the same family, weight, style and letter-spacing |
 | `wrap` | text: the same line breaks; an inline run over several lines cannot be lifted out of its paragraph |
-| `box-size` | a shape, or text that paints a box of its own (a pill, a tile): the same box, within 1 px |
+| `box-size` | a box that changes size, and is a line of text on one of the two slides (no box painted, nothing drawn): text is never resized. An image, a shape, a chart frame or a card may change size (below) |
 | `kind` | text on one slide, a shape on the other |
 | `transform` | no rotated or scaled ancestor |
 | `hidden` | visible on both resting slides |
@@ -955,6 +1020,23 @@ is a report, not an error.
 | `off` | one of the two slides has motion off |
 | `ground` | the same ground behind it on both slides: what is painted in its box with the element hidden differs by less than MAE 0.5 (luminance). A label on a blue wash on one slide and on white on the next pops through the dissolve. Allowed when the element paints an opaque chip of its own over its whole box on both slides (then the harness compares the pixels inside the chip) |
 | `svg` | an HTML element: a `<text>` or shape inside an `<svg>` cannot be carried (its stand-in is laid out in HTML, where it does not paint). Set the label over the drawing, or mark the whole `<svg>` |
+
+**A box that changes size (2026-12-20, Magic Move).** An image, a shape, a chart frame (an
+element holding an `<svg>`, an `<img>` or a canvas) or a card (a box that paints a fill or a
+border) may have another size on the next slide: the small picture that becomes the hero, the
+full chart that shrinks into a column. No extra mark: the same `data-carry`. The traveller is the
+morph box — a clip-path inset (`round r`, the two corner radii mixed) and its layout position,
+never a transform and never a scale — holding the element laid out at each side's own size,
+centred in the box: the slide being left hands its layout over at the cut (every computed style
+inlined, so it paints in the arriving slide as it painted in its own) and it fades out over the
+last 55 % of the move, while the arriving slide's own layout fades in over the first 55 %. Glyphs
+are never resized: they cross-fade between the two layouts. The move is capped like any carry
+(at rest 0.75 s after the key press), starts on the old box's painted pixels and ends exactly on
+the new one; forward and back, with presenter steps and in the single-file export. The run says
+`carry \`<id>\` resizes W×H → W×H`. A line of text (words that paint no box and draw nothing)
+is still held to the text rules: a different font size is refused (`font-size`), and so is a
+different wrap. `data-carry-morph` keeps the older morph: a box of fill whose new content is
+wiped in.
 
 **Checked while designing.** `choreograph.py --deck-dir D --carry-check [--files …]` measures
 the pairs that touch those slides exactly as above and exits 1 on a refusal; it writes nothing and
@@ -1003,7 +1085,8 @@ Editing one slide makes both stale: `choreograph.py --check` prints `STALE carri
 
 **The harness.** `motion_harness.py --cuts` reports each carried element: the box jump where the
 stages swap (a finding from 1 px: CARRIED ELEMENT JUMPS), the pixel change inside its box (from
-0.5 MAE: CARRIED ELEMENT POPS), the stand-in against the element at the key press (STAND-IN
+0.5 MAE: CARRIED ELEMENT POPS; a resized box is judged the same, its layout left being the one
+in the box at the swap), the stand-in against the element at the key press (STAND-IN
 DIFFERS: a style the element takes from an ancestor did not come along), CARRIED ELEMENT LOST,
 and TRAVELLER OVER TEXT when the element is on top of a readable text of the arriving slide for
 0.1 s or more. A carried element on show is not a blank screen however small it is; the time it
@@ -1143,7 +1226,11 @@ cut that shows both slides through each other its content fades in as one piece 
 being left is nearly gone, so two finished slides are never read on top of each other) ·
 `Home`/`End` · digits + `Enter` · `F` fullscreen · `S` motion on/off (persisted) · `T` presenter
 steps on/off (remembered per deck; with them on, forward plays a stepped slide one idea at a
-time and back returns one settled step at a time) · `R` replay the slide ·
+time and back returns one settled step at a time) · `R` replay the slide · `N` presenter view
+(a second window: the slide the room sees at its step, the next step or slide, the speaker notes,
+the time on this slide against its target, the time since the view opened, the clock, "Slide 3 /
+12 · step 2 of 4"; keys pressed in either window drive both; notes and targets as in
+`skills/pptx-export/SKILL.md` § Speaker notes convention) ·
 `index.html?static=1` forces the static deck, `?steps=1` opens it with steps on. Serve over HTTP
 (`python3 -m http.server 8934 --directory D`) as at §8; `file://` works too.
 

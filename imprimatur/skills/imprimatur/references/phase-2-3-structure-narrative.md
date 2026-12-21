@@ -67,7 +67,7 @@ to the narrative before phase 4a.
 the VARIANCE dial's minimum (low ≥ 1, medium ≥ 2, high ≥ 3 incl. ≥ 1 bespoke for decks ≥ 8).
 If short, push back to narrative — an all-cards deck is the `wall-of-cards` tell in
 `anti-slop-tells.md`, and it is cheaper to fix in the briefs than after generation.
-`plan_check.py` re-checks this mechanically at 4a; this is the human-readable early warning.
+The plan check (`imprimatur run 4a`) re-checks this mechanically; this is the human-readable early warning.
 
 You do not edit the briefs — they are the source of truth for content strategy.
 

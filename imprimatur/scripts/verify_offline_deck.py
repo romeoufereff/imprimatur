@@ -24,6 +24,8 @@ plays instead of going static). Checks, in order:
      A deck that opens with presenter steps on (deck-state `motion.steps: true`) is walked the
      way its presenter walks it: one more press per step on a stepped slide, forward and back
      (`step_presses` in the report).
+     Then the presenter view: N opens a second window on the slide on stage, and a key pressed
+     in it or in the deck moves both (verify_html_export.presenter_check).
   5. on one motion slide: `?t=` freezes the timeline at that second, and a reduced-motion
      browser gets the static slide.
 
@@ -316,6 +318,10 @@ def main():
                 if moved != n - 1:
                     fails.append(f"plain viewer: ArrowRight reached {moved} of {n - 1} slides")
                 report["viewer_pass"] = {"slides_reached": moved + 1, "of": n}
+            # the presenter view (N): a second window on the same slide, keys in either move both
+            vhe.PLAIN["on"] = not cfg
+            pfails, report["presenter_view"] = vhe.presenter_check(page, n, watch.errors)
+            fails += pfails
             page.close()
             ctx.close()
 

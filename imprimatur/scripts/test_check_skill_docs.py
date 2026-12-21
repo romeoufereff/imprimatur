@@ -173,6 +173,34 @@ def main():
         results.append(ok)
         print(f"{'PASS' if ok else 'FAIL'}  a waived literal passes and is listed as waived")
 
+        # ── direct-call: the orchestrator's documents name `imprimatur …` commands only ──
+        orch = os.path.join(root, "skills", "imprimatur", "references", "phase-7-demo.md")
+        os.makedirs(os.path.dirname(orch), exist_ok=True)
+
+        def orch_run(text):
+            open(orch, "w", encoding="utf-8").write(text + "\n")
+            findings, waived, _, _ = cs.lint(root)
+            open(orch, "w", encoding="utf-8").write("# clean\n")
+            return [f for f in findings if f["file"].endswith("phase-7-demo.md")], waived
+
+        check("orchestrator doc: a plugin-rooted script path",
+              orch_run('```bash\npython3 "{PLUGIN}/scripts/real.py" --deck-dir D\n```'), "direct-call", "real.py")
+        check("orchestrator doc: a skill's script with its flags in prose",
+              orch_run("then tool.py --check must exit 0"), "direct-call", "tool.py")
+        check("orchestrator doc: a script with an argument in a code span",
+              orch_run("run `real.py render` first"), "direct-call", "real.py")
+        check("orchestrator doc: a script named as a noun passes", orch_run("the whole-deck `real.py` pass"))
+        check("orchestrator doc: an imprimatur command passes", orch_run("`imprimatur qa --files 03-x.html --json`"))
+        check("a role brief may call its scripts (the rule is the orchestrator's)",
+              run(root, 'python3 "{PLUGIN}/scripts/real.py" --deck-dir D'))
+        cs.CALL_WAIVERS[("skills/imprimatur/references/phase-7-demo.md", "real.py")] = "a test waiver"
+        got = orch_run("then `real.py --json`")
+        cs.CALL_WAIVERS.clear()
+        ok = not got[0] and any(w["reason"] == "a test waiver" for w in got[1])
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'}  a waived direct call passes and is listed as waived")
+        os.remove(orch)
+
         # ── the CLI: --json and exit status ──
         run(root, "The four agents are registered by the plugin.")
         cp = subprocess.run([sys.executable, os.path.join(HERE, "check_skill_docs.py"), "--root", root, "--json"],

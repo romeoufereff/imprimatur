@@ -130,12 +130,13 @@ RUNTIME = r"""
   Object.keys(data.assets).forEach(function (k) { blobs["ASSET:" + k] = blob(data.assets[k].b64, data.assets[k].type); });
   Object.keys(data.libs).forEach(function (k) { blobs["LIB:" + k] = blob(data.libs[k], "text/javascript"); });
   var css = data.css;
-  window.__slideDoc = function (file, isStatic, steps) {
+  window.__slideDoc = function (file, isStatic, steps, step) {
     var h = data.slides[file];
     h = h.replace(/@@MP@@/g, blobs["LIB:mp"] ? '<script src="' + blobs["LIB:mp"] + '"></' + 'script>' : "");
     h = h.replace(/@@(ASSET|LIB):((?:[^@]|@(?!@))+)@@/g, function (m, a, k) { return blobs[a + ":" + k] || m; });
     h = h.replace("</head>", function () { return "<style id=\"tw-compiled\">" + css + "</style></head>"; });
-    if (isStatic) h = h.replace(/<head>/i, function (m) { return m + "<script>window.__IMPRIMATUR_STATIC=true;</" + "script>"; });
+    if (step > 0) h = h.replace(/<head>/i, function (m) { return m + "<script>window.__IMPRIMATUR_STEP=" + (step | 0) + ";</" + "script>"; });   // the presenter view: a step frozen at rest (?step=k)
+    else if (isStatic) h = h.replace(/<head>/i, function (m) { return m + "<script>window.__IMPRIMATUR_STATIC=true;</" + "script>"; });
     else if (steps) h = h.replace(/<head>/i, function (m) { return m + "<script>window.__IMPRIMATUR_STEPS=true;</" + "script>"; });   // the viewer's presenter-steps toggle (a srcdoc has no ?steps=1)
     return h;
   };

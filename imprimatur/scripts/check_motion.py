@@ -139,7 +139,9 @@ def plan_findings(spec, deck_dir=None):
         same way unless a cut or a hero gesture fixes the direction (choreograph.axis_findings);
       * an element carried across the cut: one per cut, the `carry` cut and the move together,
         and the beat that owns the element never waiting for a key press
-        (choreograph.carry_findings)."""
+        (choreograph.carry_findings);
+      * ambient motion (A7): on the cover and the close only, at most AMBIENT_MAX elements, each
+        mode's amplitude under its cap, a slow period (choreograph.ambient_findings)."""
     out = []
     beats = spec.get("beats") or []
     name = spec.get("file")
@@ -162,6 +164,7 @@ def plan_findings(spec, deck_dir=None):
     mixed = choreograph.slide_axis_findings(spec)
     out += [f"{why} (re-run choreograph.py --files {name})" for why in mixed]
     out += choreograph.carry_findings(spec)
+    out += choreograph.ambient_findings(spec)
     deck = deck_findings(deck_dir, name)
     if deck["axis"] and not mixed:
         out.append(deck["axis"])

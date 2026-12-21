@@ -169,6 +169,7 @@
       "slow": 700
     },
     "personality": "energetic",
+    "ambient": "full",
     "language": {
       "textScale": false,
       "heroScale": 1.0

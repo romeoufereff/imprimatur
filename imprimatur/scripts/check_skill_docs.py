@@ -44,6 +44,15 @@ line, on:
                   (`references/deck-assembly.md`); a throwaway folder outside a deck comes from
                   `mktemp -d`.
 
+  direct-call     (the orchestrator's documents only: skills/imprimatur/SKILL.md and its
+                  references/phase-*.md) a script of the plugin (scripts/*.py,
+                  skills/*/scripts/*.py) named as a call instead of an `imprimatur …` command: a
+                  path to it under the plugin root, `python3 … name.py`, `name.py --flag` anywhere,
+                  or `name.py <argument>` in code. A script named as a noun ("the whole-deck qa.py")
+                  passes. The orchestrator learns commands from `imprimatur --help` and `next`,
+                  not from script flags; a justified exception goes into CALL_WAIVERS below, with
+                  its reason, and is listed in the output.
+
 Waiver (literal-value only). A genuine example of one pack's value, or an engine constant
 that no pack sets, may stay literal when its line carries
 
@@ -143,6 +152,43 @@ LITERALS = [
 TMP_RE = re.compile(r"(?<![\w.~$/-])(?:/private)?/tmp(?:/|\b)")
 WAIVER_RE = re.compile(r"<!--\s*skill-docs:\s*literal-ok\b\s*[—–:-]?\s*(.*?)\s*-->")
 
+# direct-call: the orchestrator drives every phase through bin/imprimatur.
+ORCHESTRATOR_DOCS = re.compile(r"^skills/imprimatur/(?:SKILL\.md|references/phase-[\w-]+\.md)$")
+CALL_PATH_RE = re.compile(r"(?:\{PLUGIN\}|\$\{?PLUGIN\}?|\$\{CLAUDE_PLUGIN_ROOT\})/(?:skills/[\w-]+/)?scripts/([\w.-]+\.py)")
+CALL_PY_RE = re.compile(r"\bpython3?\s+(?:-\S+\s+)*[\"']?[^\s\"']*?([\w-]+\.py)\b")
+CALL_FLAG_RE = re.compile(r"(?<![\w/.-])([\w-]+\.py)\s+--?[A-Za-z]")
+CALL_ARG_RE = re.compile(r"(?<![\w/.-])([\w-]+\.py)\s+[^\s`#)|]")
+# (file, script) → why that call stays in the orchestrator's path. Empty is the goal.
+CALL_WAIVERS = {}
+
+
+def script_names(index):
+    return {os.path.basename(f) for f in index
+            if re.match(r"^(?:scripts|skills/[\w-]+/scripts)/[\w.-]+\.py$", f)}
+
+
+def call_findings(line, code_texts, names):
+    """The plugin scripts `line` names as a call: (script, how)."""
+    out = []
+    for m in CALL_PATH_RE.finditer(line):
+        out.append((m.group(1), "a path to the script"))
+    for m in CALL_PY_RE.finditer(line):
+        if m.group(1) in names:
+            out.append((m.group(1), "python3 on the script"))
+    for m in CALL_FLAG_RE.finditer(line):
+        if m.group(1) in names:
+            out.append((m.group(1), "the script with its flags"))
+    for text in code_texts:
+        for m in CALL_ARG_RE.finditer(text):
+            if m.group(1) in names:
+                out.append((m.group(1), "the script with an argument"))
+    seen, uniq = set(), []
+    for name, how in out:
+        if name not in seen:
+            seen.add(name)
+            uniq.append((name, how))
+    return uniq
+
 
 # ── the plugin's facts ────────────────────────────────────────────────────────────────────
 
@@ -230,6 +276,7 @@ def lint(root=PLUGIN):
     root = os.path.abspath(root)
     fx = facts(root)
     index = plugin_index(root)
+    names = script_names(index)
     findings, waived = [], []
 
     def add(rel, n, rule, msg):
@@ -267,6 +314,16 @@ def lint(root=PLUGIN):
                 add(rel, n, "tmp-path",
                     f"{where!r} is a fixed /tmp/ path that parallel agents and decks overwrite; "
                     f"use {{DECK}}/scratch/<agent>/ (or mktemp -d)")
+            if ORCHESTRATOR_DOCS.match(rel):
+                code = [line] if in_fence else [t for _, t in spans]
+                for name, how in call_findings(line, code, names):
+                    why = CALL_WAIVERS.get((rel, name))
+                    if why:
+                        waived.append({"file": rel, "line": n, "values": [name], "reason": why})
+                    else:
+                        add(rel, n, "direct-call",
+                            f"{name} is called directly ({how}); name the `imprimatur …` command "
+                            f"(`imprimatur --help` lists them)")
             if not in_fence:
                 for msg in count_findings(line, fx):
                     add(rel, n, "stale-count", msg)

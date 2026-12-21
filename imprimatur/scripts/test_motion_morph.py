@@ -10,6 +10,11 @@ in Chromium and measured with motion_harness.py.
                       across a cut (a carried pair marked data-carry-morph, or a scene's morph-box
                       with `carry`): clip-path inset + translate, never a scale; the end state is the
                       static DOM; time-pure; the harness has no finding (slide and cut).
+  A9  resize          an unmarked carried picture, shape, chart frame or card that changes size: the
+                      planner's rules (a line of text at another size still refused), every frame
+                      of the cut both ways (clip, no transform on any node, starts on the old box,
+                      ends exactly on the new one by 0.75 s, the two layouts cross-fade, the one
+                      handed over at the cut first), time-pure, and the harness's swap pixels.
   H9  morph           a keyed two-state morph (data-k): matched SVG shapes interpolate their geometry,
                       a path whose commands match is interpolated, text translates only, a growing
                       HTML box opens by a clip; unmatched parts fade out first, new ones in last;
@@ -89,8 +94,8 @@ def _el(i, path, box, paints=True, text="", font="f", fpx=30.0, morph=False, bg=
 
 def morph_box_plan_checks(check):
     small, big = {"x": 200, "y": 420, "w": 240, "h": 84}, {"x": 760, "y": 300, "w": 900, "h": 460}
-    _h, _t, ref, _n = choreograph.carry_moves([_el("k", [3], small, text="Q3")], [_el("k", [3], big, text="Q3 risk: two suppliers")])
-    check("H8 plan: a carried pair whose box changes size is still refused without a morph mark (text is never scaled)",
+    _h, _t, ref, _n = choreograph.carry_moves([_el("k", [3], small, text="Q3", paints=False)], [_el("k", [3], big, text="Q3 risk: two suppliers", paints=False)])
+    check("H8 plan: a line of text whose box changes size is still refused without a morph mark (text is never scaled; a painted box resizes since A9)",
           not _h and ref and ref[0]["reason"] in ("words", "box-size"), ref)
     here, there, ref, notes = choreograph.carry_moves([_el("k", [3], small, text="Q3", morph=True, radius=42)], [_el("k", [4], big, text="Q3 risk: two suppliers")])
     mv = (here or [{}])[0]
@@ -109,6 +114,42 @@ def morph_box_plan_checks(check):
           and choreograph.morph_sources({"beats": [beat, {"effect": "morph-box", "carry": "k"}]}) == ["#chip"]
           and choreograph.morph_carries({"beats": [beat, {"effect": "morph-box", "carry": "k"}]}) == ["k"],
           (choreograph.morph_refusal(beat, set()),))
+
+
+def resize_plan_checks(check):
+    """A9: an image, a shape, a chart frame or a card that changes size is carried unmarked; a line of text is not."""
+    small, big = {"x": 1500.4, "y": 760.6, "w": 240, "h": 160}, {"x": 120.2, "y": 180.0, "w": 1100, "h": 620}
+    img = lambda i, p, b: dict(_el(i, p, b, paints=False), tag="img", graphic=True)
+    here, there, ref, notes = choreograph.carry_moves([img("pic", [5], small)], [img("pic", [2], big)])
+    mv = (here or [{}])[0]
+    check("A9 plan: an image whose box grows is carried unmarked as a resize — border boxes, whole-pixel offset from the painted places, cross-fade, mirrored back",
+          not ref and (mv.get("morph") or {}).get("cross") is True and mv["morph"]["a"] == [1500.4, 760.6, 240, 160] and mv["morph"]["b"] == [120.2, 180.0, 1100, 620]
+          and (mv["dx"], mv["dy"]) == (1380.0, 581.0) and there[0]["morph"]["a"] == mv["morph"]["b"] and there[0]["morph"]["cross"] is True
+          and (there[0]["dx"], there[0]["dy"]) == (-1380.0, -581.0) and mv.get("size") == [1100, 620] and there[0].get("size") == [240, 160]
+          and "resizes 240×160 → 1100×620" in (notes or [""])[0], (here, there, ref, notes))
+    check("A9 plan: a resize is capped like any carried move (at rest by CARRY_SETTLE_S after the key press), the same both ways",
+          mv.get("moveS") == choreograph.CARRY_MOVE_MAX_S == there[0].get("moveS") and choreograph.CARRY_CUT_S + mv["moveS"] <= choreograph.CARRY_SETTLE_S + 1e-9,
+          (mv.get("moveS"), there[0].get("moveS")))
+    near = {"x": 1450, "y": 760, "w": 300, "h": 200}
+    h2, _t, _r, _n = choreograph.carry_moves([img("pic", [5], small)], [img("pic", [5], near)])
+    check("A9 plan: a short resize takes the carry's own time (carry_move_s: H4 distance scaling under the cap)",
+          h2 and h2[0]["moveS"] == choreograph.carry_move_s(h2[0]["dx"], h2[0]["dy"]) <= choreograph.CARRY_MOVE_MAX_S, h2)
+    card_a, card_b = _el("c", [4], small, text="Q3 risk"), _el("c", [4], big, text="Q3 risk: two suppliers carry 70 % of the volume")
+    h3, _t, r3, _n = choreograph.carry_moves([card_a], [card_b])
+    chart = lambda b, w: dict(_el("ch", [6], b, paints=False, text=w), tag="div", graphic=True)
+    h4, _t, r4, _n = choreograph.carry_moves([chart(big, "0 10 20 Q1 Q2")], [chart(small, "0 10 20 Q1 Q2 Q3")])
+    check("A9 plan: a card (a box that paints) and a chart frame (it draws: an <svg> inside) resize though their words are laid out anew",
+          not r3 and h3[0]["morph"]["cross"] and not r4 and h4[0]["morph"]["cross"] and h4[0]["morph"]["a"][2] == 1100, (h3, r3, h4, r4))
+    t_a, t_b = _el("t", [3], small, text="Q3 risk", paints=False, fpx=40), _el("t", [3], big, text="Q3 risk", paints=False, fpx=96)
+    h5, _t, r5, _n = choreograph.carry_moves([t_a], [t_b])
+    check("A9 plan: a line of text whose font size differs is still refused by name (`font-size`: text is never scaled)",
+          not h5 and r5 and r5[0]["reason"] == "font-size" and "40 → 96 px" in r5[0]["detail"] and "never scaled" in choreograph.CARRY_REASONS["font-size"], r5)
+    rot = dict(img("pic", [5], small), scale=[1.2, 1.2])
+    h6, _t, r6, _n = choreograph.carry_moves([rot], [img("pic", [2], big)])
+    two_a = [img("pic", [5], small), dict(card_a, id="c")]
+    h7, _t, r7, _n = choreograph.carry_moves(two_a, [img("pic", [2], big), dict(card_b, id="c")])
+    check("A9 plan: a scaled ancestor is refused (`transform`); two resizes in one cut — the second is refused (`cap`)",
+          not h6 and r6[0]["reason"] == "transform" and len(h7) == 1 and [x["reason"] for x in r7] == ["cap"], (r6, h7, r7))
 
 
 def morph_box_browser_checks(check, root, pw):
@@ -217,8 +258,88 @@ def carry_morph_browser_checks(check, root, pw):
           bool(mv2.get("morph")) and not any(x.get("effect") == "morph-box" for x in s2b.get("beats") or []), (s2b.get("carry"), cho2.stdout[-400:]))
     deck3 = os.path.join(root, "boxrefused")
     cho3 = build(deck3, CUT_ASK)
-    check("H8 carry: unmarked and unasked, the size change is refused as before (box-size or words), and said",
-          not (spec_of(deck3, "02-card.html").get("carry") or {}).get("move") and "carry `risk` refused" in cho3.stdout, cho3.stdout[-400:])
+    mv3 = ((spec_of(deck3, "02-card.html").get("carry") or {}).get("move") or [{}])[0]
+    check("A9 carry: unmarked and unasked, the painted chip is no line of text — it resizes into the card (a cross-fading morph, capped), and said",
+          (mv3.get("morph") or {}).get("cross") is True and 0 < mv3.get("moveS", 0) <= choreograph.CARRY_MOVE_MAX_S and "`risk` resizes 240×84 → 900×460" in cho3.stdout,
+          (mv3, cho3.stdout[-400:]))
+
+
+# ── A9 · a carried picture that changes size ─────────────────────────────────────────────────
+# A drawn picture (an <svg>, no words) small on slide 1 and large on slide 2. On slide 1 its frame
+# comes from a style rule that only slide 1 has: the layout handed over at the cut must carry it.
+_PIC = ('<svg data-carry="pic" {cls}viewBox="0 0 300 200" preserveAspectRatio="none" style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;'
+        'display:block;background:rgb(236,240,248){extra}"><rect x="20" y="120" width="60" height="60" fill="rgb(32,64,196)"/>'
+        '<rect x="120" y="70" width="60" height="110" fill="rgb(32,64,196)"/><rect x="220" y="20" width="60" height="160" fill="rgb(200,80,40)"/></svg>')
+CUT_PIC = {"01-small.html": _h1("One reading, in the corner") + '<style>#slide .pic-frame{border:6px solid rgb(32,64,196);border-radius:16px;box-sizing:border-box}</style>'
+                            + _PIC.format(cls='class="pic-frame" ', x=1480.4, y=700.6, w=300, h=200, extra=""),
+           "02-large.html": _h1("The same reading, the whole story", top=60) + _PIC.format(cls="", x=200, y=240, w=1200, h=720, extra=";border-radius:4px")}
+RESIZE_PROBE = """() => { const sl = document.getElementById('slide'), sh = document.querySelector('[data-motion-cross]'), el = sl.querySelector('[data-carry="pic"]');
+  const sr = sl.getBoundingClientRect(), er = el.getBoundingClientRect(), out = { el: [er.left - sr.left, er.top - sr.top, er.width, er.height], hidden: getComputedStyle(el).visibility === 'hidden' };
+  if (!sh || getComputedStyle(sh).visibility !== 'visible') return out;
+  const cs = getComputedStyle(sh), b = sh.getBoundingClientRect(), q = (/^inset\\(([-\\d.]+)px ([-\\d.]+)px ([-\\d.]+)px ([-\\d.]+)px/.exec(cs.clipPath) || [0, 0, 0, 0, 0]).slice(1).map(parseFloat);
+  let tf = 0; [sh, ...sh.querySelectorAll('*')].forEach(n => { const c = getComputedStyle(n); if ((c.transform && c.transform !== 'none' && !(n instanceof SVGElement)) || (c.scale && c.scale !== 'none')) tf++; });
+  out.win = [b.left - sr.left + q[3], b.top - sr.top + q[0], b.width - q[1] - q[3], b.height - q[0] - q[2]]; out.tf = tf; out.round = /round/.test(cs.clipPath);
+  out.layers = [...sh.children].map(c => [c.getAttribute('data-motion-layer'), parseFloat(getComputedStyle(c).opacity)]);
+  return out; }"""
+
+
+def carry_resize_browser_checks(check, root, pw):
+    deck = os.path.join(root, "resize")
+    cho = build(deck, CUT_PIC)
+    s1, s2 = spec_of(deck, "01-small.html"), spec_of(deck, "02-large.html")
+    mv = ((s2.get("carry") or {}).get("move") or [{}])[0]
+    back = ((s1.get("carryNext") or {}).get("move") or [{}])[0]
+    check("A9 carry: an unmarked picture that grows is carried as a resize both ways (the carry cut; capped move; said in the run)",
+          s2.get("transition_in") == "carry" and (mv.get("morph") or {}).get("cross") and (back.get("morph") or {}).get("cross")
+          and mv.get("moveS", 9) <= choreograph.CARRY_MOVE_MAX_S and "`pic` resizes 300×200 → 1200×720" in cho.stdout, (mv, back, cho.stdout[-500:]))
+    runs = {}
+    br, pg = launch(pw)
+    try:
+        pg.goto("file://" + os.path.join(deck, "index.html"), wait_until="networkidle")
+        pg.wait_for_function("!!window.__imprimaturViewer", timeout=20000)
+        pg.wait_for_timeout(600)
+        for a, b in ((0, 1), (1, 0)):
+            pg.evaluate(f"window.__imprimaturViewer.rest({a})")
+            plan = pg.evaluate(f"window.__imprimaturViewer.hold({b})")
+            fr = {f.frame_element().evaluate("e => e.parentElement.id"): f for f in pg.frames if f is not pg.main_frame}[plan["inStage"]]
+            seen = []
+            for t in [x * 1000.0 / 60 for x in range(0, 109)]:         # every frame of the first 1.8 s after the key press
+                pg.evaluate("t => window.__imprimaturViewer.seek(t)", t)
+                seen.append((t, fr.evaluate(RESIZE_PROBE)))
+            pg.evaluate("t => window.__imprimaturViewer.seek(t)", 400.0)
+            again = fr.evaluate(RESIZE_PROBE)
+            pg.evaluate("window.__imprimaturViewer.release()")
+            pg.wait_for_timeout(300)
+            runs[(a, b)] = (plan, seen, again, dict(seen)[400.0] if 400.0 in dict(seen) else None)
+    finally:
+        br.close()
+    for (a, b), (plan, seen, again, _x) in runs.items():
+        shown = [(t, r) for t, r in seen if r.get("win")]
+        last_t, last = shown[-1] if shown else (None, {})
+        rest_t = next((t for t, r in shown if all(abs(r["win"][i] - last["win"][i]) < 0.01 for i in range(4))), None)
+        first = shown[0][1] if shown else {}
+        src = CUT_PIC["01-small.html" if a == 0 else "02-large.html"]
+        start = [1480.4, 700.6, 300, 200] if a == 0 else [200, 240, 1200, 720]
+        d = "forward" if b > a else "back"
+        check(f"A9 frames ({d}): the traveller starts on the old box, is clipped (round r) while it moves and never transformed or scaled — no node in it at any frame",
+              plan.get("type") == "carry" and shown and all(abs(first["win"][i] - start[i]) < 0.02 for i in range(4))
+              and all(r["tf"] == 0 for _t, r in shown) and all(r["round"] for _t, r in shown if r["win"] not in (first["win"], last["win"])),
+              (plan.get("type"), first, [r.get("tf") for _t, r in shown][:5], src[:0]))
+        check(f"A9 frames ({d}): it ends exactly on the arriving element (Δ < 0.01 px), at rest by 0.75 s after the key press, then hands over "
+              "once the element's own beats have landed (element shown, traveller gone)",
+              last and all(abs(last["win"][i] - last["el"][i]) < 0.01 for i in range(4)) and rest_t is not None and rest_t <= 750 + 1e-6
+              and not seen[-1][1].get("win") and not seen[-1][1]["hidden"] and all(r["hidden"] for _t, r in shown),
+              (rest_t, last, seen[-1][1]))
+        check(f"A9 frames ({d}): the two layouts cross-fade — the one handed over at the cut (not a re-layout of this slide's) at full strength first, this slide's at the end",
+              first.get("layers") == [["left", 1.0], ["here", 0.0]] and last.get("layers") == [["left", 0.0], ["here", 1.0]], (first.get("layers"), last.get("layers")))
+        check(f"A9 frames ({d}): time-pure — 400 ms seeked again after the whole second is the same frame", again == dict(seen).get(400.0), (again, dict(seen).get(400.0)))
+    data, p = harness_json([deck, "--cuts", "1-2", "--out", os.path.join(root, "resizesheets")])
+    rows = cut_rows(data or {})
+    carried = [c for r in rows for c in (r.get("carried") or [])]
+    check("A9 carry harness: forward and back, no finding; the box does not jump and its pixels do not pop at the swap (the layout handed over is the old one)",
+          len(rows) == 2 and all(not r.get("findings") for r in rows) and len(carried) == 2
+          and all(c.get("cross") and (c.get("box_jump_px") or 0) < 1 and c.get("swap_mae") is not None and c["swap_mae"] < 0.5 for c in carried),
+          ([(r.get("cut"), r.get("findings"), r.get("carried")) for r in rows], (p.stdout + p.stderr)[-600:]))
 
 
 # ── H9 · keyed two-state morph ───────────────────────────────────────────────────────────────
@@ -526,8 +647,8 @@ def _rgb(hexv):
     return f"rgb({int(h[0:2], 16)}, {int(h[2:4], 16)}, {int(h[4:6], 16)})" if len(h) == 6 else None
 
 
-PLAN_PARTS = {"morph-box": morph_box_plan_checks, "morph": key_plan_checks, "explain": explain_plan_checks, "mark": mark_plan_checks}
-BROWSER_PARTS = {"morph-box": morph_box_browser_checks, "carry-morph": carry_morph_browser_checks, "morph": key_browser_checks,
+PLAN_PARTS = {"morph-box": morph_box_plan_checks, "resize": resize_plan_checks, "morph": key_plan_checks, "explain": explain_plan_checks, "mark": mark_plan_checks}
+BROWSER_PARTS = {"morph-box": morph_box_browser_checks, "carry-morph": carry_morph_browser_checks, "carry-resize": carry_resize_browser_checks, "morph": key_browser_checks,
                  "explain": explain_browser_checks, "mark": mark_browser_checks}
 
 

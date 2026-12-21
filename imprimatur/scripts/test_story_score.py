@@ -132,6 +132,19 @@ def main():
         f, t = rf["deck"], rt["deck"]
         fs, ts = {s["file"]: s for s in rf["slides"]}, {s["file"]: s for s in rt["slides"]}
 
+        # D9: a visual slide whose point only appears does not tell, a text slide may fade its point
+        spec = {"file": "05-chart.html", "scene": "s5", "beats": [
+            beat("bars", "content", "fade", 0.3, 0.4, S + "(2)"),
+            beat("axis", "content", "draw", 0.3, 0.4, S + "(3)"),
+            beat("gap", "content", "fade", 1.5, 0.4, S + "(4)")]}
+        scene = {"point": "gap"}
+        faded = story_score.score_slide(4, spec, scene, {"Visual": "chart, two bars"})
+        text = story_score.score_slide(4, spec, scene, {"Visual": "none"})
+        spec["beats"][2]["effect"] = "grow-bar"
+        grown = story_score.score_slide(4, spec, scene, {"Visual": "chart, two bars"})
+        check("D9: a chart slide whose point lands by a fade is FADES and does not tell; the same on a text slide tells; "
+              "grown, it tells", faded["verdict"] == "FADES" and not faded["tells"] and text["verdict"] == "TELLS"
+              and text["tells"] and grown["verdict"] == "TELLS", (faded["verdict"], text["verdict"], grown["verdict"]))
         check("flat deck: 0 of 4 slides tell their point", f["tells"] == 0, f["tells"])
         check("told deck: 4 of 4 slides tell their point (the cover by its motif, the close by its staged order)", t["tells"] == 4,
               [s["file"] for s in rt["slides"] if s["tells"]])

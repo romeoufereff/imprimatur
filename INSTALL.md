@@ -48,7 +48,7 @@ automatically, though everything else still works): symlink `imprimatur/skills/i
 `imprimatur/skills/` the way your agent loads skills; at intake the orchestrator records how
 roles run (`imprimatur next --deck-dir D --set-runner subagents` when the agent can start a
 fresh agent per role, `sequential` when it cannot), and from then on `imprimatur next` names
-every step and the gates hold without hooks: the exporters refuse an unreviewed deck
+every step, `imprimatur run` runs its mechanical commands, and the gates hold without hooks: the exporters refuse an unreviewed deck
 themselves. An adapter adds an agent's own role definitions and early checks, generated from
 `pipeline.json`: Claude Code, Codex, oh-my-pi and Pi have one, and Codex and oh-my-pi also
 start an MCP server with `doctor`, `next` and `check`. How to install each, and which checks run where:

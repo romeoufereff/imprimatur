@@ -3,7 +3,7 @@
   "plugin": {
     "name": "imprimatur",
     "displayName": "Imprimatur",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "description": "Let it be printed. A design-system-agnostic pipeline for branded presentation decks: brief intake, narrative, slide design, brand and design audits, a visual review gate, and PDF/PPTX export. Nothing ships until it passes the pack's rules. Swap the design-system pack to change brand.",
     "author": {
       "name": "Roman Iuferev"
@@ -204,7 +204,10 @@
         "narrative-outline.md",
         "motion-thesis.md (motion decks)"
       ],
-      "note": "then the titles-only read: narrative_brief.py --deck-dir D --titles"
+      "run": [
+        "outline --titles"
+      ],
+      "note": "then the titles-only read: imprimatur run 3 (the titles alone, in order, must tell the story)"
     },
     {
       "id": "4a",
@@ -216,14 +219,17 @@
       "ref": "skills/imprimatur/references/phase-4-design.md § 4a",
       "inputs": [
         "narrative-outline.md",
-        "pack_inventory.py"
+        "the pack's templates (imprimatur inventory)"
       ],
       "outputs": [
         "design-decisions.md (the plan)",
         "deck-state.json: one pending row per slide + design_system"
       ],
       "check": "{imprimatur} check plan --deck-dir {deck}",
-      "gate": "plan"
+      "gate": "plan",
+      "run": [
+        "check plan"
+      ]
     },
     {
       "id": "4art",
@@ -238,13 +244,16 @@
         "narrative-outline.md",
         "motion-thesis.md (motion decks)",
         "design-decisions.md (the locked plan)",
-        "the pack (pack_brief.py)"
+        "the pack (imprimatur pack-brief)"
       ],
       "outputs": [
         "art-direction.md"
       ],
       "check": "{imprimatur} check art --deck-dir {deck}",
       "gate": "art",
+      "run": [
+        "check art"
+      ],
       "note": "before any slide: the designers build against it, and `check deck` measures the deck's ambition once it exists"
     },
     {
@@ -262,7 +271,11 @@
       ],
       "outputs": [],
       "check": "{imprimatur} check deck --deck-dir {deck}",
-      "gate": "deck"
+      "gate": "deck",
+      "run": [
+        "log --summary",
+        "check deck"
+      ]
     },
     {
       "id": "5",
@@ -285,7 +298,11 @@
         "the design-crit table"
       ],
       "check": "{imprimatur} check audits --deck-dir {deck} --begin  (before)  ·  {imprimatur} check audits --deck-dir {deck}{not_isolated}  (after)",
-      "gate": "audits"
+      "gate": "audits",
+      "run": [
+        "check audits --begin",
+        "blind render"
+      ]
     },
     {
       "id": "6",
@@ -299,10 +316,13 @@
         "the three audit reports, merged into one list"
       ],
       "outputs": [
-        "every slide approved (log_slide.py --status approved)"
+        "every slide approved (imprimatur log --n N --status approved)"
       ],
       "check": "{imprimatur} check deck --deck-dir {deck}",
-      "gate": "deck"
+      "gate": "deck",
+      "run": [
+        "check deck"
+      ]
     },
     {
       "id": "7",
@@ -320,8 +340,12 @@
         "index.html",
         "deck-metadata.json"
       ],
-      "check": "python3 {scripts}/assemble_deck.py --deck-dir {deck} ; {imprimatur} check assembly --deck-dir {deck}",
-      "gate": "assembly"
+      "check": "{imprimatur} run 7 --deck-dir {deck}",
+      "gate": "assembly",
+      "run": [
+        "assemble",
+        "check assembly"
+      ]
     },
     {
       "id": "7b",
@@ -342,8 +366,18 @@
         "motion spec in every slide",
         "motion_harness.py exit 0: the slides, every cut (--cuts) and the determinism run (--determinism), each recorded"
       ],
-      "check": "python3 {scripts}/choreograph.py --deck-dir {deck} ; {imprimatur} check motion --deck-dir {deck}",
-      "gate": "motion"
+      "check": "{imprimatur} run 7b --deck-dir {deck}",
+      "gate": "motion",
+      "run": [
+        "choreograph",
+        "choreograph --summary",
+        {
+          "wait": "motion-director",
+          "file": "motion/director.json"
+        },
+        "check motion",
+        "strip"
+      ]
     },
     {
       "id": "8",
@@ -363,7 +397,10 @@
         "a whole-deck qa.py pass on the files as they are now"
       ],
       "check": "{imprimatur} check deck --deck-dir {deck}",
-      "gate": "deck"
+      "gate": "deck",
+      "run": [
+        "check deck"
+      ]
     },
     {
       "id": "9",
@@ -384,6 +421,11 @@
       "check": "{imprimatur} check review --deck-dir {deck} ; {imprimatur} check deck --deck-dir {deck}",
       "record": "accepted",
       "gate": "review",
+      "run": [
+        "edits --check",
+        "check review",
+        "check deck"
+      ],
       "note": "record acceptance only on the user's explicit word, after the harness was offered"
     },
     {

@@ -142,7 +142,13 @@ its point lands on; here, the first thing after the title), and keep it the firs
 title in your layout's reading order. An `Echo:` line (the closing slide only) names the
 cover element the close repeats: set it with the cover's words or shape at the cover's size and
 mark both with the same `data-echo="<short-id>"` (`story_score.py` checks the pair). Without a
-`Carry:`, `Join:` or `Echo:` line, never add its attribute.
+`Carry:`, `Join:` or `Echo:` line, never add its attribute. On a motion deck the cover's motif
+image may live while it is on screen: mark that decorative shape (an SVG `<g>` or path, an image
+wrapper, never anything with text in it) `data-ambient="sway | swell | float | glow"` (a beam
+sways, a water level swells; `data-ambient-origin` for the point it turns about, in the SVG's own
+units), at most two on the cover. Where the echo is that shape, the close's copy needs only its
+`data-echo`: it moves as the cover's did (`references/motion.md` § Living bookends). Never on
+any slide but the cover and the close.
 
 **Copy reads as a person's, and it is the brief's.** You set words; you do not invent any.
 Each bullet carries its fact ("three weeks lost, nobody owned the mapping file"), never a
