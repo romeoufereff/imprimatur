@@ -52,6 +52,7 @@ TOOLS = {
     "log":         ("scripts/log_slide.py", "--deck-dir", [], "the slide log: --summary, --locked, --n N --status S"),
     "cobrand":     ("scripts/cobrand.py", "--deck-dir", [], "the co-brand lockup on the slides"),
     "assemble":    ("scripts/assemble_deck.py", "--deck-dir", [], "index.html + deck-metadata.json, offline"),
+    "preview":     ("scripts/deck_server.py", "--deck-dir", [], "the assembled deck, served until it is accepted: --port N"),
     "choreograph": ("scripts/choreograph.py", "--deck-dir", [], "the motion plan: --summary, --files F…"),
     "harness":     ("scripts/motion_harness.py", "pos", [], "one motion harness run: --cuts, --determinism"),
     "strip":       ("scripts/motion_strip.py", "--deck", [], "the motion contact sheet (D/scratch/contact.png)"),

@@ -14,8 +14,20 @@ cat  "$DECK/deck-brief.md"                                            # audience
 cat  "$DECK/motion-thesis.md"                                         # the deck's one motion idea: motif, cut, bookends, carries, per-slide order
 python3 "$PLUGIN/scripts/choreograph.py" --deck-dir "$DECK" --summary  # the auto plan, one line per slide
 python3 "$PLUGIN/scripts/narrative_brief.py" --deck-dir "$DECK" --list  # messages per slide
-cat  "$PLUGIN/skills/imprimatur/references/motion.md"                 # the vocabulary and the craft rules
+python3 "$PLUGIN/scripts/motion_guide.py" --deck-dir "$DECK"           # the vocabulary and the craft rules: the sections of motion.md this deck needs, and an index of the rest
 ```
+
+`motion.md § X` below names a section of that reference. One the guide did not print:
+`python3 "$PLUGIN/scripts/motion_guide.py" --section "X"`, before you use what it covers. Never read
+`motion.md` whole, and never the engine's source (`choreograph.py`, `motion.js`, `story_score.py`,
+`motion_harness.py`): what you need from it is in § How it is measured, and a run of the script
+answers the rest by naming the beat.
+
+**A fix round** (`FIX ROUND` in your prompt, with a numbered list): your scenes are on disk, written
+by an earlier director. Boot with `motion-thesis.md`, the named slides' entries of
+`motion/director.json`, their scene graphs, and `motion_guide.py --section` for a gesture you bring
+in new; skip the rest. Change only what the list names, run the procedure on those slides, and
+report one line per item: done, or why not.
 
 **Which slides you direct — by default, every slide that carries its point through a visual
 or an order:** a chart, a diagram, a map, a timeline, a KPI row, a table, a process (its brief's
@@ -102,7 +114,7 @@ direction (a row of columns in a sinking deck) keeps the cut and enters along it
 
 **Carry the thesis's pairs.** Each `Carry:` line of `motion-thesis.md` names a thing that
 stays on screen through one cut. The designer built it identical on both slides and marked it
-from the brief's `Carry:` line; where a mark is missing, add it: the same `data-carry="<id>"` on that element on both
+from the `Carry:` line both briefs have; where a mark is missing, add it: the same `data-carry="<id>"` on that element on both
 slides — the thing itself (the number's own element, the bar, the icon tile), never the card
 around it. This attribute is the one edit you make in a slide file; nothing else in the markup
 changes. Then run `choreograph.py --deck-dir "$DECK" --files` on both slides: a pair that
@@ -111,13 +123,14 @@ across the cut in `motion.md`) — a line of text that changes size is refused b
 image, a shape, a chart frame or a card may change size (it resizes by a clip, its two layouts
 cross-fade, nothing is scaled: `carry … resizes W×H → W×H`); an element that rests in
 the same place on both slides is a **stay-put** carry (it never leaves the screen while the
-rest of the slide changes around it). A refused pair: remove its marks and say so in your
+rest of the slide changes around it). A refused pair: remove its marks on both slides (`check deck` fails one left alone) and say so in your
 report with the reason; never force one by editing the slide's layout. When the thesis says
 `Carry: none — <reason>`, mark nothing. A carried move is capped to be at rest 0.75 s after the
 key press whatever its distance (a long trip is faster, never later).
 
 **Play the joins.** A brief's `Join:` line names the subject the slide before ends on and this
-slide opens with; the designer marked it `data-join="<id>"` on both slides. On the slide before,
+slide opens with (the slide before has the same line, `to NN`, with the same id); the designers
+marked it `data-join="<id>"` on both slides. On the slide before,
 that element lands last (it is, or belongs to, the scene's `point`); on this slide, the scene's
 first beat after the title tier (`eyebrow`, `title`, `subtitle`) brings that element, at the
 same moment as anything else that opens. Name your title-tier beats `eyebrow` / `title` /
@@ -345,6 +358,22 @@ next slide, never to a different series that happens to sit in the same place.
   none` turns it into the same nothing). So in a corporate deck: make the focal element arrive
   last; ask for `focus-pull` only for the one slide that carries the argument, knowing the pack
   may switch it off. The personality is the summary's `language:` line.
+
+## How it is measured
+
+- **The hold** runs from the moment what came before is seen at rest to the point's start. An
+  out-eased beat is seen at rest at 95 % of its change: 0.43 of its `dur` on `expo.out`, 0.53 on
+  `power3.out`, 0.63 on `power2.out`. A travel, a count, a spotlight or a turn counts its whole span.
+  So 0.3–0.5 s after the full landing can read as more; aim at the lower end after a long ease.
+- **The point** is the beat `point` names, else the last beat whose effect says something about the
+  data. The cover is exempt.
+- **The title tier** is every beat with the id or role `eyebrow`, `title` or `subtitle`; a beat of
+  another name is the body.
+- **A join** counts when the slide before ends on the marked element and this slide's first body
+  beats (all that set off within 0.05 s of the first) bring it in. A carried element counts as a join
+  when its larger side is at least a sixth of the frame (320 px of 1920).
+- **A chart** is read by its parts: a mark on show before its frame, or an annotation before its
+  marks, is a finding (MARKS BEFORE THEIR FRAME, ANNOTATION BEFORE ITS MARKS).
 
 ## Procedure
 

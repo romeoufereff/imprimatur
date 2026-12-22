@@ -42,7 +42,7 @@ import sys
 from collections import defaultdict
 
 PLUGIN_HOOKS = (
-    "slide_write_check.py", "designer_stop_gate.py", "block_large_template_read.py",
+    "slide_write_check.py", "designer_stop_gate.py", "save_report.py", "record_model.py", "block_large_template_read.py",
     "block_batch_slide_write.py", "deck_consistency.py", "export_gate.py",
     "export_notify.py", "orchestrator_guard.py", "agent_header.py",
 )

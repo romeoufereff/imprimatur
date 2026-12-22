@@ -26,6 +26,7 @@ import dispatch  # noqa: E402
 import conformance_lib as lib  # noqa: E402
 
 results = []
+RAN = "hooks/record_model.py"          # every role that stops
 
 
 def check(name, ok, detail=""):
@@ -65,9 +66,12 @@ def main():
           scripts({"when": "before-write", "path": "/d/01-a.html", "caller": "main"}) == ["hooks/orchestrator_guard.py"]
           and scripts({"when": "before-write", "path": "/d/01-a.html", "caller": "unknown"}) == []
           and scripts({"when": "before-write", "path": "/d/01-a.html"}) == [])
-    check("role-stop: the designer's gate for the designer only",
-          scripts({"when": "role-stop", "caller": "role", "role": "deck-designer"}) == ["hooks/designer_stop_gate.py"]
-          and scripts({"when": "role-stop", "caller": "role", "role": "brand-audit"}) == [])
+    check("role-stop: the designer's gate for the designer only, the model record for every role",
+          scripts({"when": "role-stop", "caller": "role", "role": "deck-designer"}) == ["hooks/designer_stop_gate.py", RAN]
+          and scripts({"when": "role-stop", "caller": "role", "role": "art-director"}) == [RAN])
+    check("role-stop: the audit roles' reports are saved",
+          all(scripts({"when": "role-stop", "caller": "role", "role": r}) == ["hooks/save_report.py", RAN]
+              for r in ("brand-audit", "design-crit", "blind-crit")))
     check("an adapter's events: an event it cannot report runs nothing",
           scripts({"when": "before-read", "path": "/p/templates/x.html", "caller": "main"}, "codex") == []
           and scripts(sh, "codex") == scripts(sh))

@@ -104,6 +104,24 @@
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/designer_stop_gate.py\""
           }
         ]
+      },
+      {
+        "matcher": "^imprimatur:(brand-audit|design-crit|blind-crit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/save_report.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "^(imprimatur:|general-purpose$|Explore$)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/record_model.py\""
+          }
+        ]
       }
     ]
   }

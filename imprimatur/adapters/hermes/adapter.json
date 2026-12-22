@@ -27,7 +27,7 @@
     "events": ["before-shell", "before-read", "before-write", "after-file-change", "after-shell"],
     "unsupported": {
       "role-start": "subagent_start only observes: nothing it returns reaches the role, so the header line is in the task's context",
-      "role-stop": "nothing can refuse a role's report: the designer runs `check chunk` before it reports"
+      "role-stop": "nothing can refuse a role's report: the designer runs `check chunk` before it reports, and the orchestrator saves the audit reports"
     }
   },
   "knows_caller": true

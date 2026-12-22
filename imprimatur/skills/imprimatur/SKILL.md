@@ -85,11 +85,11 @@ User request
   4b. Design                 AGENTS deck-designer per ≤ 3 slides (bespoke/chart/pipeline: 1), parallel, built against
                              art-direction.md; static check per write, batch QA per chunk, stop-gated; then run 4b
                              (whole-deck QA + ambition: > ⅓ bare-template slides FAILs)
-  5. Audit                   AGENTS brand-audit (streamed per chunk during 4b) ∥ design-crit ∥ blind-crit (renders only)
+  5. Audit                   AGENTS brand-audit (groups of ≤ 5 slides during 4b) ∥ design-crit ∥ blind-crit (renders only)
   6. Revision                one merged batch → designer; script re-checks; ≤ 2 rounds
   7. Assembly                run 7 → index.html + deck-metadata.json
   7b. Choreography           run 7b (motion decks) → motion plan, director scenes, harness gate, contact sheet
-  8. Preview                 run 8 (whole-deck QA) + http.server
+  8. Preview                 run 8 (whole-deck QA) + imprimatur preview
   9. Visual review           SKILL deck-review: harness → annotations → refine → accept
   10. Export                 imprimatur export pdf|pptx|html in one agent; gated on zero open comments
 ```
@@ -131,7 +131,7 @@ Detail: `references/phase-1-intake.md`. Ask, in order, only what you do not have
 Do not proceed on a vague brief.
 
 - **Sources** (`.pdf` / `.docx` / `.pptx` / `.vtt`): the `source-extract` role writes
-  `{DECK}/Input/source-notes.md` (facts with citations, ≤ 6 KB) and `{DECK}/Input/source-tables.md`
+  `{DECK}/Input/source-notes.md` (facts with citations, a quote with what it is about; 6 KB, more from the fifth source on) and `{DECK}/Input/source-tables.md`
   (the tables, copied as tables, ≤ 6 KB, naming any it left out). You never read the sources.
 - **Taste dials**: density from audience, variance from outcome (defaults in
   `references/phase-1-intake.md`); state them in one line and invite a change.
@@ -142,6 +142,8 @@ Do not proceed on a vague brief.
   `Motion:` and `Domain:` lines), an empty `design-decisions.md` and `deck-state.json` → `"motion"`
   (phase-1-intake § Write the two files). A motion *no* keeps §7b free: nothing downstream
   mentions motion again.
+- **Models**: when `next` offers it, ask once: strongest everywhere (default), the recommended mix, or
+  the user's own pick. Pass the model `next` prints with every spawn (`references/model-mix.md`).
 - **Fast-track** only when internal AND variance `low` AND ≤ 7 slides: one approval for
   intake + skeleton; §9 may skip the harness **only** with `"review": { "fast_track": true }`
   in `deck-state.json`. Gates never shrink.
@@ -205,10 +207,10 @@ and a slide with `Visual: bespoke | chart | pipeline` is a chunk of its own. One
 ≤ 3 KB (phase-4-design § 4c template), naming `art-direction.md` beside the plan: the designers
 build its concepts, the template is a starting grid. Its per-slide loop and batch QA are in its
 brief; its report is refused while any of its slides fails (`check chunk`, and the role-stop
-hook where hooks run). **As each chunk passes, stream `brand-audit` onto it** (subagents
-runner): `check audits --begin --slides A-B`, spawn it with `Chunk: slides A-B`, save its
-report to `{DECK}/audits/brand-audit-A-B.md`, `check audits --slides A-B` (phase-5-6 § Brand
-audit per chunk).
+hook where hooks run). **As slides land, `brand-audit` takes them in groups of up to five**
+(subagents runner; `next` names the group and its one command): `check chunk` and `check audits
+--begin` on the group, one instance with `Chunk: slides A-B`, then `check audits --slides A-B`
+(phase-5-6 § Brand audit by group).
 
 **4d · Verify from files, not reports.** When all chunks land: `imprimatur run 4b` (the slide
 log's summary, the whole file once, then `check deck`: whole-deck QA and the ambition measure)
@@ -235,18 +237,19 @@ the background, header block + paths, ≤ 3 KB each:
 
 - **`brand-audit`** — one whole-deck QA run (FAILs are audit FAILs), the judgment rows no
   script settles, and any content check you name (e.g. every number traceable to
-  `source-notes.md`). One table ≤ 40 lines. Already streamed on every chunk during §4? Then
-  `next` leaves it out here and §6 merges the chunk reports.
+  `source-notes.md`). One table ≤ 40 lines. Already run on every slide during §4? Then
+  `next` leaves it out here and §6 merges the group reports.
 - **`design-crit`** — ten frameworks + named tells, ≤ 3 lines per slide, and the deck-level
   verdict from the plan check's output.
 - **`blind-crit`** — renders only: one instance per ≤ 14 PNGs: paste the paths `run 5` printed
-  (never a folder) and nothing else. Save its report to `{DECK}/blind/r1/report.md`, run
+  (never a folder) and nothing else. With its report at `{DECK}/blind/r1/report.md`, run
   `imprimatur blind verdict`, mark readings that miss the brief's claim with `--mismatch`
   (phase-5-6 § The blind pass). The verdict word is the script's — report it verbatim, never
   soften it.
 
-When the reports are in, save the brand-audit and design-crit reports verbatim to
-`{DECK}/audits/<role>.md`, then `imprimatur check audits`: it FAILs on a slide changed while
+**The reports save themselves** where hooks run (`{DECK}/audits/<role>.md`, `blind/r<N>/report.md`,
+word for word): never type one out again; a file that is missing is yours to save verbatim. When
+all are in, `imprimatur check audits`: it FAILs on a slide changed while
 they ran with no `revised` log row (a logged slide you routed is reported as routed), on a
 chunk window open or failed, and on a report that states an owner decision the folder does not
 hold (`waivers.json`, `skeleton.approved`, `review.accepted`). An agent with no subagents runs
@@ -309,8 +312,8 @@ The gate (`check motion`) is the harness in three whole-deck runs — the slides
 ways, determinism — each recorded with a hash of the files; the export door needs all three
 current, and a re-run measures again only what changed. A finding names the element and the
 moment (MOVES AFTER LANDING, NEAR-BLANK CUT, DOUBLE EXPOSURE …). On an auto slide it is an
-engine or override matter (`data-motion`, a slide override); on a `SCENE=` slide it goes back
-to the motion director in one message with the harness lines. Never ship a motion deck with
+engine or override matter (`data-motion`, a slide override); on a `SCENE=` slide it goes to
+the motion director as a fix round (motion.md § Orchestrator duties). Never ship a motion deck with
 findings open. §8's QA also proves the end state equals the static slide pixel-for-pixel; a
 later body edit makes that slide's spec STALE (QA FAIL) → `imprimatur choreograph --files
 <touched>`, then `check motion`. PDF/PPTX are unaffected either way.
@@ -318,9 +321,9 @@ later body edit makes that slide's spec STALE (QA FAIL) → `imprimatur choreogr
 ## 8 · HTML preview
 
 `imprimatur run 8` (one whole-deck QA, one browser launch; re-run `check motion` after any
-slide edit on a motion deck: the door wants all three harness runs current). Then `python3 -m
-http.server 8934 --directory "{DECK}/"` → hand over `http://localhost:8934/index.html` with the
-summary line. **If the deck has motion, spawn `motion-crit` once here** (read-only, in the
+slide edit on a motion deck: the door wants all three harness runs current). Then
+`imprimatur preview` in the background → hand over the URL it prints with the summary line (it
+stops by itself at acceptance). **If the deck has motion, spawn `motion-crit` once here** (read-only, in the
 background, with the motion thesis path; its fixes and re-check: `references/motion.md`
 § Orchestrator duties). No screenshots of your own. **Do not ask "does this look good?"** —
 that belongs to §9 (what to say instead: phase-7-8).

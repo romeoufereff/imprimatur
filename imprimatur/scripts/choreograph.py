@@ -55,7 +55,7 @@ from charts_still import still_charts  # noqa: E402
 from ds_config import load  # noqa: E402
 from deck_offline import gsap_url as local_gsap_url  # noqa: E402
 try:
-    from narrative_brief import split_outline  # noqa: E402
+    from narrative_brief import CUT_FIELDS, outgoing, split_outline  # noqa: E402
 except Exception:  # pragma: no cover — the brief is optional input
     split_outline = None
 
@@ -5149,6 +5149,8 @@ def brief_field(deck_dir, field):
     for n, lines in briefs.items():
         for line in lines:
             m = pat.match(line)
+            if m and field in CUT_FIELDS and outgoing(m.group(1)):
+                continue            # `Carry: to 08 …` speaks of the next cut: slide 8 has its own line
             if m:
                 out[n] = m.group(1).strip()
                 break

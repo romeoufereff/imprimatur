@@ -36,6 +36,28 @@
         "motion-crit": "claude-opus-5-5"
       }
     },
+    "tiered": {
+      "title": "The engine's model mix",
+      "readme": "imprimatur next --set-models mix: a script picks the tier per slide and role, the session passes the model with each start; `roles` is what a role runs on when the session leaves it out",
+      "request_line": "- Model mix: yes, use it (`imprimatur next --set-models mix` at intake).",
+      "env": {
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"
+      },
+      "roles": {
+        "orchestrator": "claude-opus-5-5",
+        "source-extract": "claude-opus-5-5",
+        "deck-narrative": "claude-opus-5-5",
+        "art-director": "claude-opus-5-5",
+        "deck-designer": "claude-opus-5-5",
+        "brand-audit": "claude-opus-5-5",
+        "design-crit": "claude-opus-5-5",
+        "blind-crit": "claude-opus-5-5",
+        "motion-director": "claude-opus-5-5",
+        "motion-crit": "claude-opus-5-5"
+      }
+    },
     "default": {
       "title": "README default mix",
       "readme": "Sonnet for the session and design crit, Opus for the narrative, bespoke diagrams, directed scenes and blind crit, Haiku for the audit and the exports",
@@ -69,7 +91,7 @@
       }
     }
   },
-  "prices_as_of": "2026-11-03",
+  "prices_as_of": "2026-12-22",
   "prices_note": "USD per million tokens, first-party API list prices. A tier with up_to_prompt applies to a request whose whole prompt (new, cached and cache-write tokens) is no longer than that. A gateway or a subscription bills differently.",
   "models": {
     "claude-haiku-5-5": {
@@ -80,6 +102,12 @@
     },
     "claude-sonnet-5-5": {
       "tiers": [{"input": 2.00, "output": 10.00, "cache_write_5m": 2.50, "cache_write_1h": 4.00, "cache_read": 0.10}]
+    },
+    "claude-sonnet-5-6": {
+      "tiers": [{"input": 2.00, "output": 10.00, "cache_write_5m": 2.50, "cache_write_1h": 4.00, "cache_read": 0.10}]
+    },
+    "claude-opus-5-6": {
+      "tiers": [{"input": 4.00, "output": 20.00, "cache_write_5m": 5.00, "cache_write_1h": 8.00, "cache_read": 0.20}]
     },
     "claude-opus-5-5": {
       "tiers": [{"input": 4.00, "output": 20.00, "cache_write_5m": 5.00, "cache_write_1h": 8.00, "cache_read": 0.20}]

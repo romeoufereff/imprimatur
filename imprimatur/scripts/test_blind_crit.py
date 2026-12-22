@@ -409,6 +409,18 @@ VERDICT: revise
     rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
     check("re-check: a partial can never recompute to pass", rc == 1 and "VERDICT: revise" in out, out)
 
+    # the model mix (tiers.py): the slide whose finding is still open moves up a tier, once
+    deck = setup("r-mix", "F1 partial | the second number still competes\nF2 resolved | ok\nVERDICT: pass\n")
+    with open(os.path.join(deck, "deck-state.json"), "w") as f:
+        json.dump({"runner": "subagents", "models": "mix", "slides": [
+            {"n": n, "file": f"{n:02d}-x.html", "visual": "chart", "status": "revised"} for n in (1, 2, 3)]}, f)
+    import tiers
+    first_run = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")[1]
+    run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
+    now = {n: t["tier"] for n, t in tiers.slide_tiers(deck).items()}
+    check("re-check with the model mix on: only the slide still open moves up, and the verdict says so",
+          now == {1: "middle", 2: "top", 3: "middle"} and "slide 02 moves up, middle → top" in first_run, (now, first_run))
+
     deck = setup("r-missing", "F1 resolved | one hero now\nVERDICT: pass\n")
     rc, out = run("verdict", "--deck-dir", deck, "--round", "2", "--recheck")
     check("re-check: an unscored finding counts as unresolved",

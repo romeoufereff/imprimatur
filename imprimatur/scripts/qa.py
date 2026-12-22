@@ -22,6 +22,7 @@ Runs the full mechanical audit on one or more slide files in a single command:
 
 Also, since 2026-11-30: the copy lint (check_copy.py — banned phrases, placeholders, stock names
 on every run; device budgets, repeated sentences and dash density on a whole-deck run), the
+joins of a motion deck (check_joins.py, whole-deck run: a data-join or data-carry id on one slide only FAILs), the
 line-break and type-ramp checks (check_text_layout.py, inside render_checks), and the deck's
 waivers.json (waivers.py): a waived finding is printed WAIVED and stops counting; too many
 waivers, an unreadable file, or a waiver on a floor check is reported (the first two FAIL).
@@ -65,6 +66,7 @@ RENDER = os.path.normpath(os.path.join(
 import validate  # noqa: E402
 import render_checks  # noqa: E402
 import check_copy  # noqa: E402
+import check_joins  # noqa: E402
 import waivers  # noqa: E402
 from ds_config import load  # noqa: E402
 
@@ -129,7 +131,7 @@ def run_validate(targets, ds):
     return out, total
 
 
-def print_human(validate_results, render_results, verbose, copy_found=(), waiver_report=None):
+def print_human(validate_results, render_results, verbose, copy_found=(), waiver_report=None, join_found=()):
     for name, v in validate_results.items():
         if v["fails"] or v["warns"]:
             print(name)
@@ -146,6 +148,8 @@ def print_human(validate_results, render_results, verbose, copy_found=(), waiver
         for f in fs:
             tag = "WAIVED" if f.get("waived") else ("FAIL" if f["severity"] == "FAIL" else "warn")
             print(f"  {tag}  {f['check']}: {f['text']}")
+    for f in join_found:
+        print(f"{f['slide']}  (joins)\n  {'WAIVED' if f.get('waived') else 'FAIL'}  {f['check']}: {f['text']}")
     lines = waivers.format_report(waiver_report)
     if lines:
         print("waivers.json")
@@ -153,7 +157,7 @@ def print_human(validate_results, render_results, verbose, copy_found=(), waiver
             print(line)
 
 
-def apply_waivers(deck_dir, ds, targets, whole_deck, validate_results, render_results, copy_found):
+def apply_waivers(deck_dir, ds, targets, whole_deck, validate_results, render_results, copy_found, join_found=()):
     """Normalise every finding, match the deck's waivers.json against them, and take each
     waived gating finding off its count. Returns (report, waived_failures, extra_failures).
     Waived findings stay in the output, marked WAIVED; nothing is cached (render_checks has
@@ -163,7 +167,7 @@ def apply_waivers(deck_dir, ds, targets, whole_deck, validate_results, render_re
     for name, entry in render_results.items():
         per_render[name] = waivers.render_findings(name, entry)
         found += per_render[name]
-    found += waivers.copy_findings(copy_found)
+    found += waivers.copy_findings(copy_found) + list(join_found)
     rep = waivers.apply(deck_dir, ds, found, scope={os.path.basename(t) for t in targets},
                         whole_deck=whole_deck)
     if not rep["applied"]:
@@ -230,9 +234,12 @@ def main():
     # ones (device budgets, repeated sentences, dash density) on a whole-deck run only
     copy_found = waivers.copy_findings(check_copy.lint_files(targets, ds, deck=whole_deck_run))
     copy_fails = sum(1 for f in copy_found if f["severity"] == "FAIL")
+    # a join or a carried element marked on one of its two slides only (check_joins.py): whole-deck runs of a motion deck.
+    # In a chunk the other half may belong to a designer who is still working.
+    join_found = check_joins.findings(deck_dir) if whole_deck_run else []
     waiver_report, waived_fails, waiver_extra = apply_waivers(
-        deck_dir, ds, targets, whole_deck_run, validate_results, render_results, copy_found)
-    total_fails = validate_fails + render_fails + copy_fails - waived_fails + waiver_extra
+        deck_dir, ds, targets, whole_deck_run, validate_results, render_results, copy_found, join_found)
+    total_fails = validate_fails + render_fails + copy_fails + len(join_found) - waived_fails + waiver_extra
     if whole_deck_run and deck_dir:
         # the export door accepts this pass only for the files judged here (scripts/gates.py)
         try:
@@ -241,12 +248,21 @@ def main():
         except Exception as e:  # noqa: BLE001 — recording must never change qa.py's verdict
             print(f"qa.py: could not record the whole-deck result ({e})", file=sys.stderr)
 
+    if total_fails == 0:
+        # a slide marked "not checked" (its QA could not run when the designer stopped) is checked now
+        try:
+            import gates
+            gates.clear_unchecked(targets)
+        except Exception as e:  # noqa: BLE001 — the mark stays, which only holds a gate
+            print(f"qa.py: could not clear a not-checked mark ({e})", file=sys.stderr)
+
     if args.json:
         out = {
             "validate": validate_results,
             "render_checks": render_checks.to_jsonable(render_results),
             "copy": {"findings": copy_found,
                      "failures": sum(1 for f in copy_found if f["severity"] == "FAIL" and not f.get("waived"))},
+            "joins": join_found,
             "waivers": waiver_report,
             "waived_failures": waived_fails,
             "total_failures": total_fails,
@@ -257,7 +273,7 @@ def main():
         }
         print(jsonlib.dumps(out, indent=2, ensure_ascii=False))
     else:
-        print_human(validate_results, render_results, args.verbose, copy_found, waiver_report)
+        print_human(validate_results, render_results, args.verbose, copy_found, waiver_report, join_found)
         n = len(targets)
         cached = sum(1 for e in render_results.values() if e.get("cached"))
         wl = waivers.summary_line(waiver_report)

@@ -56,7 +56,7 @@ Hold:       0.3–0.5 s of stillness before each slide's point
   When the deck has none, write one line `Carry: none — <the reason>` ("no element is the same
   on two neighbouring slides; the divider titles change size"). A missing reason is a finding.
   Plan at least two: a shared element cannot be added once the slides are built, so the pair
-  goes on the arriving slide's brief (`Carry:`) and the designer builds it identical and marks
+  goes on both slides' briefs (`Carry:`, one id) and the designers build it identical and mark
   it `data-carry` on both slides. `story_score.py` names a pair the slides do not carry.
 - `Echo:` — the close's answer to the cover: one thing of the cover (its line, its motif image)
   repeated on the close at the same size, on the closing brief as `Echo:`, marked

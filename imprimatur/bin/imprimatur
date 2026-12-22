@@ -9,6 +9,8 @@
                                                 steps, until an agent, the user, a boundary or a FAIL
     imprimatur check <gate> --deck-dir D        one gate of the pipeline: plan, art, slide, chunk,
                                                 deck, audits, assembly, motion, review, export
+    imprimatur models --deck-dir D [--up N --why "…"]  the models: each kind of work, each slide and why, and
+                                                the model every role really ran on
     imprimatur blind --deck-dir D [--round N]   the blind pass in a session with no subagents
     imprimatur export pdf|pptx|html|mp4 --deck-dir D [--output F]
                                                 the exporter, then its verifier; refused at the
@@ -28,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 COMMANDS = {"doctor": ("doctor", "main"), "check": ("gates", "main"),
-            "next": ("process", "main"), "blind": ("run_cmd", "blind_main"),
+            "next": ("process", "main"), "models": ("tiers", "main"), "blind": ("run_cmd", "blind_main"),
             "run": ("run_cmd", "run_main"), "export": ("export_cmd", "main")}
 
 

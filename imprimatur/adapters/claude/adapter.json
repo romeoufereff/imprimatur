@@ -21,8 +21,12 @@
   "builtin_roles": {
     "source-extract": "Explore"
   },
+  "builtin_types": ["general-purpose", "Explore"],
+  "tiers": {"top": "opus", "middle": "sonnet", "light": "haiku"},
+  "mix_measured": "one ten-slide run on Opus, Sonnet and Haiku 5.5 cost $22.68 against $24.01 with Opus everywhere, about 6 % less; a gap that small could be chance",
   "how": {
-    "subagents": "start each role with the Agent tool, `subagent_type: \"imprimatur:<role>\"` (the source-extract role: `subagent_type: \"Explore\"`, medium breadth, with its brief's instruction); several at once go out in one turn with `run_in_background: true`. The prompt opens with the header line and gives paths, never content. A revision round is one new deck-designer carrying the whole list; SendMessage to a live role only to make it fix its own report (a log row it missed).",
+    "model": "`model: \"{model}\"` in the Agent call",
+    "subagents": "start each role with the Agent tool, `subagent_type: \"imprimatur:<role>\"` (the source-extract role: `subagent_type: \"Explore\"`, medium breadth, with its brief's instruction); several at once go out in one turn with `run_in_background: true`. Then do only work that does not need their reports, or end the turn: each report wakes you as it lands. Never wait with `sleep`. The prompt opens with the header line and gives paths, never content. A revision round is one new deck-designer carrying the whole list (with `models:` lines printed, one per line, each with its own slides); SendMessage to a live role only to make it fix its own report (a log row it missed).",
     "orchestrator": "you (the session running the pipeline) do this step; the hooks run the early checks as you go",
     "fresh_session": "ask the user to type /clear (or start a new session in the same folder) and send the resume line as the first message; /compact keeps a summary and costs more on every later turn"
   },

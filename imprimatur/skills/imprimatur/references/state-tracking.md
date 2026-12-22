@@ -125,6 +125,12 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
   (`bin/imprimatur next --set-runner …`): `subagents` (each role a fresh agent) or `sequential`
   (one session, roles in turn; each role step ends with `handoff/<step>-<role>.md`, ≤ 2 KB, and
   is not done until it exists — design chunks are `handoff/4b-deck-designer-<a>-<b>.md`).
+- `models` — which models build the deck (`imprimatur next --set-models …`): `mix` (recommended),
+  `custom` (the user's own pick, with `model_groups`: `{"motion": "middle", …}`, tier names only; a
+  group not listed is as recommended), or absent / `strongest` for the strongest model everywhere.
+  Never edit either by hand. The tiers per slide, their moves and the model
+  each role ran on are in `.imprimatur-record.json`; read them with `imprimatur models`
+  (`model-mix.md`).
 - `skeleton.approved` / `review.accepted` — the user's two decisions, recorded on their word
   (`bin/imprimatur next --record skeleton-approved | accepted`). `next` does not pass §2 or §9
   without them.
@@ -134,7 +140,10 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
   here: a whole-file rewrite of `deck-state.json` cannot drop a recorded result, and the next
   check restores the mirror. The same file holds the pack's fingerprint, taken at the first
   passing plan check; while the pack differs every check and the door refuse, naming the files,
-  until the pack is restored or the user records `--record pack-accepted`.
+  until the pack is restored or the user records `--record pack-accepted`. It also holds
+  `unchecked`: slides whose `qa.py` could not run when their designer stopped. While one is open
+  `imprimatur next` says BLOCKED and the deck, assembly, review and export gates refuse; a
+  passing `qa.py` run that covers the slide clears it.
   A whole-deck `qa.py --deck-dir` run writes `gates.deck` itself, a whole-deck `motion_harness.py`
   run writes `gates.motion`; `files` is a hash of the slides, `waivers.json` and the pack's
   manifest (motion: the viewer and motion runtime too) at that moment. The export door accepts

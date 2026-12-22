@@ -563,7 +563,9 @@ size at both handoffs. An SVG element whose own transform scales or rotates does
 (its auto beat stays, or a scene beat), and on a carried element set the travel off after the
 carry has landed it — `choreograph.py` reports one that sets off within 0.55 s of the build
 starting. The harness does not report the element, or what it passes over, as MOVES AFTER LANDING
-while the travel runs. Left while the element is away from its rest (the presenter goes back
+while the travel runs. A plain travel's own dot and trail marks are handled more narrowly
+(1.16.0): at each sample the check leaves out exactly the pixels those marks cover, so a station
+the dot crosses is not reported, and a station that really moves while the dot is on it still is. Left while the element is away from its rest (the presenter goes back
 mid-loop), the slide declines the carry: the carry measured its move between the two rests, and a
 stand-in starting there jumped 930 px in one frame. The deck's own cut plays instead and the
 element leaves with its slide.
@@ -722,7 +724,8 @@ choreographer merges `director*.json`.
 the completion (the restore), and compares the box of every animated element — each beat's
 targets, each group member, the emphasis — against the slide at rest. It reports, per element:
 MOVES AFTER LANDING (it reached its resting pixels, then changed again: a gesture on a landed
-element, two tweens on one element, a scale settle), LANDS AT THE END (hidden by a stray
+element, two tweens on one element, a scale settle; the dot and trail marks a travel draws are
+left out of the comparison where they stand), LANDS AT THE END (hidden by a stray
 from-state until the last frames), NEVER LANDS (a restore miss), SNAP AT RESTORE, BEFORE ITS
 CONNECTOR (a node visible before the draw that leads to it has finished), VISIBLE FROM FRAME 0
 (targeted but on stage at t = 0 — a target that is hidden at 0 and has no ink of its own, an empty
@@ -991,7 +994,7 @@ thing can stay on screen through the cut and move to its new place. The eye foll
 new slide is read as "that, in its context" without a word from the speaker.
 
 **Marking a pair.** The same `data-carry="<id>"` on the element on both slides, and nothing else
-in the markup. The narrative asks for it with a `Carry:` line in the brief and in
+in the markup. The narrative asks for it with a `Carry:` line in both briefs, with one id, and in
 `motion-thesis.md` (one to three pairs, or `Carry: none — <reason>`); the designer or, at §7b,
 the motion director adds the attribute to the thing itself (the number's own element, the icon
 tile), not to the card around it. A deck uses this once or twice, three times at most. On every
@@ -1156,9 +1159,14 @@ two or unmark the pair.
 - **The harness is the gate.** A finding names the element and the moment (MOVES AFTER
   LANDING, LANDS AT THE END, BEFORE ITS CONNECTOR …) and writes a contact sheet under
   `<deck>/motion/harness/`. A finding on an auto slide is an engine or override matter
-  (`data-motion`, a slide override); a finding on a `SCENE=` slide goes back to the motion
-  director in one message with the harness lines. Never ship a motion deck with
-  findings open.
+  (`data-motion`, a slide override); a finding on a `SCENE=` slide goes to the motion
+  director as a fix round. Never ship a motion deck with findings open.
+- **A fix round.** Harness lines that come straight after the director's report go to it as one
+  message. Anything later (the motion critic's fixes, a scene gone STALE, a review comment) goes
+  to **one fresh `motion-director`**: header block, `FIX ROUND`, the numbered list, each item with
+  its slide and the finding's words. It changes those scenes only. A director idle for more than
+  five minutes has lost its cached context and pays for all of it again (234–255 K tokens, twice,
+  on the clean run of 2026-12-20: $2.33 before a word was written).
 - **§8's `qa.py`** also proves the end state equals the static slide pixel for pixel; a later
   body edit makes that slide's spec STALE (`qa.py` FAIL) → `choreograph.py --files <touched>`.
   PDF and PPTX are unaffected either way.
@@ -1170,8 +1178,8 @@ two or unmark the pair.
   ≤ 1 KB), in the background while you serve the preview. It scores the deck's story first, from
   the contact sheet against `motion-thesis.md` (motif, order, bookends, continuity), then five
   sampled slides; a deck row under 8 is REVISE. Apply its fixes the way you apply an
-  auditor's: an override, a `data-motion` attribute, or one message to the motion
-  director for a failing scene — never a hand-written spec. A re-check after those fixes is a
+  auditor's: an override, a `data-motion` attribute, or a fix round for the failing
+  scenes, all in one list — never a hand-written spec. A re-check after those fixes is a
   fresh `motion-crit` with `RECHECK` and its earlier FIX lines; it scores each resolved /
   partial / unresolved and cannot pass on partial.
 
@@ -1203,8 +1211,8 @@ busiest block); a role that is wrong for the slide (a decorative number counting
 | `deck-state.json` `slides[]` entry | `"motion": {"steps": false}` | never step this slide |
 | `deck-state.json` `slides[]` entry | `"motion": {"steps": true}` | step this slide first when the deck cannot afford every candidate (it still needs a layout with separable ideas, and the deck's limits hold) |
 | `choreograph.py --no-steps` | flag | plan no steps for this deck |
-| slide markup | `data-carry="<id>"` on the same thing on two neighbouring slides | it stays on screen through the cut and travels to its new place (the pair's rules: "An element that travels across the cut") |
-| slide markup | `data-join="<id>"` on the subject slide A ends on and slide B opens with (the brief's `Join:` line) | nothing moves: `choreograph.py` records where each mark is (`join` in the spec); on a slide with no director scene the auto plan opens the body on the mark it shares with the slide before (the beat that brings it plays first after the title tier, split out of its group when it is one member of one) and `story_score.py` counts the cut as a `subject` join when A's last subject and one of B's first subjects after the title tier bring the marked element; a planned join that is not marked or not played is named |
+| slide markup | `data-carry="<id>"` on the same thing on two neighbouring slides | it stays on screen through the cut and travels to its new place (the pair's rules: "An element that travels across the cut"). An id on one slide only FAILs the whole-deck `qa.py` run (`carry.half`); a pair marked on both that the engine refuses does not |
+| slide markup | `data-join="<id>"` on the subject slide A ends on and slide B opens with (the `Join:` line both briefs carry, with one id) | nothing moves: `choreograph.py` records where each mark is (`join` in the spec); on a slide with no director scene the auto plan opens the body on the mark it shares with the slide before (the beat that brings it plays first after the title tier, split out of its group when it is one member of one) and `story_score.py` counts the cut as a `subject` join when A's last subject and one of B's first subjects after the title tier bring the marked element; a planned join that is not marked or not played is named. An id must be on a slide next to its own: `check_joins.py`, in every whole-deck `qa.py` run of a motion deck, FAILs one that is on one slide only (`join.half`), so `check deck` does; `check chunk` does not look |
 | `deck-state.json` top level | `"motion": {"carry": false}` | no element is carried in this deck, whatever is marked |
 | `deck-state.json` `slides[]` entry | `"motion": {"dir": "up"}` (`up` · `down` · `left` · `right`) | this slide's content comes from there, whatever its layout or the run it sits in |
 | `deck-state.json` top level | `"motion": {"transition": "push"}` | viewer transition override (`crossfade` · `push` · `zoom-through` · `none`; a moving cut may take a direction, `push:down`) |
@@ -1232,7 +1240,7 @@ the time on this slide against its target, the time since the view opened, the c
 12 · step 2 of 4"; keys pressed in either window drive both; notes and targets as in
 `skills/pptx-export/SKILL.md` § Speaker notes convention) ·
 `index.html?static=1` forces the static deck, `?steps=1` opens it with steps on. Serve over HTTP
-(`python3 -m http.server 8934 --directory D`) as at §8; `file://` works too.
+(`imprimatur preview --deck-dir D`) as at §8; `file://` works too.
 
 ## Failure modes
 

@@ -200,11 +200,15 @@ def test_owner_claims(tmp):
         said = {t: owner_claims.is_claim(t) for t in (
             "Cover title runs to three lines; already accepted by the owner.",
             "| 01 | Title length | FAIL | 3 lines (designer deviation, accepted by the owner) |",
-            "The user approved the storyline.")}
+            "The user approved the storyline.", "Owner accepts this deviation.",
+            "No waiver needed because the owner approved it.", "The owner decided to keep it.",
+            "Owner decides to keep it.")}
         open_ = {t: owner_claims.is_claim(t) for t in (
             "The owner can waive this rule (plan.cadence).", "Ask the owner to accept or reject the deviation.",
             "Not accepted by the owner yet: route to the designer.", "Report it for the owner's decision.",
-            "Designer deviation on 01: title three lines; owner to decide.")}
+            "Designer deviation on 01: title three lines; owner to decide.",
+            "Owner decides: add a waiver, or set the line.",
+            "Nothing in the folder shows the owner approved it.")}
         check("owner claims: a stated acceptance is a claim", all(said.values()), said)
         check("owner claims: an open, asked-for or denied decision is not", not any(open_.values()), open_)
         # a pack's own term is not a decision: the house pack names its accent role the decision colour

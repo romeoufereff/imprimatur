@@ -5,6 +5,7 @@
   "findings": []
  },
  "gradient_contrast_fails": 0,
+ "joins": [],
  "pass": true,
  "render_checks": {
   "01-cover.html": {

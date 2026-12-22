@@ -293,7 +293,10 @@ def serve(deck_dir: Path, title: str, port: int, seed: list | None = None) -> No
         url = f"http://127.0.0.1:{port}/"
         print(f"Serving review harness at {url}  ({n} slides)")
         print(f"Export in the browser now saves annotations.json + annotations.md into:\n  {deck_dir}")
-        print("Press Ctrl+C to stop.")
+        print("It stops by itself once the acceptance is on record, or with Ctrl+C.", flush=True)
+        sys.path.insert(0, str(_engine_root() / "scripts"))
+        import deck_server
+        deck_server.stop_when_accepted(httpd, deck_dir)
         threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
         try:
             httpd.serve_forever()

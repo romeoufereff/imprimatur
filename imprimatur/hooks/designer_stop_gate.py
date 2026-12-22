@@ -3,19 +3,22 @@
 SubagentStop hook (matcher: agent type `imprimatur:deck-designer`)  —  WP1.
 
 When a deck-designer chunk agent tries to finish, this hook finds every slide
-file it wrote or edited during this run (by scanning its OWN transcript for
-Write/Edit tool calls on `NN-*.html`, plus `new_slide.py`/`log_slide.py`
-Bash invocations) and runs the batch `qa.py --json` on exactly those files —
+file it wrote or edited during this run (hooks/own_slides.py: the slides its prompt
+gives it that changed since it started, and what its own calls wrote, a shell edit
+included) and runs the batch `qa.py --json` on exactly those files —
 ONE Chromium launch for the whole chunk. If any file FAILs, the agent is
 blocked from stopping until it fixes it: this is the same "cannot hand back
 a chunk that hasn't passed" guarantee the old per-write hook was meant to
 give, now enforced once at chunk-end instead of interrupting every write.
 
-Why scan the transcript instead of trusting deck-state.json's `written` rows:
+Without slides in the prompt a changed slide may be a parallel designer's. That one is not
+checked and does not hold the stop: it goes on record as unclear, and `imprimatur next` names
+it with the command to run, until a passing qa.py run covers it.
+
+Why not trust deck-state.json's `written` rows:
 `written` may include slides from an EARLIER chunk agent that already passed
 and moved to `revised`/`approved` by the time this agent stops — re-checking
-those wastes a browser launch on files this agent never touched. The
-transcript is the ground truth for "what did THIS run touch."
+those wastes a browser launch on files this agent never touched.
 
 Output contract (re-verified 2026-09-07 against the hooks reference, "Stop
 decision control"): block with top-level `{"decision": "block", "reason": …}`;
@@ -33,13 +36,24 @@ Waivers (2026-11-30): qa.py applies the deck's waivers.json, so a waived finding
 counts and `pass` already reflects it; the block reason names open copy FAILs and any problem
 with the waivers file itself (unreadable, over the cap, a waiver ignored).
 
+When qa.py cannot run (1.16.0: a timeout, a crash, output that is not its JSON) the hook tries
+once more. If that fails too the designer may stop — a gate must not trap a role in a loop over
+an infrastructure problem — and the slides are marked "not checked" in the engine's record
+(`scripts/gates.py` → `mark_unchecked`). `imprimatur next` shows an open mark as BLOCKED, the
+deck, assembly, review and export gates refuse while one is open, and a passing qa.py run that
+covers the slide clears it. Two runs of QA_TIMEOUT stay under the 300 s the other agents'
+adapters give a hook.
+
+With the model mix or the user's own pick (scripts/tiers.py) a designer below the top tier that was refused
+three times is let go: its failing slides move up one tier and `imprimatur next` names the
+designer that takes them over. The deck's own QA still fails until it has.
+
 Reads the hook payload as JSON on stdin: `agent_transcript_path`
 (`transcript_path` as a fallback only when it is itself a subagents/ file),
 `agent_type`, `cwd`.
 """
 import json
 import os
-import re
 import subprocess
 import sys
 
@@ -49,8 +63,9 @@ PLUGIN_ROOT = os.environ.get(
 )
 SCRIPTS = os.path.join(PLUGIN_ROOT, "scripts")
 
-SLIDE_RE = re.compile(r"^\d{2}-[\w.-]*\.html$")
-NEW_SLIDE_BASH_RE = re.compile(r"new_slide\.py\b.*?--deck-dir\s+(\S+).*?--n\s+(\d+).*?--slug\s+(\S+)")
+QA = os.path.join(SCRIPTS, "qa.py")
+QA_TIMEOUT = 120                    # seconds per run
+
 
 
 def emit_block(reason):
@@ -63,49 +78,73 @@ def emit_block(reason):
 
 
 def touched_slides(transcript_path):
-    """Scan a subagent transcript JSONL for Write/Edit calls on NN-*.html.
+    """The designer's own slides, for callers that have only its transcript (record_model.py)."""
+    import own_slides
+    return set(own_slides.find({}, transcript_path)["own"])
 
-    Returns a set of absolute file paths. Best-effort: a transcript line that
-    fails to parse is skipped rather than aborting the scan.
-    """
-    touched = set()
-    if not transcript_path or not os.path.isfile(transcript_path):
-        return touched
+
+def run_qa(files):
+    """(report, None), or (None, why) when qa.py could not run."""
+    cmd = [sys.executable, QA, "--files", *files, "--json"]
     try:
-        with open(transcript_path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except Exception:
-                    continue
-                msg = rec.get("message") or {}
-                content = msg.get("content")
-                if not isinstance(content, list):
-                    continue
-                for block in content:
-                    if not isinstance(block, dict) or block.get("type") != "tool_use":
-                        continue
-                    name = block.get("name")
-                    inp = block.get("input") or {}
-                    if name in ("Write", "Edit"):
-                        fp = inp.get("file_path") or ""
-                        if SLIDE_RE.match(os.path.basename(fp)) and os.path.isfile(fp):
-                            touched.add(os.path.abspath(fp))
-                    elif name == "Bash":
-                        cmd = str(inp.get("command") or "")
-                        if "new_slide.py" in cmd:
-                            m = NEW_SLIDE_BASH_RE.search(cmd)
-                            if m:
-                                deck_dir, n, slug = m.groups()
-                                cand = os.path.join(deck_dir, f"{n}-{slug}.html")
-                                if os.path.isfile(cand):
-                                    touched.add(os.path.abspath(cand))
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=QA_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None, f"no answer in {QA_TIMEOUT} s"
+    except Exception as e:
+        return None, str(e)
+    try:
+        data = json.loads(result.stdout)
+        if isinstance(data, dict) and "pass" in data:
+            return data, None
     except Exception:
         pass
-    return touched
+    last = [ln.strip() for ln in (result.stderr or "").splitlines() if ln.strip()][-1:]
+    return None, f"exit {result.returncode} with no JSON report" + (f": {last[0][:200]}" if last else "")
+
+
+def mark_not_checked(files, why):
+    """The slides go on record as not checked, each in its own deck folder. → True when all did."""
+    try:
+        sys.path.insert(0, SCRIPTS)
+        import gates
+        by_deck = {}
+        for f in files:
+            by_deck.setdefault(os.path.dirname(f), []).append(f)
+        return all([gates.mark_unchecked(d, fs, why) for d, fs in by_deck.items()])
+    except Exception as e:
+        print(f"designer_stop_gate: could not mark the slides ({e})", file=sys.stderr)
+        return False
+
+
+def say_unclear(deck, files):
+    """Slides that changed while this designer ran a command, and may be a neighbour's: named for
+    the orchestrator, not checked here."""
+    names = ", ".join(os.path.basename(f) for f in files)
+    try:
+        sys.path.insert(0, SCRIPTS)
+        import gates
+        gates.note_unclear(deck, files)
+    except Exception as e:  # noqa: BLE001
+        print(f"designer_stop_gate: could not record the unclear slides ({e})", file=sys.stderr)
+    print(f"designer_stop_gate: unclear whether this designer changed {names} (its prompt names no slides); "
+          "not checked here.", file=sys.stderr)
+
+
+def let_go(payload, transcript_path, files, data):
+    """The model mix hands the failing slides to the next tier up (tiers.stuck)."""
+    bad = {f for f, v in data.get("validate", {}).items() if v.get("fails")}
+    bad |= {f for f, v in data.get("render_checks", {}).items() if int(v.get("failures") or 0)}
+    bad |= {f.get("slide") for f in (data.get("copy") or {}).get("findings", [])
+            if f.get("severity") == "FAIL" and not f.get("waived")}
+    names = {os.path.basename(str(b)) for b in bad if b}
+    failing = [f for f in files if os.path.basename(f) in names] or files
+    try:
+        sys.path.insert(0, SCRIPTS)
+        import tiers
+        return tiers.stuck(str(payload.get("agent_id") or transcript_path), failing)
+    except Exception as e:
+        print(f"designer_stop_gate: {e}", file=sys.stderr)
+        return False
 
 
 def main():
@@ -132,32 +171,37 @@ def main():
         # slide edits, not this agent's.
         cand = payload.get("transcript_path") or ""
         transcript_path = cand if "/subagents/" in cand.replace(os.sep, "/") else None
-    files = sorted(touched_slides(transcript_path))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import own_slides
+    try:
+        found = own_slides.find(payload, transcript_path)
+    except Exception as e:  # noqa: BLE001 — never hold a role on our own bug, never in silence
+        print(f"designer_stop_gate: could not work out this designer's slides ({e}); nothing was checked.",
+              file=sys.stderr)
+        return 0
+    files = found["own"]
+    if found["unclear"]:
+        say_unclear(found["deck"], found["unclear"])
     if not files:
         return 0  # nothing this agent wrote — nothing to gate
 
-    deck_dirs = {os.path.dirname(f) for f in files}
-    deck_dir = sorted(deck_dirs)[0] if len(deck_dirs) == 1 else None
-
-    cmd = [sys.executable, os.path.join(SCRIPTS, "qa.py"), "--files", *files, "--json"]
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    except Exception as e:
-        # A gate that can't run must not silently pass — but it also must not
-        # hard-block the pipeline on an infra problem it can't explain. Allow,
-        # and say why in the transcript via stderr (informational only).
-        print(f"designer_stop_gate: qa.py failed to run ({e}); allowing stop.", file=sys.stderr)
-        return 0
-
-    try:
-        data = json.loads(result.stdout)
-    except Exception:
-        print("designer_stop_gate: qa.py --json produced unparsable output; allowing stop.",
-              file=sys.stderr)
+    data, why = run_qa(files)
+    if data is None:
+        print(f"designer_stop_gate: qa.py could not run ({why}); trying once more.", file=sys.stderr)
+        data, why = run_qa(files)
+    if data is None:
+        marked = mark_not_checked(files, why)
+        print(f"designer_stop_gate: qa.py could not run twice ({why}); allowing the stop. "
+              f"{', '.join(os.path.basename(f) for f in files)} "
+              + ("marked not checked: the deck's gates hold until a qa.py run on them passes."
+                 if marked else "could NOT be marked: run qa.py on them by hand."), file=sys.stderr)
         return 0
 
     if data.get("pass"):
         return 0  # allow = no output
+
+    if let_go(payload, transcript_path, files, data):
+        return 0
 
     # Build a compact reason: filenames + counts, not the full verdict dump.
     lines = []

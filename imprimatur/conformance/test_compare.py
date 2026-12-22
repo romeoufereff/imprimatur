@@ -186,6 +186,11 @@ def unit():
           (ok, limit, broke))
     env = compare.env_for(config, {"mix": "default", "pack": "/p"},
                           base={"CLAUDE_CODE_SUBAGENT_MODEL": "x", "CLAUDECODE": "1", "HOME": "/h"})
+    tiered = compare.env_for(config, {"mix": "tiered", "pack": "/p"}, base={"ANTHROPIC_DEFAULT_SONNET_MODEL": "x"})
+    check("the tiered mix pins its three models by its own environment, and forces none",
+          tiered.get("ANTHROPIC_DEFAULT_SONNET_MODEL") == "claude-sonnet-5-5"
+          and "CLAUDE_CODE_SUBAGENT_MODEL" not in tiered
+          and set(config["mixes"]["tiered"]["env"].values()) <= set(config["models"]), tiered)
     uni = compare.env_for(config, {"mix": "all-opus", "pack": "/p"}, base={})
     check("a mixed run inherits no model override; a one-model run forces its model on every subagent",
           "CLAUDE_CODE_SUBAGENT_MODEL" not in env and "CLAUDECODE" not in env and env["HOME"] == "/h"

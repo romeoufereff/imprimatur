@@ -86,6 +86,43 @@ def main():
               "quote are all found; step numbers are not values",
               not r["no_source"] and not r["no_label"] and r["values"] >= 8, r)
 
+        # 2026-12-22 (first real client deck): a day and month with no year read as the bare figure 29, so
+        # any other 29 in the notes hid a date that was not in them
+        def dated(name, notes, slides, brief=None):
+            d = deck(tmp, name, slides)
+            open(os.path.join(d, "Input", "source-notes.md"), "w", encoding="utf-8").write(notes)
+            if brief:
+                open(os.path.join(d, "deck-brief.md"), "w", encoding="utf-8").write(brief)
+            r = trace_check.trace(d, Pack())
+            return texts(r["no_source"]), [x["kind"] for x in r["no_source"]], texts(r["no_label"])
+
+        got, kinds, _ = dated("date-gone", "- 29 systems were counted in July.\n",
+                              ["<p>Issued 29 July</p>", "<p>Signed July 29, 2026</p>", "<p>The 29th of July</p>"])
+        check("a date the notes do not hold is reported as a date, though they hold a 29 and a July",
+              got == [("01", "29 July"), ("02", "July 29, 2026"), ("03", "29th of July")] and set(kinds) == {"date"}, (got, kinds))
+        got, _, _ = dated("date-forms", "- The request was issued on 29 July 2026 (request.pdf p. 1).\n- Sprint 28 September – 2 October.\n- Live since January 2026.\n",
+                          ["<p>29 July</p><p>Jul 29</p><p>29 JULY 2026</p>", "<p>July 29th, 2026</p><p>29.07.2026</p><p>2026-07-29</p>",
+                           "<p>29/07/2026 and 07/29/2026</p><p>July 2026</p>", "<p>30 September</p><p>28 Sept – 2 Oct</p><p>29–30 Sep</p>",
+                           "<p>Live since Jan 26</p><p>Jan '26</p>", "<p>2026</p><div><b>29</b></div><div>July</div>"])
+        check("one date, however it is written, a day inside a source range, 'Jan 26' for January 2026, a bare year "
+              "and a day set apart from its month are all found", not got, got)
+        got, _, _ = dated("date-more", "- Issued 29 July.\n- The pilot runs 3–5 March 2027.\n",
+                          ["<p>29 July 2025</p>", "<p>6 March 2027</p>", "<p>29 August</p>"])
+        check("a date that says more than the source, a day outside its range and another month are reported",
+              got == [("01", "29 July 2025"), ("02", "6 March 2027"), ("03", "29 August")], got)
+        got, _, _ = dated("date-not", "- 12 teams joined in March, 40 % of them in May.\n- It covers 24 hours, 7 days; release 1.15.2.\n- 5 systems may stop; 50 of 50 agreed.\n",
+                          ["<p>In March 12 teams joined</p><p>In May 40 % of them</p>", "<p>24/7 cover, release 1.15.2</p>",
+                           "<p>5 may stop</p><p>50/50 agreed</p><p>Work starts in July</p>"])
+        check("a count after a month, 'may' the verb, 24/7, 50/50, a version and a month alone are no dates",
+              not any(t in ("March 12", "May 40", "5 may", "24/7", "50/50") for _, t in got)
+              and not any("July" in t or "1.15" in t for _, t in got), got)
+        got, _, _ = dated("date-brief", "- Nothing dated.\n", ["<p>Board meeting, 14 January 2027</p>", "<p>15 January 2027</p>"],
+                          brief="# Brief\nOccasion: board meeting on 14 January 2027\n")
+        check("the date the user gave at intake (deck-brief.md) has a source; another day has none",
+              got == [("02", "15 January 2027")], got)
+        _, _, lab = dated("date-label", "## Proposed dates\n- Go-live 1 March 2027.\n", ["<p>Go-live 1 March</p>", "<p>Go-live 1 March, proposed</p>"])
+        check("a date the notes give as proposed needs the label on the slide", lab == [("01", "1 March")], lab)
+
         bad = deck(tmp, "bad", [
             "<h1>131 % retention</h1><p>Done by Week 40, W12.</p>",
             "<p>“Nobody ever ported a fix by hand”</p><p>35 % of teams, €450 saved</p>",

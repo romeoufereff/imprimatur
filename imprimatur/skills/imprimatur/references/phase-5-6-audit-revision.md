@@ -9,11 +9,11 @@ chart/pipeline/bespoke slides) and was stop-gated on it; `imprimatur run 4b` ran
 whole-deck QA, which is also where contrast hard-FAILs surface. Nothing is re-run per slide
 by anyone. Never hand a deck to the auditors with an open QA FAIL.
 
-**(b) Judgment — read-only agents** (brand-audit streamed per chunk during design, § Brand
-audit per chunk; design-crit and blind-crit together at §5). Several rules have no script:
+**(b) Judgment — read-only agents** (brand-audit by group during design, § Brand
+audit by group; design-crit and blind-crit together at §5). Several rules have no script:
 logo placement and sizing, eyebrow format, acronym expansion, contrast over gradient
 backgrounds (which the contrast check defers), traceability (`trace_check.py`, run from its brief, lists
-every figure, week marker and quote that `source-notes.md` and `source-tables.md` do not hold,
+every figure, date, week marker and quote that `source-notes.md` and `source-tables.md` do not hold,
 and tentative values shown without a label; it reports, `brand-audit` judges), and any
 content check you name. That is `brand-audit`. The ten
 design frameworks, the named tells and the deck-level variance verdict are `design-crit`.
@@ -36,28 +36,39 @@ in the background, both; neither modifies files, so they cannot step on each
 other. Do not restate the ten frameworks or the nine checks — they are in the agent
 definitions.
 
-## Brand audit per chunk (streamed during design)
+## Brand audit by group (during design)
 
 With the `subagents` runner, `brand-audit` does not wait for the whole deck. Its rows are
-per slide, so it runs on each design chunk the moment that chunk's `check chunk` passes, while
-the other chunks are still designing; design-crit and blind-crit still run once, on the whole
+per slide, so it runs on slides that have landed and pass `check chunk`, **up to five to an
+instance**, while the others are still designing (a smaller group only when nothing is left to
+wait for); design-crit and blind-crit still run once, on the whole
 deck, at §5 (they judge the deck as a sequence). Measured: audits only started after the whole
-design phase, and design-crit alone took 22 min; the brand audit now finishes in the shadow of
-the slowest chunk.
+design phase, and design-crit alone took 22 min. One instance per chunk was the other extreme: ten
+one-slide audits each booted on the same pack, brief and plan ($1.68 on the clean run of
+2026-12-20, most of it boots).
 
-1. `imprimatur check audits --deck-dir D --begin --slides A-B` (the chunk's window: only its
-   slides are hashed, so other chunks writing meanwhile are not its concern).
+1. `imprimatur check chunk --deck-dir D --slides A-B && imprimatur check audits --deck-dir D
+   --begin --slides A-B` (the group's window: only its slides are hashed, so slides written
+   meanwhile are not its concern; a list, `1-3,6`, works too).
 2. Spawn `brand-audit` in the background with the prompt above plus `Chunk: slides A-B`
-   (its brief § Chunk mode: QA on the chunk's files, its slides' rows only).
-3. When it reports, save the report verbatim to `D/audits/brand-audit-A-B.md`, then
+   (its brief § Chunk mode: QA on the group's files, its slides' rows only).
+3. When it reports, its report is `D/audits/brand-audit-A-B.md` (§ Reports on disk); run
    `imprimatur check audits --deck-dir D --slides A-B` (the window's end).
 
-At §5, `imprimatur next` leaves `brand-audit` out of the step once every plan chunk has a
+At §5, `imprimatur next` leaves `brand-audit` out of the step once every slide is in a
 passed window and a saved report; otherwise it runs whole-deck as before (a sequential runner
 always does). The deck's own `check audits --begin` … end brackets design-crit and blind-crit,
 and its end check also fails while any chunk window is still running or failed: every audit
 that ran stayed read-only, which is what the gate has always meant. Merging at §6 reads the
 chunk reports from disk: every FAIL row, and per acronym only its first-use row.
+
+## Reports on disk
+
+Where hooks run, `save_report.py` writes each audit report into the deck folder word for word when
+its role stops: `D/audits/brand-audit-A-B.md`, `D/audits/brand-audit.md`,
+`D/audits/design-crit.md`, `D/blind/r<N>/report.md`. **Never type a report out again** (20 K tokens of the orchestrator's
+output on one deck). A file that is not there (no hooks, or a prompt without its `DECK=` or
+render paths) you save yourself, verbatim.
 
 ## The blind pass
 
@@ -79,8 +90,8 @@ could not have.
    `BLIND · round 1` + the PNG paths **as `render` printed them: paste the paths, never a
    folder** (the critic can only read files; given a folder it sees no picture and answers
    `recapture` on every slide). Nothing else: no brief, no messages, no plan.
-3. **Save** its report verbatim to `D/blind/r1/report.md` (several instances: one after the
-   other) and run `imprimatur blind verdict`. It prints each reading (`SAYS`) beside
+3. **Check** its report is at `D/blind/r1/report.md` (§ Reports on disk; several instances: one
+   after the other) and run `imprimatur blind verdict`. It prints each reading (`SAYS`) beside
    the brief's `Message:` (`BRIEF`) and flags, by itself, a reading that carries none of the
    message's figures (not on a cover, closing or divider slide, by the pack's
    `templateRoles`: their line is a title, a date or a section name). Judge the rest: a reading **matches** when it carries the message's
@@ -100,7 +111,7 @@ could not have.
    slide with an open finding from round 1, touched or not: a re-check scores only what it
    sees), spawn
    `blind-crit` with `RECHECK`, the new PNG paths and `D/blind/r1/findings.md` (the critic's
-   own findings, no brief text), save to `D/blind/r2/report.md`, run
+   own findings, no brief text); with its report at `D/blind/r2/report.md`, run
    `imprimatur blind verdict --round 2 --recheck [--mismatch …]`. Each finding is
    scored resolved / partial / unresolved (unscored = unresolved), at most three regressions
    count, and partial or unresolved never recomputes to pass. A major regression carried into

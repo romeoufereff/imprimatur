@@ -56,7 +56,8 @@ def hooks_json(pipeline, adapter):
         name = ev["event"]
         if name in ("SubagentStart", "SubagentStop"):
             roles, prefix = h.get("roles", "*"), adapter["role_prefix"]
-            matcher = ("^" + prefix if roles == "*" else
+            matcher = ("^(" + "|".join([prefix] + [t + "$" for t in adapter["builtin_types"]]) + ")"
+                       if roles == "*" and h.get("builtin_types") else "^" + prefix if roles == "*" else
                        "^" + prefix + roles[0] + "$" if len(roles) == 1 else
                        "^" + prefix + "(" + "|".join(roles) + ")$")
         else:

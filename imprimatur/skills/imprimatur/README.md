@@ -153,7 +153,7 @@ grep -rn -i "yourbrand" . --exclude-dir=design-system --exclude-dir=evals
 | [`deck-designer`](deck-designer/SKILL.md) | Generates each slide by byte-copying a pack template (`new_slide.py`) and editing content — one chunk of ≤ 3 slides (a bespoke, chart or pipeline slide alone) per agent, chunks in parallel |
 | [`brand-audit`](brand-audit/SKILL.md) | Compliance: consumes the whole-deck `qa.py --json` once, then the judgment rows (logo, eyebrow, acronyms, gradient contrast) |
 | [`design-crit`](design-crit/SKILL.md) | Principles-based design review (hierarchy, whitespace, assertion-evidence, anti-slop tells) + deck-level verdict from `plan_check.py` |
-| *(HTML preview)* | Orchestrator §8, inline — `http.server` over the deck folder plus one whole-deck `qa.py --json` |
+| *(HTML preview)* | Orchestrator §8, inline — `imprimatur preview` over the deck folder plus one whole-deck `qa.py --json` |
 | [`deck-review`](deck-review/SKILL.md) | Click-to-comment visual review harness + refine loop — the gate before export |
 | [`pdf-export`](pdf-export/SKILL.md) | Renders the final deck to PDF via Playwright element screenshots |
 | [`svg-reconstruct`](svg-reconstruct/SKILL.md) | *SVG specialist* — parametric geometry for **every** bespoke SVG: 20 recipe types, plus the rules and Design Principles any one-off diagram is authored under. Never eyeball path data |
@@ -211,7 +211,7 @@ are pure reasoning skills). The parts that touch a browser or a file need:
 | Rendering / screenshots | **Playwright** (Python) + `playwright install chromium` | check_overflow, check_contrast, pdf-export |
 | PDF assembly | **Pillow**, **PyPDF2** | pdf-export |
 | PPTX assembly | **python-pptx** | pptx-export |
-| Local preview server | Python **stdlib** `http.server` | orchestrator §8 preview, deck-review served mode |
+| Local preview server | Python **stdlib** `http.server` (`deck_server.py`; stops at acceptance) | orchestrator §8 preview, deck-review served mode |
 | Everything else | Python 3 **stdlib only** | validators, gallery, review harness |
 
 ```bash

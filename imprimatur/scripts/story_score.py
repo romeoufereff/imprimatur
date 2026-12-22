@@ -63,7 +63,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from narrative_brief import split_outline  # noqa: E402
+from narrative_brief import CUT_FIELDS, outgoing, split_outline  # noqa: E402
 
 HOLD_MIN = 0.3            # the hold a point needs (motion.md § Story recipes: 0.3–0.5 s)
 HOLD_TOL = 0.005          # float noise in times the choreographer rounds to the millisecond
@@ -286,6 +286,8 @@ def load_briefs(deck):
         f = {}
         for line in lines[1:]:
             m = re.match(r"^\s*(Visual|Emphasis|Structure|Motion|Carry|Join)\s*:\s*(.+)$", line)
+            if m and m.group(1) in CUT_FIELDS and outgoing(m.group(2)):
+                continue                # the outgoing half of the next cut's join or carry (1.16.0): said on the slide it opens
             if m and m.group(1) not in f:
                 f[m.group(1)] = m.group(2).strip()
         out[n] = f

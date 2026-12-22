@@ -100,6 +100,13 @@ def main():
     role = open(os.path.join(PLUGIN, "roles/source-extract.md"), encoding="utf-8").read()
     check("source-extract: the tables file has its own 6 KB allowance and names the tables it left out",
           "up to 6 KB of its own" in role and "Tables left out" in role)
+    # 2026-12-22: on 23 real sources a flat 6 KB cap dropped dates and definitions, and a quote lost what it was about
+    check("source-extract: a quote is stored with what it is about, and the notes' cap grows with the sources",
+          "stored with what it is about" in role and "0.5 KB more for each further one" in role)
+    check("… intake gives the same cap", "0.5 KB\nmore for each further one, 16 KB at most" in
+          open(os.path.join(PLUGIN, "skills/imprimatur/references/phase-1-intake.md"), encoding="utf-8").read())
+    check("a role that takes a fact from a raw source adds it to the notes (deck-narrative)", "add to the notes" in
+          open(os.path.join(PLUGIN, "roles/deck-narrative.md"), encoding="utf-8").read())
     check("source-extract writes both files (pipeline.json)",
           set(pipe["roles"]["source-extract"]["writes"]) == {"Input/source-notes.md", "Input/source-tables.md"})
 

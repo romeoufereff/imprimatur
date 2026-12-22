@@ -68,8 +68,10 @@ the §1 opt-in never reaches this section.
 ## Phase 8 — preview is a server and one summary, not a re-verification
 
 `imprimatur run 8` (one browser launch, the whole deck), then
-`python3 -m http.server 8934 --directory "<deck>/"` → `http://localhost:8934/index.html`. Prefer
-HTTP over `file://` so relative `@font-face` paths behave as they will at export. The scaler
+`imprimatur preview --deck-dir "<deck>"` in the background → the URL it prints
+(`http://localhost:8934/index.html`, or the next free port). It stops by itself once the
+acceptance is on record; so does the review page's server. A server left running keeps an
+unattended session open: one deck's waited 88 minutes after its export. Prefer HTTP over `file://` so relative `@font-face` paths behave as they will at export. The scaler
 fits the fixed 1920×1080 canvas to any window via `transform: scale(r)`; the layout never
 re-flows, so what the user sees is what the PDF will contain.
 

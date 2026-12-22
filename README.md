@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.15.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.16.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -239,10 +239,10 @@ Guidance from use, not a benchmark yet. The measurement that will back it or cha
 
 | Job | What it needs | Claude | Gemini (untested) | OpenAI (untested) |
 |---|---|---|---|---|
-| Orchestrator: intake, skeleton, routing, reading summaries | follows a long skill to the letter, keeps state across many files | Sonnet 5.5 | Gemini 4 Hydrogen | GPT-6.2 Sol |
+| Orchestrator: intake, skeleton, routing, reading summaries | follows a long skill to the letter, keeps state across many files | Opus 5.5; Sonnet 5.5 has run it | Gemini 4 Carbon | GPT-6.2 Astra |
 | Narrative and slide briefs | reasoning over the sources, a voice, the swap test | Opus 5.5; Sonnet 5.5 for a status update | Gemini 4 Neon | GPT-6.2 Astra |
 | Art direction | one visual system for the deck and a concept per slide, from the outline and the templates seen as pictures; the measured case was run on Opus | Opus 5.5 | Gemini 4 Carbon | GPT-6.2 Astra |
-| Text and card slides from a template | copies, edits in place, obeys the checks | Haiku 5.5 for plain slides, Sonnet 5.5 otherwise | Gemini 3.5 Flash-Lite, else Gemini 4 Hydrogen | GPT-6 Luna, else GPT-6.2 Sol |
+| Text and card slides from a template | copies, edits in place, obeys the checks | Haiku 5.5 for text only or one big number, Sonnet 5.5 for dense slides and tables | Gemini 3.5 Flash-Lite, else Gemini 4 Hydrogen | GPT-6 Luna, else GPT-6.2 Sol |
 | Data slides and marked charts | every figure kept exactly, chart parts marked correctly | Sonnet 5.5 | Gemini 4 Hydrogen | GPT-6.2 Sol |
 | Bespoke SVG diagrams | spatial reasoning: geometry, connectors that miss the words | Opus 5.5; Fable 5.2 for a hero diagram that fails twice | Gemini 4 Carbon | GPT-6.2 Astra |
 | Brand audit | runs `qa.py`, a few judgment rows | Haiku 5.5 | Gemini 3.5 Flash-Lite | GPT-6 Luna |
@@ -250,13 +250,21 @@ Guidance from use, not a benchmark yet. The measurement that will back it or cha
 | Blind crit | vision only, reading a slide cold, holding the ambition bar | Opus 5.5: Sonnet catches the same defects but passes template-filled slides Opus rejects (same measurement) | Gemini 4 Carbon | GPT-6.2 Astra |
 | Auto motion plan | nothing: a script plans it | no model | no model | no model |
 | Directed scenes | spatial and timing reasoning from a scene graph | Opus 5.5 or Fable 5.2 | Gemini 4 Carbon | GPT-6.2 Astra |
-| Motion crit | vision on frozen frames, a fixed rubric | Sonnet 5.5 | Gemini 4 Neon | GPT-6.1 Terra |
+| Motion crit | vision on frozen frames, a fixed rubric | Opus 5.5 | Gemini 4 Carbon | GPT-6.2 Astra |
 | Review-round edits | small, exact changes | Sonnet 5.5; Haiku 5.5 for text-only fixes | Gemini 4 Hydrogen | GPT-6.2 Sol |
 | Exports | runs scripts, reads a checklist | Haiku 5.5 | Gemini 3.5 Flash-Lite | GPT-6 Luna |
 
-A sensible default is Sonnet for the session and design crit, Opus for the narrative, bespoke diagrams, directed scenes and blind crit, and Haiku for the audit and the exports. The cheapest mix that still clears the gates is Sonnet for the session, the narrative and the critics (a softer blind crit), Haiku everywhere else, with no bespoke diagrams and auto motion only. Clearing the gates is not the same as a good deck: the checks catch what a rule can name, so a cheap model's slides fail on dullness, not on contrast. The gates do tell you when a model is out of its depth. A designer that cannot get its chunk green is not allowed to stop, and a slide that comes back from a second revision round still failing is the signal to move that chunk up a tier.
+The default is the strongest model for everything. The mix we recommend is the opt-in one below: Opus for the session, the story, the drawings, the motion and the blind critics; Sonnet for charts, tables, dense slides and design crit; Haiku for plain text slides, the audit and the exports. The cheapest mix that still clears the gates is Sonnet for the session, the narrative and the critics (a softer blind crit), Haiku everywhere else, with no bespoke diagrams and auto motion only. Clearing the gates is not the same as a good deck: the checks catch what a rule can name, so a cheap model's slides fail on dullness, not on contrast. The gates do tell you when a model is out of its depth. A designer that cannot get its chunk green is not allowed to stop, and a slide that comes back from a second revision round still failing is the signal to move that chunk up a tier.
 
-Every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Two other vendors' models have run it, in the agents above: GPT-6.2 Sol in Codex, and Gemini 3.8 Flash as oh-my-pi's subagents. The checks are Python scripts that do not care which model called them, and since 1.10.0 the engine enforces the gates in every agent. The comparison holds the request, the pack and the sources fixed, runs each mix end to end, and scores it with the pipeline's own instruments: the gates passed, `qa.py` and harness findings, the blind critic's readings against the brief, the critics' scores, revision rounds, designer refusals and interventions, with time, tokens and cost beside them. What it cannot tell is taste: a mix that clears every gate can still make a dull deck.
+**Choosing the models.** In Claude Code the pipeline asks once at intake which models should build the deck:
+
+- **Opus everywhere**, the default, also when you don't answer: `imprimatur next --deck-dir D --set-models strongest`.
+- **The recommended mix** above: `--set-models mix`. One ten-slide run cost $22.68 against $24.01 with Opus everywhere, about 6 % less, and a gap that small could be chance.
+- **Your own pick**, by kind of work: `--set-models custom --model motion=sonnet --model simple-slides=opus`. The kinds are `story`, `simple-slides`, `dense-slides`, `drawn-slides`, `motion`, `critics` and `audit-export`; what you don't name stays as recommended. Other combinations are not measured. We would keep the critics and motion as recommended, but nothing stops you.
+
+With the mix or your own pick, a script sorts each slide from the locked plan and says why, taking the harder kind when unsure, and `imprimatur next` prints the model for each agent it starts. A slide whose fix round fails, or whose designer cannot get its checks green, moves up one model; one already on Opus has nowhere to go. `imprimatur models --deck-dir D` lists the kinds of work with their models, marks your picks, and shows the model every role really ran on, so a choice that did not apply is visible. The session that runs the pipeline keeps the model set in your app. In the other agents every role runs as before.
+
+With Opus everywhere (or in another agent), every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Two other vendors' models have run it, in the agents above: GPT-6.2 Sol in Codex, and Gemini 3.8 Flash as oh-my-pi's subagents. The checks are Python scripts that do not care which model called them, and since 1.10.0 the engine enforces the gates in every agent. The comparison holds the request, the pack and the sources fixed, runs each mix end to end, and scores it with the pipeline's own instruments: the gates passed, `qa.py` and harness findings, the blind critic's readings against the brief, the critics' scores, revision rounds, designer refusals and interventions, with time, tokens and cost beside them. What it cannot tell is taste: a mix that clears every gate can still make a dull deck.
 
 **Measure a mix and propose what you find.** We would like numbers from other models and providers than ours. Prepare and launch the runs as `imprimatur/conformance/MODEL-COMPARISON.md` describes (the mixes, their models and prices are in `model-comparison.json`: add yours), then run `python3 imprimatur/conformance/compare.py collect --root <run folder>`, which writes the tables into the run folder. Open a pull request that changes the table above, with those tables in its description.
 
@@ -272,6 +280,7 @@ Every agent ships with `model: inherit`, so the whole run uses the session's mod
 | `check_diagram.py` | render | text leaving its box, a connector visible through a word, an arrow tip buried or short of its node, connector contrast under 3:1, accent stripes the pack bans, one short card in a row |
 | `check_cobrand.py` | render, co-branded decks | the client mark sized against the pack logo it pairs with, and sitting where the lockup rule says |
 | `check_copy.py` | on every write and at export | banned and stock phrases, placeholders, vague referents, unmeasured claims, rhetorical devices over the deck's budget |
+| `check_joins.py` | whole-deck run, motion decks | an element two neighbouring slides hand on (`data-join`) or carry across the cut (`data-carry`) that is marked on one of them only |
 | `check_text_layout.py` | render | a paragraph ending on one word, a heading with a one-word last line, a flat type ramp |
 | `check_hero.py` | render | a hero image over its byte budget, a headline outside its text-safe area or without contrast under the glyphs |
 | `check_motion.py` | render, motion decks | the animated end state against the static slide, a stale spec, a plan over its budgets (hero gestures, counters, steps, one axis per slide) |
@@ -306,7 +315,7 @@ imprimatur/                      the engine (MIT)
 ├── adapters/                    per agent: how roles, tools and hooks map onto it (Claude Code,
 │                                Codex, oh-my-pi, Pi)
 ├── agents/                      generated from roles/ by the adapter (with hooks/hooks.json)
-├── .codex-plugin/, .omp-plugin/ Codex's and oh-my-pi's manifests, with the MCP server (doctor, next, check)
+├── .codex-plugin/, .omp-plugin/ Codex's and oh-my-pi's manifests, with the MCP server (doctor, next, check, run)
 ├── package.json                 the Pi / oh-my-pi package: the skills and one extension
 ├── hooks/                       the early checks, with their tests
 ├── scripts/                     the checks, the choreographer, the motion runtime and harness,

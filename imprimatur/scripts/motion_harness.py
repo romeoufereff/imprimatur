@@ -11,7 +11,8 @@ series it reports, per slide, the findings a viewer notices:
 
   MOVES AFTER LANDING   the element reached its resting pixels, then changed again (the jump up,
                         the shake, the zoom-out at the end: an emphasis re-applying a from-state,
-                        two tweens on one element, a scale settle)
+                        two tweens on one element, a scale settle). What a travel's own dot or
+                        trail mark covers at that moment is left out: what lies under it did not move
   LANDS AT THE END      first reaches rest only in the last 10 % of the entrance or at the restore
                         (hidden by a stray from-state until then: icons that "appear at the end")
   NEVER LANDS           still differs from rest after the restore (a restore miss — qa.py's MAE row
@@ -586,6 +587,18 @@ TOKEN_RECTS_JS = r"""
   const out = {};
   (m.spec.beats || []).forEach(b => { if (b.effect === 'travel' && b.token && b._tok) { const r = b._tok.getBoundingClientRect(); out[b.id] = {x: r.left, y: r.top, w: r.width, h: r.height}; } });
   return out; }
+"""
+
+
+# What a travel draws for itself and takes away again (1.16.0): its born dot and the trail marks it
+# leaves, in screen px, right now. They lie OVER the slide, so a station already on stage changes its
+# pixels under them without moving. Exact boxes at each sample, not a zone and a window: only what
+# they cover is left out of the after-landing check, so a station that really moves meanwhile still shows.
+BORN_RECTS_JS = r"""
+() => [...document.querySelectorAll('#slide [data-motion-token]')].filter(e => parseFloat(getComputedStyle(e).opacity) > 0.004).map(e => {
+  const r = e.getBoundingClientRect(), k = e.ownerSVGElement && e.getScreenCTM ? Math.abs((e.getScreenCTM() || {a: 1}).a) : 1;
+  const cs = getComputedStyle(e), pad = 1 + (cs.stroke && cs.stroke !== 'none' ? (parseFloat(cs.strokeWidth) || 0) * k / 2 : 0);
+  return {x: r.left - pad, y: r.top - pad, w: r.width + 2 * pad, h: r.height + 2 * pad}; }).filter(r => r.w > 2 && r.h > 2)
 """
 
 
@@ -1332,9 +1345,12 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
         travel_series.append(page.evaluate(TRAVEL_JS, rest_tf))
         if tokens:
             token_series.append(page.evaluate(TOKEN_RECTS_JS))
+        if has_travel:
+            born_series.append(page.evaluate(BORN_RECTS_JS))
         parts_series.append(page.evaluate(PARTS_JS, {"mode": "sample"}))
 
-    token_series, parts_series = [], []
+    token_series, parts_series, born_series = [], [], []
+    has_travel = bool(page.evaluate("(window.__imprimaturMotion.spec.beats || []).some(b => b.effect === 'travel')"))
     t = 0.0
     while t <= duration + 1e-6:
         sample(t)
@@ -1410,7 +1426,14 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
         thr = MOVE * 2 if tt["draws"] else MOVE     # a drawn stroke's box overlaps its sibling rays; a real jump of a line reads far above 4
         # (inside a token travel's zone while it runs, a change is the travel: the element it moves, what it passes over)
         moved_by = [z for z in tokens + sweeps if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
-        later = [(times[i], round(d[i], 2)) for i in range(landed + 1, n_ent) if d[i] > thr and (d[i - 1] > thr or (i + 1 < n_ent and d[i + 1] > thr))
+        # (under a travel's own dot or trail mark the pixels change and the element does not: compared without what they cover)
+        dl = list(d)
+        for i in range(landed + 1, n_ent):
+            over = [o for o in (born_series[i] if i < len(born_series) else []) if d[i] > thr
+                    and tt["x"] < o["x"] + o["w"] and tt["x"] + tt["w"] > o["x"] and tt["y"] < o["y"] + o["h"] and tt["y"] + tt["h"] > o["y"]]
+            if over:
+                dl[i] = mae(crop(frames[i], tt, inner + over), crop(rest, tt, inner + over))
+        later = [(times[i], round(dl[i], 2)) for i in range(landed + 1, n_ent) if dl[i] > thr and (dl[i - 1] > thr or (i + 1 < n_ent and dl[i + 1] > thr))
                  and not any(z["at"] - 1e-6 <= times[i] <= z["end"] for z in moved_by)]
         if later:
             # the largest excursion and its span

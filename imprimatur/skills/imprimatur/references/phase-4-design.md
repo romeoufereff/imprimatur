@@ -77,7 +77,7 @@ eleven designers rebuilding against it, is what got it accepted. That is this st
    - **Per slide** — one `**NN …**` entry per slide of the plan: the concept (what is drawn,
      what of the template stays and what goes), the bespoke drawing, the device a text slide
      gets (a drawn element, a type treatment, a data mark), and `Eye: A → B → C`;
-   - **Constraints** — floors, the density dial, carry and echo pairs, motion hooks.
+   - **Constraints** — floors, the density dial, carry, join and echo pairs, motion hooks.
 3. `imprimatur check art --deck-dir {DECK}` until PASS (the system's four parts, an entry with
    `Eye:` for every slide of the plan, the size cap). A plan change it proposes (a template that
    cannot host the concept, a moved focal point) is yours: update the plan row and re-run
@@ -115,10 +115,11 @@ Do: your brief's per-slide loop, static verdict fixed before moving on; then one
     escalations. No per-slide prose.
 ```
 
-**Stream the brand audit.** The moment a chunk reports and its `check chunk` passes, start
-`brand-audit` on that chunk while the others are still designing (`phase-5-6-audit-revision.md`
-§ Brand audit per chunk; `next` names the chunks still to audit). Nothing waits for it: its
-report is saved to disk and merged at §6.
+**Audit by group as slides land.** When five slides have landed (or the last ones have), start
+one `brand-audit` on them while the others are still designing (`phase-5-6-audit-revision.md`
+§ Brand audit by group; `next` names the group). Nothing waits for it: its report is on disk and
+merged at §6. Chunks that land together share one `check chunk --slides 1-3,6`: one browser run,
+where a run per chunk held the audits back 4–5 minutes on a measured deck.
 
 Never paste HTML, briefs, or the plan into the prompt; the agent reads the files. The
 header is also added by the role-start hook where hooks run, but keep it in the prompt — it is

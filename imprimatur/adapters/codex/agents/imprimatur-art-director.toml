@@ -89,7 +89,7 @@ the deck read as one piece.
   draw comes from the brief's `Key data:` or the sources.
 
 **3 · Constraints the designers must keep** — the pack's floors (type sizes, weights, contrast
-on gradients), the density dial, the carry and echo pairs from the briefs (same words, same
+on gradients), the density dial, the carry, join and echo pairs from the briefs (a carry: same words, same
 size on both slides; an echo identical on cover and close), and the motion hooks a motion deck
 needs (one group per story beat in argument order, plain `data-` attributes the motion director
 can select — never `data-mark`, which the choreographer reserves).

@@ -1,6 +1,6 @@
 ---
 name: brand-audit
-description: "Compliance audit of an assembled deck against the active design-system pack: one mechanical qa.py run (tokens, contrast, floors, overflow, logo, gradient contrast) plus the judgment rows no script settles (eyebrow usage, acronyms, named content checks). Spawned by the imprimatur orchestrator on each design chunk as it lands (streamed during phase 4), or once per deck at phase 5 beside design-crit; reports one table. Not a design critique — that is design-crit."
+description: "Compliance audit of an assembled deck against the active design-system pack: one mechanical qa.py run (tokens, contrast, floors, overflow, logo, gradient contrast) plus the judgment rows no script settles (eyebrow usage, acronyms, named content checks). Spawned by the imprimatur orchestrator on groups of up to five slides as they land (during phase 4), or once per deck at phase 5 beside design-crit; reports one table. Not a design critique — that is design-crit."
 tools: Read, Bash, Grep, Glob
 model: inherit
 ---
@@ -68,12 +68,13 @@ owner does.
 python3 "$PLUGIN/scripts/trace_check.py" --deck-dir "$DECK"
 ```
 
-It looks every figure, week marker and quote on the slides up in `Input/source-notes.md` and
+It looks every figure, date, week marker and quote on the slides up in `Input/source-notes.md` and
 `Input/source-tables.md`, and lists values the sources give as proposed, provisional or an
 assumption on a slide that does not say so. Report only: it exits 0 whatever it finds, and
 you judge each line. A figure the deck worked out from sourced ones (a sum, a difference) is
-fine when the working holds; a figure or a quote that comes from nowhere is a FAIL, and so is
-a tentative value shown as settled. With no sources it says so: nothing to report.
+fine when the working holds; a figure, a date or a quote that comes from nowhere is a FAIL, and
+so is a tentative value shown as settled, or a quote used about something other than what its
+line in the notes says it is about. With no sources it says so: nothing to report.
 
 ## Step 2 · The judgment rows — the checks no script settles
 
@@ -123,11 +124,11 @@ a technical deck). WCAG has no "close": a ratio below threshold is `FAIL`.
 
 ## Chunk mode (`Chunk: slides A-B` in your prompt)
 
-The orchestrator streams you onto one design chunk the moment it lands, while other chunks are
-still being designed. Everything above holds, scoped to your slides:
+The orchestrator gives you up to five slides that have landed, while others may still be in
+design. Everything above holds, scoped to your slides:
 
 - Step 1 is `qa.py --deck-dir "$DECK" --files <your slides' files> --json` (they come back from
-  the chunk's own run's cache). The whole-deck run is the orchestrator's, at the end of design.
+  the check's cache). The whole-deck run is the orchestrator's, at the end of design.
 - Step 1b: run `trace_check.py` as above and report only the lines of your slides.
 - Step 2 reads only your slides. **Acronyms:** first use counts in deck order, and earlier
   slides may not exist yet. Look for the expansion on the slides before yours that are on disk
@@ -136,8 +137,8 @@ still being designed. Everything above holds, scoped to your slides:
   first-use row per acronym across the chunk reports.
 - The deck-level rows (one card style and one accent meaning across the whole deck) compare
   your slides with the pack's templates and the deck's legend, never with other chunks.
-- Summary line: `Chunk A-B · N slides · …`. Your report is saved as
-  `$DECK/audits/brand-audit-A-B.md`; nothing else changes.
+- Summary line: `Chunk A-B · N slides · …`. Your report is saved, word for
+  word, as `$DECK/audits/brand-audit-A-B.md`; nothing else changes.
 
 ## Re-checks
 

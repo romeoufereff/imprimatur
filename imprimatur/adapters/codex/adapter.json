@@ -31,7 +31,7 @@
     "unsupported": {
       "before-read": "Codex has no file-read tool: reads go through the shell",
       "role-start": "the header check reads Claude Code's transcripts; the header line is in the prompt",
-      "role-stop": "the designer's stop gate reads Claude Code's transcripts; the designer runs `check chunk` before it reports"
+      "role-stop": "the designer's stop gate reads Claude Code's transcripts; the designer runs `check chunk` before it reports, and the orchestrator saves the audit reports"
     }
   },
   "events": {

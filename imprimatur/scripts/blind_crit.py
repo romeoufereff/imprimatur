@@ -764,6 +764,11 @@ def cmd_verdict(args):
     try:
         import gates
         gates.record(deck, "blind", word == "pass", round=args.round, verdict=word)
+        if args.recheck and word == "revise":           # its fix round failed: one tier up (mix or own pick)
+            import tiers
+            for m in tiers.move_up(deck, [f["slide"] for f in nxt] + list(mismatches), f"its fix round failed the blind re-check (round {args.round})",
+                                   key=f"blind r{args.round}"):
+                print(f"  models: slide {m['n']:02d} moves up, {m['from']} → {m['to']}")
     except Exception as e:  # noqa: BLE001 — the printed verdict stands; the step check reads the record
         print(f"note: the verdict was not recorded ({e})", file=sys.stderr)
     return 0 if word == "pass" else 1

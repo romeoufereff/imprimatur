@@ -56,7 +56,10 @@ these in the outline; don't leave them for the designer to invent.
 3. **`$DECK/Input/source-notes.md`** (if present) — facts, figures and quotes the
    source-extract role pulled from the user's source materials, each with a citation. Use these as
    your `Key data:`. Open a raw source yourself only when a fact you need is missing from
-   the notes — and then read only the pages you need, never a whole PDF.
+   the notes — and then read only the pages you need, never a whole PDF. **Whatever you take from
+   a raw source, add to the notes** in their form (the fact, its date, what a quote is about, the
+   citation): the audit looks every value on a slide up there, not in the source. A quote whose
+   line does not say what it is about is not used until you have read that in the source.
    **`$DECK/Input/source-tables.md`** (if present) holds the source's tables, copied as tables:
    take a table for a slide that compares or ranks from there, not from the notes. Its last
    line names the tables the extract left out; open the source for those if a slide needs one.
@@ -104,7 +107,9 @@ Carry:      [on a motion deck, two or three per deck (the thesis's `Carry:` pair
             Only when ONE thing on this slide is the very thing
             the PREVIOUS slide ended on, and the point of this slide is "that, in its context": the
             big number becomes one row of the table, the icon of pillar two heads pillar two's own
-            slide. Name the thing and where it was, e.g. "the 1,900h figure from slide 4". It then
+            slide. Write it on BOTH briefs, with one short id, as `Join:` below: `Carry: to 05 · id
+            hours · the 1,900h figure` on the slide being left, `Carry: from 04 · id hours · the
+            1,900h figure, now a row of the table` on the arriving one. It then
             stays on screen through the cut and travels to its new place, instead of the Link's cut.
             It must be the same on both slides: the same words at the same type size, or the same
             shape at the same size. A divider title that becomes a content title is not a pair
@@ -114,12 +119,15 @@ Carry:      [on a motion deck, two or three per deck (the thesis's `Carry:` pair
             the slide changes around it and is always on time. A pair that travels must sit on
             the same ground on both slides (both on white, both on the same panel), or be a chip
             that paints its own background. Omit otherwise.]
-Join:       [on a motion deck, every slide but the first whose cut has no `Carry:` — the subject
-            the PREVIOUS slide ends on and this slide opens with, and where it is on each, e.g.
-            "the pilot — 07 ends on its 6-week bar, 08 opens on its 99.9994 % parity". The previous
-            slide's point is usually that subject; this slide's first element after its title is
-            the same thing seen again. The designer marks both, the motion director opens on it.
-            `Join: none — <why>` when the cut turns to a new subject on purpose (a new act).]
+Join:       [on a motion deck, for every cut with no `Carry:` — the subject one slide ends on and
+            the next opens with. Write it on BOTH briefs, with one short id: on the slide being
+            left `Join: to 08 · id pilot · its 6-week bar, the point`, on the arriving slide
+            `Join: from 07 · id pilot · its 99.9994 % parity, first after the title`. Two
+            designers may build the two slides, and each reads only its own briefs. The slide
+            being left usually ends on that subject as its point; the arriving slide's first
+            element after its title is the same thing seen again. A slide in the middle of two
+            joins has two lines. `Join: none — <why>`, on the arriving slide only, when the cut
+            turns to a new subject on purpose (a new act).]
 Echo:       [the closing slide of a motion deck only — the cover element it repeats, word for word
             or shape for shape at the same size (the thesis's `Echo:`), e.g. "the cover's line
             'The slice is done.'". Omit on every other slide, and when the thesis says none.]
@@ -190,19 +198,20 @@ thesis; do not write one.
   while you choose what each slide shows: motion cannot add a shared element once the slides are
   built, so a pair exists only if the story puts the thing on both slides (the number the KPI
   slide lands is the first row of the next table; the marker that ends the timeline starts the
-  next slide). Put each pair on the arriving slide's brief as its `Carry:` line, so the designer
-  builds the element identical on both slides and marks it. Where fewer than two fit, name the
+  next slide). Put each pair on both briefs as a `Carry:` line (`to NN` on the slide being left,
+  `from NN` on the arriving one, one id), so both designers build the element identical and mark
+  it; `check deck` fails an id marked on one slide only. Where fewer than two fit, name the
   ones that do and add `Carry: none — <why no other pair fits>`. A pair the slides do not carry is
   flagged by `story_score.py`. Prefer pairs that **stay** (`… : the thing, stay`): the same place
   and size on both slides, so the element holds still through the cut — a hold is never late and
   never crosses text. A pair that travels must sit on the same ground on both slides; a label on a
   coloured wash on one slide and on white on the next pops through the cut (the engine refuses it
   as `ground`) unless it is a chip with its own background.
-- **Joins** — every other cut joins by subject: on the arriving slide's brief a `Join:` line names
-  the subject the slide before ends on (its point) and this one opens with (its first element
-  after the title). Choose the order of what each slide shows so the cuts hand one subject on;
+- **Joins** — every other cut joins by subject: a `Join:` line on both briefs, `to NN` on the slide
+  being left and `from NN` on the arriving one, the same id on both, names the subject the first
+  ends on (its point) and the second opens with (its first element after the title). Choose the order of what each slide shows so the cuts hand one subject on;
   `story_score.py` counts a join only when the slides mark it and the motion plays it (A lands it
-  last, B opens on it), so name a subject both slides really show. `Join: none — <why>` for a cut
+  last, B opens on it), and `check deck` fails an id marked on one slide only, so name a subject both slides really show. `Join: none — <why>` for a cut
   that turns on purpose (a new act, the turn to risk).
 - **Echo** — `Echo: <the cover element the close repeats>`: the close answers the cover with one
   thing the eye already knows — the cover's line, its motif image, its mark — in the same words

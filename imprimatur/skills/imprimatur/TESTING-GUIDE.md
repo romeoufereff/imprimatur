@@ -186,8 +186,8 @@ then overstate tokens. Every release appends its numbers to `evals/perf-baseline
   in its own text and runs **zero `validate.py` calls by hand**; a main-session slide edit
   additionally shows a `hook_additional_context` attachment
 - ✅ **Exactly one `qa.py` batch run per designer chunk** (plus re-runs on touched files
-  only; unchanged files come from the QA cache); brand-audit runs `qa.py --deck-dir --json`
-  exactly once
+  only; unchanged files come from the QA cache); brand-audit runs one `qa.py` per
+  instance, and has one instance per five slides
 - ✅ **brand-audit ≤ 25 turns and ≤ 2 image reads; design-crit ≤ 25 turns and ≤ 1;
   blind-crit ≤ 15 turns and ≤ 14 (renders are its only input; a deck over 14 slides gets
   one instance per chunk)**
@@ -272,7 +272,7 @@ report over 4 KB. Do not re-open the caveman question without a new measurement.
 │  └─ assemble_deck.py wrote index.html + deck-metadata.json (not a designer, not by hand)?
 │
 ├─ Step 8: HTML preview (orchestrator serves it inline)
-│  └─ One whole-deck qa.py --json + http.server; URL handed over with the summary line?
+│  └─ One whole-deck qa.py --json + imprimatur preview; URL handed over with the summary line?
 │  └─ No orchestrator screenshots of slides; no sign-off question asked here?
 │
 ├─ Step 9: Invoke deck-review (visual review & refine — the gate)

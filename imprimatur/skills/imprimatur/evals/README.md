@@ -127,7 +127,9 @@ how many true flags named the seeded defect (right verdict, right reason). A low
 **Baseline** (`stage-critic/baseline/`, 2026-12-01, Opus 5.5, installed plugin 1.8.1, one run
 each, raw reports beside `baseline.json`): design-crit recall 5/5, precision 5/5, every seed
 named; blind-crit recall 4/4, precision 4/5, the spurious flag on 05 (the eye lands on the
-divider's big chapter number). One run is one sample: run the pair two or three times
+divider's big chapter number). On 2026-12-22 that number came off slide 05 and the store grid
+became its main picture: the critics had named a real fault in a slide the key calls clean. Blind
+crit's verdicts on 05 from before that date read the old slide. One run is one sample: run the pair two or three times
 before reading a difference of one slide as a regression.
 
 **Model tiering** (`stage-critic/experiments/2026-12-01-tiering/`, two runs per cell on the

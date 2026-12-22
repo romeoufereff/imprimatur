@@ -10,7 +10,10 @@ Reads each slide's visible text (as fact_record.py reads it) and looks every val
   no source   a figure, a week marker (Week 12, W3, weeks 4–6) or a quoted string of two words
               or more that neither file holds. A figure matches across a unit one side leaves
               out ("35" and "35 weeks"), never across two units or a magnitude (450 is not 450k);
-              a date matches a source date that says as much or more ("Q4" in "Q4 2026").
+              a date matches a source date that says as much or more ("Q4" in "Q4 2026"). A day and
+              month is one date in any order or spelling ("29 July", "July 29th", "29.07.2026"), never
+              the bare figure 29, and a day inside a source's range is in it. The dates in
+              `D/deck-brief.md` count as the user's word. A month alone ("in July") is not looked up.
   no label    a value the sources give only as tentative (on its line, in a heading above it or
               in its table's header: proposed, provisional, assumption) on a slide that carries
               none of those words. The pack sets its own list in `trace.labelWords`.
@@ -52,6 +55,101 @@ def month3(text):
 RANGE_RE = re.compile(r"(?<![\w.,\-/])((?:[€$£])?\d{1,3}(?:[.,]\d+)?)\s?[–—-]\s?(?=\d{1,3}(?:[.,]\d+)?(?![\d\-/]))")
 
 
+# A day and month, or a month and year: read as one date before the figure pattern sees its numbers.
+# On the first real client deck (2026-12-22) "29 July" was read as the figure 29, and another 29 in the
+# notes hid that the date was not in them. Lower case only for a full month name that is no other word.
+_MON = (r"(?:JANUARY|FEBRUARY|MARCH|APRIL|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|"
+        r"JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEPT|SEP|OCT|NOV|DEC|"
+        r"[Jj]anuary|[Ff]ebruary|March|[Aa]pril|[Jj]une|[Jj]uly|[Aa]ugust|[Ss]eptember|[Oo]ctober|[Nn]ovember|[Dd]ecember|"
+        r"Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)(?![A-Za-z])\.?")
+_DAY = r"(?:3[01]|[12]\d|0?[1-9])(?!\d)(?:st|nd|rd|th)?"
+_YEAR = r"(?:,?\s(?:19|20)\d{2}(?![\w])|\s['’]\d{2}(?![\w]))"
+_TO = r"\s?(?:[–—-]|to|and|&)\s?"
+DM_RE = re.compile(rf"(?<![\w.,/€$£-])(?:(?P<d0>{_DAY})(?:\s(?P<m0>{_MON}))?{_TO})?(?P<d1>{_DAY})\s(?:of\s)?(?P<m1>{_MON})(?P<y1>{_YEAR})?")
+MD_RE = re.compile(rf"(?<!\w)(?P<m1>{_MON})\s(?P<d0>{_DAY})(?!\s?(?:%|[/:]\d|[.,]\d))(?:{_TO}(?P<d1>{_DAY})(?![\w%]))?(?P<y1>{_YEAR})?(?![\w%])")
+MY_RE = re.compile(rf"(?<!\w)(?P<m1>{_MON})(?P<y1>{_YEAR})")
+ISO_RE = re.compile(r"(?<!\d)(?P<y>(?:19|20)\d{2})-(?P<m>0[1-9]|1[0-2])-(?P<d>0[1-9]|[12]\d|3[01])(?!\d)")
+NUM_RE = re.compile(r"(?<![\w/.])(?P<a>\d{1,2})(?P<s>[/.])(?P<b>\d{1,2})(?P=s)(?P<y>(?:19|20)\d{2})(?![\w/])")
+# words that can follow a date; any other lower-case word after "March 12" may make it a count
+_AFTER_DATE = set("a an and as at by for from in into is it on or our the then to until was we when where will with".split())
+
+
+def _mon(text):
+    return [m[:3] for m in MONTHS].index(text[:3].lower()) + 1
+
+
+def _yr(text):
+    if not text:
+        return None
+    n = int(re.sub(r"\D", "", text))
+    return n if n > 99 else 2000 + n
+
+
+def dates_in(text):
+    """([{display, ends, days, unsure}], the text with those dates blanked). `ends`: the dates it
+    names, each a set of (day, month, year) readings, None for a part it does not say; `days`:
+    every day it covers (a range holds the days between its ends); `unsure`: it may be a count."""
+    out = []
+
+    def take(rx, read):
+        nonlocal text
+        def one(m):
+            got = read(m)
+            if got is None:
+                return m.group(0)
+            ends, unsure = got
+            days = set().union(*ends)
+            if len(ends) == 2:
+                (d0, m0, y), (d1, m1, _) = [next(iter(e)) for e in ends]
+                k = (m0, d0)
+                while k < (m1, d1) and len(days) < 400:
+                    days.add((k[1], k[0], y))
+                    k = (k[0], k[1] + 1) if k[1] < 31 else (k[0] + 1, 1)
+            out.append({"at": m.start(), "display": m.group(0).strip(), "ends": ends, "days": days, "unsure": unsure})
+            return " " * len(m.group(0))
+        text = rx.sub(one, text)
+
+    def day(t):
+        return int(re.match(r"\d+", t).group(0))
+
+    def iso(m):
+        return [{(int(m["d"]), int(m["m"]), int(m["y"]))}], False
+
+    def numeric(m):
+        a, b, y = int(m["a"]), int(m["b"]), int(m["y"])
+        reads = {(d, mo, y) for d, mo in ((a, b), (b, a)) if 1 <= mo <= 12 and 1 <= d <= 31}
+        return ([reads], False) if reads else None
+
+    def dm(m):
+        m1, y = _mon(m["m1"]), _yr(m["y1"])
+        ends = [{(day(m["d1"]), m1, y)}]
+        if m["d0"]:
+            ends.insert(0, {(day(m["d0"]), _mon(m["m0"]) if m["m0"] else m1, y)})
+        return ends, False
+
+    def md(m):
+        m1, y = _mon(m["m1"]), _yr(m["y1"])
+        nxt = re.match(r"\s([a-z]+)", text[m.end():])
+        ends = [{(day(m["d0"]), m1, y)}]
+        if m["d1"]:
+            ends.append({(day(m["d1"]), m1, y)})
+        elif not y and int(day(m["d0"])) > 12:
+            ends[0].add((None, m1, 2000 + day(m["d0"])))          # "Jan 26" may be January 2026
+        return ends, bool(nxt and not y and nxt.group(1) not in _AFTER_DATE)
+
+    take(ISO_RE, iso)
+    take(NUM_RE, numeric)
+    take(DM_RE, dm)
+    take(MD_RE, md)
+    take(MY_RE, lambda m: ([{(None, _mon(m["m1"]), _yr(m["y1"]))}], False))
+    return sorted(out, key=lambda d: d["at"]), text
+
+
+def _date_known(reads, days):
+    """One reading of a slide's date is held by a source date that says as much or more."""
+    return any(all(w is None or w == h for w, h in zip(r, s)) for r in reads for s in days)
+
+
 def label_words(ds):
     words = (ds.get("trace.labelWords") if ds is not None else None) or DEFAULT_LABELS
     return [str(w).strip() for w in words if str(w).strip()]
@@ -61,10 +159,14 @@ def labels_in(text, words):
     return [w for w in words if re.search(r"(?<!\w)" + re.escape(w) + r"s?(?!\w)", text, re.I)]
 
 
-def values_in(text, days=None):
+def values_in(text, days=None, dates=None):
     """([(display, norm)] figures, [(display, [week numbers])] week markers) in one text. Day
-    markers ("day 7", "Day-7") are taken out of the figures the same way, into `days` when given."""
+    markers ("day 7", "Day-7") and dates ("29 July") are taken out of the figures the same way,
+    into `days` and `dates` when given."""
     text = text.replace(fr.MARK, "")
+    found, text = dates_in(text)
+    if dates is not None:
+        dates.extend(found)
     weeks = [(m.group(0), [int(g) for g in m.groups() if g]) for m in WEEK_RE.finditer(text)]
     rest = WEEK_RE.sub(lambda m: " " * len(m.group(0)), text)     # "Week 12" is not the figure 12
     if days is not None:
@@ -115,15 +217,24 @@ def read_sources(deck_dir, words):
             else:
                 table_head = None
             context = " ".join([line, table_head or ""] + list(headings.values()))
-            day_marks = []
-            figures, weeks = values_in(line, day_marks)
+            day_marks, dates = [], []
+            figures, weeks = values_in(line, day_marks, dates)
             covered, days = set(), set()
             for _, ns in weeks:
                 covered.update(range(min(ns), max(ns) + 1))     # "weeks 4–8" holds week 6
             for _, ns in day_marks:
                 days.update(range(min(ns), max(ns) + 1))
             lines.append({"where": f"{name}:{no}", "figures": figures, "weeks": covered, "days": days,
+                          "dates": set().union(*(d["days"] for d in dates)) if dates else set(),
                           "tentative": bool(labels_in(context, words))})
+    brief = os.path.join(deck_dir, "deck-brief.md")
+    if found and os.path.isfile(brief):          # the occasion's date is the user's word, not a source's
+        with open(brief, encoding="utf-8", errors="replace") as f:
+            for no, line in enumerate(f, 1):
+                dates = dates_in(line)[0]
+                if dates:
+                    lines.append({"where": f"deck-brief.md:{no}", "figures": [], "weeks": set(), "days": set(),
+                                  "dates": set().union(*(d["days"] for d in dates)), "tentative": bool(labels_in(line, words))})
     return {"files": found, "lines": lines, "plain": _plain("\n".join(texts))}
 
 
@@ -149,7 +260,9 @@ def trace(deck_dir, ds=None):
         with open(os.path.join(deck_dir, name), encoding="utf-8", errors="replace") as f:
             slide = fr.extract_slides(f.read())[0]
         report["slides"] += 1
-        labelled = bool(labels_in(" ".join(slide["chunks"]).replace(fr.MARK, " "), words))
+        whole = " ".join(slide["chunks"]).replace(fr.MARK, " ")
+        labelled = bool(labels_in(whole, words))
+        months = {_mon(m.group(1)) for m in MONTH_RE.finditer(whole)}
         seen = set()
 
         def judge(kind, display, hits):
@@ -161,8 +274,18 @@ def trace(deck_dir, ds=None):
                                            "source": hits[0]["where"]})
 
         for chunk in slide["chunks"]:
-            day_marks = []
-            figures, weeks = values_in(chunk, day_marks)
+            day_marks, dates = [], []
+            figures, weeks = values_in(chunk, day_marks, dates)
+            for date in dates:
+                for reads in date["ends"]:
+                    key = ("date", tuple(sorted(reads, key=str)))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    hits = [ln for ln in sources["lines"] if _date_known(reads, ln["dates"])]
+                    if not hits and date["unsure"]:      # "In March 12 teams joined": the count, if the sources hold it
+                        hits = _figure_hits(str(next(d for d, _, _ in reads if d)), str(next(d for d, _, _ in reads if d)), sources)
+                    judge("date", date["display"], hits)
             for display, numbers in day_marks:
                 for n in numbers:
                     if ("day", n) not in seen:
@@ -171,7 +294,11 @@ def trace(deck_dir, ds=None):
             for display, norm in figures:
                 if ("figure", norm) not in seen:
                     seen.add(("figure", norm))
-                    judge("figure", display, _figure_hits(display, norm, sources))
+                    # a year alone, or a day set apart from its month (a date tile), is in the source's date
+                    part = int(display) if re.fullmatch(r"\d{1,2}|(?:19|20)\d{2}", display) else None
+                    judge("figure", display, _figure_hits(display, norm, sources) or (part and [
+                        ln for ln in sources["lines"]
+                        if any(part == y or (part == d and m in months) for d, m, y in ln["dates"])]))
             for display, numbers in weeks:
                 for n in numbers:
                     if ("week", n) not in seen:

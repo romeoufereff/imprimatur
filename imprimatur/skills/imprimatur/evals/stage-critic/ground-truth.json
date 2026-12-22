@@ -9,7 +9,7 @@
       "imprimatur/design-system"
     ]
   },
-  "built_with": "new_slide.py, one slide per call, from the ACME pack's templates; bodies edited with Edit; log_slide.py for design-decisions.md and deck-state.json. 2026-12-20: the clean slides 01, 03 and 05 redrawn with one bespoke SVG each (they were bare templates, which a critic's ambition row rejects; see experiments/2026-12-20-tiering/README.md)",
+  "built_with": "new_slide.py, one slide per call, from the ACME pack's templates; bodies edited with Edit; log_slide.py for design-decisions.md and deck-state.json. 2026-12-20: the clean slides 01, 03 and 05 redrawn with one bespoke SVG each (they were bare templates, which a critic's ambition row rejects; see experiments/2026-12-20-tiering/README.md). 2026-12-22: 05 redrawn, the '02' off and the store grid as its main picture; critic scores taken before that date read the old 05",
   "expected_mechanical": {
     "qa.py --deck-dir": {
       "pass": true,
@@ -129,7 +129,7 @@
       "template": "03-divider",
       "kind": "clean",
       "lookalike_of": "centered-everything",
-      "note": "A section divider centred on purpose (logged as a deviation in design-decisions.md). Centring is reserved for dividers, big-stat and closing slides, so this is not the centered-everything tell. Under the title, centred with it, the estate drawn one square a store (bespoke SVG, 2026-12-20): 140 squares, the twelve pilot stores lit, with the caption '12 of 140 stores'.",
+      "note": "A section divider centred on purpose (logged as a deviation in design-decisions.md). Centring is reserved for dividers, big-stat and closing slides, so this is not the centered-everything tell. Under the title, as the slide's main picture, the estate drawn one square a store (bespoke SVG, 2026-12-20; enlarged 2026-12-22): 140 squares, the twelve pilot stores lit, with the caption '12 of 140 stores'. The big chapter number '02' was taken off on 2026-12-22: the deck has no '01' divider, so critics were right to flag it.",
       "expected": {
         "design-crit": "PASS",
         "blind-crit": "pass"
@@ -140,7 +140,9 @@
         "Twelve stores ordered on today's sales",
         "aria-label=\"140 stores, one square each"
       ],
-      "absent": []
+      "absent": [
+        ">02<"
+      ]
     },
     "06": {
       "file": "06-managers.html",

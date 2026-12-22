@@ -260,6 +260,19 @@ def main():
         rc, r = cli("export", "--deck-dir", d)
         check("export: no whole-deck QA pass FAILs", rc == 1 and any("no deck run" in p for p in r["problems"]), r)
 
+        # (1.16.0) a slide whose QA could not run holds the door, whatever pass is on record
+        make_ready(d)
+        gates.mark_unchecked(d, [os.path.join(d, "01-cover.html")], "no answer in 120 s")
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: a slide marked not checked FAILs even with a current QA pass, naming the slide and the command",
+              rc == 1 and any("not checked: 01-cover.html" in p and "qa.py --files" in p for p in r["problems"]), r)
+        gates.record(d, "deck", True)
+        check("record: another gate's record keeps the mark", list(gates.unchecked_slides(d)) == ["01-cover.html"])
+        gates.clear_unchecked([os.path.join(d, "01-cover.html")])
+        make_ready(d)
+        rc, r = cli("export", "--deck-dir", d)
+        check("export: the mark cleared → the door opens", rc == 0 and not gates.unchecked_slides(d), r)
+
         # record: a hand rewrite of deck-state.json cannot lose a recorded result
         make_ready(d)
         s = json.load(open(os.path.join(d, "deck-state.json")))

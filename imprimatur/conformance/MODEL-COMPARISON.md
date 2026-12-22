@@ -20,6 +20,11 @@ in a merge request with those tables in its description.
 Effort is `high` for every mix, so the mixes differ by model only. `model-comparison.json`
 holds the exact model names, prices and the agent's command line; nothing else here names one.
 
+A sixth mix, `tiered`, runs the engine's own model mix (`--set-models mix`): the request asks for it,
+the three model names are pinned by environment variables, and the session passes a model with each
+role it starts. A deck of that run lists what really ran with `imprimatur models`; the per-role
+models `collect` prints are the check that the mix applied. Prepare it by name: `--mix tiered`.
+
 Two lines of the README's mixes cannot be pinned in this pipeline, so they are not measured:
 the README splits slide work by slide kind (template, data, bespoke diagram), but one role,
 `deck-designer`, builds them all; and "Haiku for the exports" has no role, because the session

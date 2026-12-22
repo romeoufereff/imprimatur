@@ -16,7 +16,7 @@
     "events": ["before-shell", "before-read", "before-write", "after-file-change", "after-shell"],
     "unsupported": {
       "role-start": "the header line is in the prompt",
-      "role-stop": "the designer runs `check chunk` before it reports"
+      "role-stop": "the designer runs `check chunk` before it reports, and the orchestrator saves the audit reports"
     }
   }
 }

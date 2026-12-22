@@ -43,6 +43,20 @@ questions in full, the boundaries, and the fast-track rule.
    designer puts it in a hidden `<aside class="notes">` that the PPTX export turns into
    presenter notes; PDF and HTML never show it.
 
+11. **Models** — ask only when `imprimatur next` offers it (this agent can choose a model per role),
+   once, with the other questions. Fill in the model names and the measured result from its note:
+   *"Which models should build this deck? (a) <top> for everything, the default. (b) Our recommended
+   mix: <top> for the story, custom drawings, motion and the blind and motion critics; <middle> for
+   charts, tables, dense slides and the design critic; <light> for simple slides, the brand audit and
+   exports. <what was measured>. (c) Your own pick for any of: story and art direction, simple slides,
+   charts and dense slides, custom drawings, motion, critics, audit and exports. What you don't name
+   stays as recommended. Other combinations are not measured; we would keep critics and motion as
+   recommended. With (b) and (c) a slide whose fix fails moves up one model, unless it is on <top>
+   already. The model of this session is your app's own setting."*
+   (a) or no answer: `imprimatur next --deck-dir <deck> --set-models strongest`; (b): `--set-models
+   mix`; (c): `--set-models custom --model motion=<model> --model simple-slides=<model>`, one
+   `--model` per kind of work named. For (b) and (c) `references/model-mix.md` applies.
+
 Example: *"Got it. Before we start — will the client team be mostly executives, technical
 leads, or mixed? 8, 12 or 15+ slides? What are the non-negotiables (e.g. 'show current SAP
 pain', 'prove ROI in 18 months')?"* Do not proceed on a vague brief; five minutes here
@@ -76,13 +90,17 @@ the single largest tool result ever seen in an orchestrator transcript, and it s
 context for the rest of the session. Instead start the **`source-extract` role** (`{PLUGIN}/roles/source-extract.md`) with the
 file paths; its brief carries this instruction: *extract the facts, figures, quotes and
 named entities a deck could use, with a citation (file + page/slide/timestamp) on every
-line, and write them to `<deck>/Input/source-notes.md`; keep it under 6 KB; do not
-interpret. Tables go to their own file, `<deck>/Input/source-tables.md`: up to 6 KB, copied
+line, and write them to `<deck>/Input/source-notes.md`; a quote is stored with what it is
+about, an event with its date, a term with its definition; 6 KB for up to four sources, 0.5 KB
+more for each further one, 16 KB at most; do not interpret. Tables go to their own file, `<deck>/Input/source-tables.md`: up to 6 KB, copied
 as tables (never as sentences), and the extract names every table it left out.*
 `python-pptx` / `python-docx` are installed for it; `markitdown` is not assumed
 — it should check before reaching for it. You read `source-notes.md` and the tables file
 (both small); the narrative agent reads them too and may open the raw sources itself when a
-fact or a table it needs is missing.
+fact or a table it needs is missing; whoever takes a fact from a raw source (you included, after
+an answer from the user) adds it to the notes, or the audit cannot trace it. Why: on a real deck
+of 23 sources (2026-12-22) a flat 6 KB cap dropped dates and a definition the slides needed, and
+one quote reached the approved storyline without the heading that said what it was about.
 
 ## External content vs internal design mechanism — a boundary you hold all pipeline long
 

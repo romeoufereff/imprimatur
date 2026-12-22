@@ -13,10 +13,24 @@ turn the sources into one small file of facts the deck can use.
 
 Two files. Tables get their own, so that the prose facts never push them out.
 
-`$DECK/Input/source-notes.md`, under 6 KB: the facts, figures, quotes and named entities a deck
+`$DECK/Input/source-notes.md`, 6 KB for up to four sources, 0.5 KB more for each further one, 16 KB at most: the facts, figures, quotes and named entities a deck
 could use, **one per line, each with a citation** (file + page / slide / timestamp). Do not
 interpret, rank or summarise into a story; the narrative role does that. Group lines by source
 file. A figure keeps its unit and its date ("revenue €4.2 bn, FY2025 — annual-report.pdf p. 12").
+
+**Keep the context.** Whoever reads a line cannot see the source, so the line says what it needs:
+
+- **A quote is stored with what it is about**, on its own line: the exact words, who said or wrote
+  them, and what they answer, head or describe in the source (`"Speed matters most" — head of
+  operations, on why the old process was dropped, not on the new product — interview.vtt 12:40`).
+  A quote whose subject you cannot tell from the source is left out.
+- **An event keeps its date** as the source gives it, day and month included, and a plan, a
+  proposal or an open decision keeps that word.
+- **A term the source defines** keeps its definition, in the source's words.
+
+If the notes would pass the cap, leave out repeated facts first, then the ones furthest from the
+brief; never shorten a line by dropping its date, its definition or what its quote is about. Name
+what you left out in the report.
 
 `$DECK/Input/source-tables.md`, up to 6 KB of its own: the tables a deck could use, **copied as
 tables** (a Markdown table with its header row, its units and its date), each under a
@@ -36,4 +50,5 @@ or "Tables left out: none". A source with no tables: write no file, and say so i
 ## Report
 
 One line per file: the path you wrote, its size, and the number of cited lines per source
-(for the tables file, the number of tables copied and the number left out).
+(for the tables file, the number of tables copied and the number left out), and the facts left out
+for size, if any.

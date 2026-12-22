@@ -6,6 +6,14 @@ that run the export door themselves). An adapter adds what one agent can do bett
 its own role definitions, early checks wired to its own events, and the words
 `imprimatur next` prints for it. The gates hold with or without one.
 
+**The model mix and the user's own pick** (`skills/imprimatur/references/model-mix.md`) need an agent that can choose a model
+for each role it starts. Its adapter then has `tiers` (`top`, `middle`, `light` → the agent's model
+names), `how.model` (how to pass one, `{model}` filled in) and `mix_measured` (what a whole run
+showed; without it the user reads "not measured"). Today only Claude Code's has them,
+proven with one live start per tier and one whole run of the mix. Without `tiers` both are refused and
+every role runs as before.
+Add them only after a live run shows the chosen model really answered.
+
 `scripts/build_adapters.py` writes every generated file from `pipeline.json`, the briefs and
 these folders; `--check` (in validate_all) fails when a generated file is stale. Never edit a
 generated file by hand.
@@ -24,7 +32,7 @@ generated file by hand.
   install `imprimatur`).
 - **Codex:** add the repository as a plugin marketplace (`codex plugin marketplace add <repo>`;
   Codex reads the root `.claude-plugin/marketplace.json`) and install `imprimatur`. Codex reads
-  `.codex-plugin/plugin.json`: skills from `skills/`, the MCP server (`doctor`, `next`, `check`),
+  `.codex-plugin/plugin.json`: skills from `skills/`, the MCP server (`doctor`, `next`, `check`, `run`),
   hooks from `hooks/codex-hooks.json`. Start a new session, open `/hooks` and trust the three
   imprimatur hooks: until then Codex lists them as untrusted and skips them without a word. For the role agents, copy `adapters/codex/agents/*.toml`
   into `.codex/agents/` (one project) or `~/.codex/agents/` (every project).

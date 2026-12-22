@@ -115,14 +115,14 @@ series — the brief's `Emphasis:` names it — gets `data-chart-focus="<its cat
 on the chart's container `<div>`: it changes nothing on the slide; the motion plan lands that mark last.
 
 **3b · A `Carry:`, `Join:` or `Echo:` line in the brief** — a `Carry:` line names one thing this slide shares with the
-slide before it (a motion deck plans two or three; they exist only if you build them). Mark that element on BOTH slides with the same `data-carry="<short-id>"`
-(letters, digits, hyphens), in the edit that writes its region. This is the one attribute you
+slide before it (`from NN`) or after it (`to NN`), and its id (a motion deck plans two or three; they exist only if you build them). Mark that element on your slide with exactly that id, `data-carry="<id>"`,
+in the edit that writes its region. This is the one attribute you
 add. Mark the thing itself (the number's own element, the icon tile), not the card around it,
 and one thing per pair of slides. It travels only if it is the same on both slides: the same
 words at the same type size, or a shape of the same size, not rotated. Pick the slot where the
 size already matches; never change a size, a weight or a template to make a pair. If the other
 slide is not in your chunk, mark yours and say so in your report (`CARRY: <id> on NN, partner
-on MM`). `choreograph.py` measures the pair later and refuses by name what does not qualify
+on MM`); its designer has the same line, and `check deck` fails an id that is on one slide only. `choreograph.py` measures the pair later and refuses by name what does not qualify
 (`carry … refused (font-size)`); a refusal is not a failure, that cut stays the deck's own.
 Build the element identical on both slides: the same words, the same type token and weight, the
 same shape token and box size, from the same slot of the template where you can; the brief's
@@ -136,10 +136,11 @@ drawing instead). Once both slides of a pair exist, run
 `python3 "$PLUGIN/scripts/choreograph.py" --deck-dir "$DECK" --carry-check --files <your slides>`:
 it measures the pair as the motion plan will and names a refusal (`REFUSED (ground)`,
 `(font-size)`, `(svg)` …) now, while the slide can still change; `check chunk` runs it too. A
-`Join:` line names the subject the slide before ends on and this slide opens with: mark that
-element on both slides with the same `data-join="<short-id>"` (on the slide before, the element
-its point lands on; here, the first thing after the title), and keep it the first thing after the
-title in your layout's reading order. An `Echo:` line (the closing slide only) names the
+`Join:` line names a subject two neighbouring slides share, and its id: mark that element on your
+slide with exactly that id, `data-join="<id>"`. `Join: to NN` — your slide ends on it: mark the
+element its point lands on. `Join: from NN` — your slide opens with it: mark the first thing after
+the title, and keep it first in your layout's reading order. A slide can have both. The other
+slide's designer has the same line; `check deck` fails an id that is on one slide only. An `Echo:` line (the closing slide only) names the
 cover element the close repeats: set it with the cover's words or shape at the cover's size and
 mark both with the same `data-echo="<short-id>"` (`story_score.py` checks the pair). Without a
 `Carry:`, `Join:` or `Echo:` line, never add its attribute. On a motion deck the cover's motif

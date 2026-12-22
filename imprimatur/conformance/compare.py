@@ -178,6 +178,7 @@ def env_for(config, run, base=None):
     if everywhere:                       # one model for the mix: force it on built-in agents too
         for k, v in agent.get("uniform_env", {}).items():
             env[k] = v.format(model=everywhere)
+    env.update(config["mixes"][run["mix"]].get("env") or {})
     return env
 
 
@@ -194,6 +195,10 @@ def make_run(root, config, run_id, mix, k, request_path=None):
             shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
     if request_path:                     # the agent's prompt names sample/request.md: that is this request
         shutil.copyfile(request_path, os.path.join(conf, "sample", "request.md"))
+    line = config["mixes"][mix].get("request_line")
+    if line:                             # an intake answer this mix needs and the request does not give
+        with open(os.path.join(conf, "sample", "request.md"), "a", encoding="utf-8") as f:
+            f.write(f"\n{line}\n")
     shutil.copytree(os.path.join(root, "engine", "packs", "acme"), pack, ignore=SKIP)
     models = mix_models(config, mix)
     pin_models(plugin, models, config["agent"]["role_file"])

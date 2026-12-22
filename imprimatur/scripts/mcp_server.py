@@ -4,16 +4,21 @@ imprimatur's driver as MCP tools, for any agent that speaks the Model Context Pr
 
     python3 scripts/mcp_server.py        (stdio; an agent's manifest starts it: adapters/*/adapter.json → mcp_servers)
 
-Three tools, each a thin call into bin/imprimatur, so a tool call does exactly what the shell
+Four tools, each a thin call into bin/imprimatur, so a tool call does exactly what the shell
 command does and prints the same text:
 
     doctor  {deck_dir?}                          is this install ready; which pack is in force
     next    {deck_dir}                           the step that is due, who does it, how, the check
     check   {gate, deck_dir, files?, slides?,    one gate of the pipeline; a failed check is a
              begin?, not_isolated?}               tool error carrying the reasons
+    run     {deck_dir, step?, dry_run?}          a step's mechanical commands in order (pipeline.json
+                                                 → steps[].run); without a step, the due orchestrator
+                                                 steps in a row; a failed command is a tool error
+                                                 carrying its last lines and the fix
 
-The server holds no state and edits nothing but what the command itself records
-(deck-state.json → gates). Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout
+The server holds no state and writes nothing itself: `check` records its result in
+deck-state.json → gates, and `run` writes what the step's own commands write (the assembled deck,
+the motion plan, their gates). Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout
 (MCP stdio). Standard library only.
 """
 import json
@@ -26,6 +31,7 @@ PLUGIN = os.path.dirname(HERE)
 CLI = os.path.join(PLUGIN, "bin", "imprimatur")
 VERSION = "2025-06-18"
 TIMEOUT = 900
+RUN_TIMEOUT = 5400               # a run is several commands; the motion gate alone may take an hour (gates.py)
 
 sys.path.insert(0, HERE)
 try:
@@ -33,6 +39,13 @@ try:
     GATES = list(gates.GATES)
 except Exception:                       # the server must start even if the engine cannot load
     GATES = ["plan", "art", "slide", "chunk", "deck", "audits", "assembly", "motion", "review", "export"]
+
+
+try:                                    # the steps `imprimatur run` takes, in pipeline order
+    with open(os.path.join(PLUGIN, "pipeline.json"), encoding="utf-8") as _f:
+        STEPS = [(str(s["id"]), bool(s.get("run"))) for s in json.load(_f)["steps"]]
+except (OSError, ValueError, KeyError, TypeError):
+    STEPS = []
 
 
 def _plugin_version():
@@ -65,6 +78,16 @@ TOOLS = [
          "begin": {"type": "boolean", "description": "audits: record the start"},
          "not_isolated": {"type": "boolean", "description": "the blind pass ran without a fresh agent"}},
          "required": ["gate", "deck_dir"]}},
+    {"name": "run",
+     "description": "Run a pipeline step's mechanical commands in order and stop at the first failure, which "
+                    "returns an error with the reasons and the fix. Without a step: the due orchestrator "
+                    "steps in a row, until one needs an agent or the user. Ends with the step now due.",
+     "inputSchema": {"type": "object", "properties": {
+         "deck_dir": DECK,
+         "step": dict({"type": "string", "description": "a step id; steps with commands: "
+                       + ", ".join(i for i, has in STEPS if has)}, **({"enum": [i for i, _ in STEPS]} if STEPS else {})),
+         "dry_run": {"type": "boolean", "description": "list the commands, run nothing"}},
+         "required": ["deck_dir"]}},
 ]
 
 
@@ -90,6 +113,17 @@ def argv_for(name, args):
         if args.get("not_isolated"):
             out.append("--not-isolated")
         return out
+    if name == "run":
+        out = ["run"]
+        if args.get("step"):
+            step, known = str(args["step"]), [i for i, _ in STEPS]
+            if known and step not in known:
+                raise ValueError(f"unknown step {step!r}; one of {', '.join(known)}")
+            out.append(step)
+        out += ["--deck-dir", str(args["deck_dir"])]
+        if args.get("dry_run"):
+            out.append("--dry-run")
+        return out
     raise ValueError(f"unknown tool {name!r}")
 
 
@@ -98,10 +132,11 @@ def call_tool(name, args):
         argv = argv_for(name, args or {})
     except (KeyError, ValueError) as e:
         return {"content": [{"type": "text", "text": f"imprimatur: {e}"}], "isError": True}
+    limit = RUN_TIMEOUT if name == "run" else TIMEOUT
     try:
-        p = subprocess.run([sys.executable, CLI] + argv, capture_output=True, text=True, timeout=TIMEOUT)
+        p = subprocess.run([sys.executable, CLI] + argv, capture_output=True, text=True, timeout=limit)
     except subprocess.TimeoutExpired:
-        return {"content": [{"type": "text", "text": f"imprimatur {' '.join(argv)}: timed out"}], "isError": True}
+        return {"content": [{"type": "text", "text": f"imprimatur {' '.join(argv)}: timed out after {limit} s"}], "isError": True}
     text = (p.stdout or "") + (("\n" + p.stderr) if (p.stderr or "").strip() else "")
     return {"content": [{"type": "text", "text": text.strip() or f"exit {p.returncode}"}],
             "isError": p.returncode != 0}

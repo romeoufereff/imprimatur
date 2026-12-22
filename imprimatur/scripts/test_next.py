@@ -153,29 +153,44 @@ def boundaries(tmp, pack):
 
 
 def streamed(tmp, pack):
-    """The brand audit streamed per chunk: 4b names the chunks still to audit; once every chunk's
-    window passed and its report is saved, step 5 is design-crit and blind-crit only."""
+    """The brand audit by group: 4b names groups of landed slides (only full ones while slides are
+    still in design); once every slide is in a window that passed and has its report, step 5 is
+    design-crit and blind-crit only."""
     s = os.path.join(tmp, "streamed")
     os.makedirs(s)
-    walk_to_design(s, pack, n=5)
-    for i in range(1, 6):
+    walk_to_design(s, pack, n=7)
+    for i in range(1, 8):
         write(s, f"{i:02d}-s{i}.html", f"<html><body>slide {i}</body></html>")
     set_status(s, "written", only={1, 2, 3})
     r = nxt(s)
-    check("streamed: a written chunk is named for its brand audit while 4-5 is still designing",
-          sid(r) == "4b" and "stream the brand audit" in (r["step"]["note"] or "")
-          and "1-3" in r["step"]["note"].split("stream the brand audit")[1], r)
-    gates.record(s, "audits:1-3", True)
-    write(s, "audits/brand-audit-1-3.md", "| slide | verdict |")
+    check("streamed: three landed slides are no group yet while 4-7 is still in design",
+          sid(r) == "4b" and "brand audit starts when 5 slides" in (r["step"]["note"] or "")
+          and "--begin" not in r["step"]["note"], r)
+    set_status(s, "written", only={1, 2, 3, 4, 5, 6})
+    r = nxt(s)
+    note = r["step"]["note"] or ""
+    check("streamed: five of six landed slides are named as a group, with one check command",
+          sid(r) == "4b" and "--begin --slides 1-5," in note and "check chunk" in note and "1-6" not in note, r)
+    gates.record(s, "audits:1-5", False, running=True)
+    r = nxt(s)
+    note = r["step"]["note"] or ""
+    check("streamed: a group being audited is not named again, only its window to close",
+          "--begin" not in note and "--slides 1-5" in note and "close each open" in note, r)
+    set_status(s, "written")
+    r = nxt(s)
+    check("streamed: nothing left in design: the last slides go as a small group",
+          sid(r) == "4b" and "--begin --slides 6-7," in (r["step"]["note"] or ""), r)
+    gates.record(s, "audits:1-5", True)
+    write(s, "audits/brand-audit-1-5.md", "| slide | verdict |")
     set_status(s, "written")
     gates.record_pass(s, "deck", True)
     r = nxt(s)
-    check("streamed: one chunk audited of two: step 5 still runs brand-audit",
+    check("streamed: one group audited of two: step 5 still runs brand-audit",
           sid(r) == "5" and "brand-audit" in r["step"]["roles"], r)
-    gates.record(s, "audits:4-5", True)
-    write(s, "audits/brand-audit-4-5.md", "| slide | verdict |")
+    gates.record(s, "audits:6-7", True)
+    write(s, "audits/brand-audit-6-7.md", "| slide | verdict |")
     r = nxt(s)
-    check("streamed: every chunk audited: step 5 is design-crit and blind-crit, merging the chunk reports",
+    check("streamed: every slide audited: step 5 is design-crit and blind-crit, merging the group reports",
           sid(r) == "5" and r["step"]["roles"] == ["design-crit", "blind-crit"]
           and "audits/brand-audit-*.md" in (r["step"]["note"] or "")
           and not any("brand-audit" in o for o in r["step"]["outputs"]), r)

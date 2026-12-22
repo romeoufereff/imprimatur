@@ -51,10 +51,10 @@ Message:    "Twelve stores ordered on today's sales"
 Structure:  Section divider, centred on purpose (chapter break into the pilot)
 Visual:     bespoke (the estate, one square a store: 140 squares, the twelve pilot stores lit)
 Key data:   12 of 140 stores
-Emphasis:   The chapter title
+Emphasis:   The estate: twelve lit squares among 140
 Link:       new-act
 Audience:   executive
-Density:    3 items (number, title, the estate)
+Density:    3 items (title, the estate, its caption)
 
 ## SLIDE 6: Store managers keep their screens; four small things change in their morning
 Message:    "Store managers keep their screens; four small things change in their morning"

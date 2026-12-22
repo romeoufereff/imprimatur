@@ -3057,6 +3057,11 @@
     if ((m && m.back) || ((api.entered || api.restored) && moves.length)) { arriveSettled(m, moves); return; }
     if (!api.entered) {
       finishArrival(); settledIn = false;
+      // First shown by going back (the viewer loads the slide afresh and shows it settled), and now entered
+      // forward for the first time: its DOM is the resting one, the word splits and born tokens are gone.
+      // Built again, as showStage() does — a rewound timeline would animate nodes no longer on the page, and
+      // `restored` left standing made `play` take the slide for one at rest: it froze on its first frame.
+      if (api.restored) rebuild();
       api.entered = true;
       var c = spec.carry || {}, same = !!(m && m.from && c.from === m.from);
       // a carried element that is a beat of its own does not build: it is on stage already

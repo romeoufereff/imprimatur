@@ -8,6 +8,8 @@ in its head drifts the same way a long session does. `next` reads the deck folde
 
     imprimatur next --deck-dir D [--json]
     imprimatur next --deck-dir D --set-runner subagents|sequential
+    imprimatur next --deck-dir D --set-models strongest|mix|custom [--model GROUP=MODEL]…
+                                                   which models build the deck (tiers.py); default: strongest
     imprimatur next --deck-dir D --record skeleton-approved|accepted|pack-accepted
     imprimatur next --deck-dir D --handoff [--note "…"]…   write the phase-boundary hand-off
     imprimatur next --deck-dir D --resume          a fresh session's first command
@@ -58,12 +60,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _paths  # noqa: E402
 import gates  # noqa: E402
+import tiers  # noqa: E402
 
 PLUGIN = _paths.plugin_root(__file__)
 SKILL = os.path.join(PLUGIN, "skills", "imprimatur")
 REF = os.path.join(SKILL, "references")
 CHUNK = 3                     # a designer's context grows with every slide it holds (measured
                               # 17.5 K → 128–220 K across five), so chunks stay small
+AUDIT_GROUP = 5               # slides one brand-audit instance takes: it boots on the pack, the brief
+                              # and the plan whatever it audits, so one slide each pays ten boots
 SOLO = ("bespoke", "chart", "pipeline")   # a slide with its own visual gets a designer of its own
 RUNNERS = ("subagents", "sequential")
 RECORDS = {"skeleton-approved": ("skeleton", "approved"), "accepted": ("review", "accepted"),
@@ -75,6 +80,9 @@ class Deck:
     def __init__(self, path):
         self.path = os.path.abspath(path)
         self.state = gates.load_state(self.path) or {}
+        # {slide: tier} while the model mix applies here (tiers.py), else {}: chunks then split by tier
+        self.tiers = ({n: t["tier"] for n, t in tiers.slide_tiers(self.path, self.state).items()}
+                      if tiers.active(self.state, adapter_here()) else {})
 
     def has(self, rel):
         return os.path.isfile(os.path.join(self.path, rel))
@@ -109,14 +117,15 @@ class Deck:
 
     def chunks(self, statuses=None):
         """Consecutive runs of ≤ CHUNK slides (whose status is in `statuses`, when given); a slide
-        whose visual is bespoke, a chart or a pipeline is a chunk of its own. With no statuses:
+        whose visual is bespoke, a chart or a pipeline is a chunk of its own. With the mix or an own pick,
+        slides of different tiers never share one. With no statuses:
         the plan's chunks, which the hand-off files are named after."""
         rows = sorted((s for s in self.slides if isinstance(s.get("n"), int)
                        and (statuses is None or s.get("status") in statuses)), key=lambda s: s["n"])
         out, run = [], []
         for s in rows:
             n, solo = s["n"], s.get("visual") in SOLO
-            if run and (solo or n != run[-1] + 1 or len(run) == CHUNK):
+            if run and (solo or n != run[-1] + 1 or len(run) == CHUNK or self.tiers.get(n) != self.tiers.get(run[-1])):
                 out.append(run)
                 run = []
             run.append(n)
@@ -356,14 +365,23 @@ def steps(d):
                    else "one fresh designer per chunk, all at once")) if todo else \
             "every slide is written: run the whole-deck check"
         if not seq:
-            unaudited = [c for c in d.chunks() if c not in todo and not chunk_audited(c)]
-            if unaudited:
-                note += ("; stream the brand audit on each chunk that passed its check: "
-                         + ", ".join(f"{c[0]}-{c[-1]}" for c in unaudited)
-                         + fill(" ({imprimatur} check audits --deck-dir {deck} --begin --slides A-B, brand-audit "
-                                "on those slides, its report saved to audits/brand-audit-A-B.md, then the same "
-                                "check without --begin)"))
+            groups = audit_groups({n for c in todo for n in c})
+            if groups:
+                g = _spec(groups[0])
+                note += ("; brand audit, one role instance per group of landed slides: "
+                         + ", ".join(_spec(x) for x in groups)
+                         + fill(f" (for each: {{imprimatur}} check chunk --deck-dir {{deck}} --slides {g} && "
+                                f"{{imprimatur}} check audits --deck-dir {{deck}} --begin --slides {g}, then "
+                                f"brand-audit with `Chunk: slides {g}`, its report in audits/brand-audit-{g}.md, "
+                                "then the second check without --begin)"))
+            elif todo and unaudited({n for c in todo for n in c}):
+                note += f"; the brand audit starts when {AUDIT_GROUP} slides have landed, or all of them"
+            open_ = [s for s, _ in gates.open_chunk_audits(d.state)]
+            if open_:
+                note += ("; close each open audit window once its report is on disk: "
+                         + " && ".join(fill("{imprimatur} check audits --deck-dir {deck} --slides ") + s for s in open_))
         st = base("4b", outputs=outs, note=note)
+        st["spawn"] = {"chunks": todo, "audits": [] if seq else groups}
         st["failed"] = st["failed"] or ambition_failed()
         if todo:
             st["check"] = (" ; ".join(fill(f"{{imprimatur}} check chunk --deck-dir {{deck}} --slides {c[0]}-{c[-1]}")
@@ -378,22 +396,47 @@ def steps(d):
                 f"{', '.join(g.get('bare') or []) or '?'} — a designer rebuilds them against art-direction.md, "
                 "then run the check again")
 
-    def chunk_audited(c):
-        """The brand audit streamed on chunk c: its window closed with a pass, its report saved."""
-        spec = f"{c[0]}-{c[-1]}"
-        return d.passed(f"audits:{spec}") and d.has(os.path.join("audits", f"brand-audit-{spec}.md"))
+    def _spec(nums):
+        return gates._chunk_spec(nums)
+
+    def audit_windows():
+        """{slide number: "done" | "running"} from the chunk audits on record: done when the window
+        closed with a pass and its report is saved, running (or failed) otherwise."""
+        out = {}
+        for k, g in ((d.state.get("gates") or {}).items()):
+            if not k.startswith("audits:"):
+                continue
+            spec = k.split(":", 1)[1]
+            ok = g.get("pass") and d.has(os.path.join("audits", f"brand-audit-{spec}.md"))
+            for n in gates._parse_range(spec):
+                if ok or n not in out:
+                    out[n] = "done" if ok else "running"
+        return out
+
+    def unaudited(pending=()):
+        """The landed slides no brand audit has opened a window on."""
+        have = audit_windows()
+        return sorted(n for c in d.chunks() for n in c if n not in have and n not in pending)
+
+    def audit_groups(pending):
+        """Landed slides to audit together, at most AUDIT_GROUP to a role instance. While slides are
+        still being designed only a full group is worth an instance."""
+        left = unaudited(pending)
+        groups = [left[i:i + AUDIT_GROUP] for i in range(0, len(left), AUDIT_GROUP)]
+        return [g for g in groups if len(g) == AUDIT_GROUP or not pending]
 
     def audit_roles():
-        """Step 5's roles: brand-audit drops out when it already ran on every chunk."""
+        """Step 5's roles: brand-audit drops out when it already ran on every slide."""
         roles = list(STEPS["5"]["roles"])
-        if not seq and d.chunks() and all(chunk_audited(c) for c in d.chunks()):
+        have = audit_windows()
+        if not seq and d.chunks() and all(have.get(n) == "done" for c in d.chunks() for n in c):
             roles.remove("brand-audit")
         return roles
 
     def s5():
         roles = audit_roles()
         notes = (["blind pass without subagents: imprimatur blind --deck-dir D first"] if seq else []) + (
-            ["brand-audit already ran on every chunk (audits/brand-audit-*.md): merge those reports at 6; "
+            ["brand-audit already ran on every slide (audits/brand-audit-*.md): merge those reports at 6; "
              "design-crit and blind-crit run once on the whole deck"] if "brand-audit" not in roles else [])
         st = base("5", roles=roles, note="; ".join(notes) or None)
         st["outputs"] = [o for o in st["outputs"] if "brand-audit" in roles or "brand-audit" not in o]
@@ -464,7 +507,7 @@ def steps(d):
         (s4b, lambda: bool(d.slides) and all(s.get("status") in gates.DONE_STATUSES for s in d.slides)
             and d.passed("deck") and ambition_ok() and not chunk_todo()),
         (s5, lambda: d.passed("audits") and all(d.handed_off("5", r) for r in audit_roles())),
-        (s6, lambda: all_approved() and d.passed("deck") and ambition_ok() and d.passed("blind")
+        (s6, lambda: all_approved() and d.passed("deck") and not gates.unchecked_slides(d.path) and ambition_ok() and d.passed("blind")
             and d.handed_off("6", "deck-designer")),
         (s7, lambda: d.passed("assembly")),
         (s7b, lambda: (not d.motion) or all(d.current(k) for k in gates.MOTION_RUNS)),
@@ -521,14 +564,21 @@ def next_step(deck):
             out["step"]["failed"] = "; ".join(changed) + " — " + gates.pack_fix(d.path)
         return out
     changed = gates.pack_problems(d.path)
+    unchecked = gates.unchecked_problems(d.path)
     for describe, done in steps(d):
         st = describe()
         if done():
             out["done"].append(st["id"])
             continue
         st["how"] = how(d, st, adapter)
+        tiers.for_step(d, st, adapter, **(st.pop("spawn", None) or {}))
+        if st["id"] == "1":
+            st["note"] = "; ".join(x for x in (st["note"], tiers.offer(d, adapter)) if x)
         if changed:
             st["failed"] = "; ".join(changed) + " — " + gates.pack_fix(d.path)
+        elif unchecked:
+            st["failed"] = "; ".join(unchecked + ([st["failed"]] if st["failed"] else []))
+        st["note"] = "; ".join(x for x in (st["note"], gates.unclear_note(d.path)) if x) or None
         out["step"] = st
         out["boundary"] = boundary(d, st["id"], adapter)
         return out
@@ -706,6 +756,12 @@ def print_human(r):
         print(f"  BLOCKED: {st['failed']}")
     print(f"  who:     {', '.join(st['roles'])}" + (f"   (agent: {r['agent']})" if r.get("agent") else ""))
     print(f"  how:     {st['how']}")
+    if st.get("models_choice"):
+        print(f"  models:  {st['models_choice']}")
+    for m in st.get("models") or []:
+        print("           " + tiers.words(adapter_here(), m))
+    if st.get("models_note"):
+        print(f"  models:  {st['models_note']}")
     print(f"  detail:  {st['ref']}")
     print(f"  inputs:  {'; '.join(st['inputs'])}")
     print(f"  outputs: {'; '.join(st['outputs'])}")
@@ -753,6 +809,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="imprimatur next", description=__doc__.split("\n\n")[0].strip())
     ap.add_argument("--deck-dir", default=os.environ.get("DECK") or ".")
     ap.add_argument("--set-runner", choices=RUNNERS)
+    ap.add_argument("--set-models", choices=tiers.CHOICES,
+                    help="strongest everywhere (default), the recommended mix, or custom: your own pick per kind of work")
+    ap.add_argument("--model", action="append", default=[], metavar="GROUP=MODEL",
+                    help=f"with --set-models custom, repeatable; GROUP: {', '.join(tiers.GROUPS)}")
     ap.add_argument("--record", choices=sorted(RECORDS))
     ap.add_argument("--handoff", action="store_true",
                     help="write handoff/session-<next step>.md for a fresh session to resume from")
@@ -769,8 +829,18 @@ def main(argv=None):
     if args.note and not args.handoff:
         print("imprimatur next: --note goes with --handoff", file=sys.stderr)
         return 2
+    if args.model and args.set_models != "custom":
+        print("imprimatur next: --model goes with --set-models custom", file=sys.stderr)
+        return 2
     if args.set_runner:
         set_runner(deck, args.set_runner)
+    if args.set_models:
+        try:
+            said = tiers.choose(deck, args.set_models, adapter_here(), args.model)
+        except ValueError as e:
+            print(f"imprimatur next: {e}", file=sys.stderr)
+            return 2
+        print(said, file=sys.stderr if args.json else sys.stdout)
     if args.record:
         record_decision(deck, args.record)
     try:

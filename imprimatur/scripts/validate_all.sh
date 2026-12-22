@@ -104,7 +104,7 @@ stage "neutral hook runner: bindings, real checks, fail-open" "$PY" "$PLUGIN/hoo
 stage "Codex hooks: config and translator (from its docs)" "$PY" "$PLUGIN/hooks/test_codex_hook.py"
 stage "Pi / oh-my-pi extension contract (from their docs)" "$PY" "$PLUGIN/adapters/pi/test_extension.py"
 stage "Hermes plugin contract (as measured)" "$PY" "$PLUGIN/adapters/hermes/test_plugin.py"
-stage "MCP server: doctor, next, check over stdio" "$PY" "$HERE/test_mcp_server.py"
+stage "MCP server: doctor, next, check, run over stdio" "$PY" "$HERE/test_mcp_server.py"
 stage "engine, roles, skills name no agent"    "$PY" "$HERE/check_agent_neutral.py"
 stage "agent-neutral lint: seeded words FAIL"  "$PY" "$HERE/test_check_agent_neutral.py"
 # The prose that tells agents how to use the code: dangling plugin paths, malformed roots,
@@ -222,6 +222,9 @@ stage "export summary (waivers)" "$PY" "$PLUGIN/hooks/test_export_notify.py"
 stage "batch-slide-write block" "$PY" "$PLUGIN/hooks/test_block_batch_slide_write.py"
 stage "static write check (hook JSON)" "$PY" "$PLUGIN/hooks/test_slide_write_check.py"
 stage "designer stop gate"      "$PY" "$PLUGIN/hooks/test_designer_stop_gate.py"
+stage "designer stop gate: whose slides"   "$PY" "$PLUGIN/hooks/test_own_slides.py"
+stage "audit reports saved by the hook" "$PY" "$PLUGIN/hooks/test_save_report.py"
+stage "model mix: tiers, moves, what ran" "$PY" "$PLUGIN/scripts/test_tiers.py"
 stage "large-template read guard" "$PY" "$PLUGIN/hooks/test_block_large_template_read.py"
 stage "orchestrator lane guard" "$PY" "$PLUGIN/hooks/test_orchestrator_guard.py"
 stage "agent header injection"  "$PY" "$PLUGIN/hooks/test_agent_header.py"
@@ -237,6 +240,7 @@ fi
 stage "no symlinks tracked" bash -c '! git -C "$1" ls-files -s 2>/dev/null | grep "^120000"' _ "$REPO"
 stage "engine helper scripts smoke" "$PY" "$HERE/test_helpers.py"
 stage "telemetry: split messages once, cost by kind and phase" "$PY" "$HERE/telemetry/test_session_stats.py"
+stage "run cost: servers end at acceptance, the motion guide" "$PY" "$HERE/test_run_cost.py"
 stage "engine CLI: contracts the example decks broke" "$PY" "$HERE/test_engine_cli.py"
 # Forge layers: prose (named rules, brief budget), surface rhythm (plan_check), evidence tags,
 # DESIGN.md and site probes, fidelity diff. Local fixtures only; the site probe and the
@@ -260,6 +264,12 @@ stage "trace check: values against the sources" "$PY" "$HERE/test_trace_check.py
 # idea's anchor and swap test (plan_check.py) and the titles-only read (narrative_brief.py).
 stage "fact record: restyle keeps, changes named" "$PY" "$HERE/test_fact_record.py"
 stage "deck idea + titles-only read"     "$PY" "$HERE/test_deck_idea.py"
+# A join between two slides is named on both briefs and marked on both slides (check_joins.py).
+if [[ $FAST -eq 0 ]]; then
+  stage "joins: both briefs, both slides, the deck gate" "$PY" "$HERE/test_joins.py"
+else
+  stage "joins: both briefs, both slides (no browser)" "$PY" "$HERE/test_joins.py" --no-browser
+fi
 stage "story scorecard: holds, order, carries, cuts" "$PY" "$HERE/test_story_score.py"
 stage "deck scorecard: before/after table, packs, history" "$PY" "$HERE/test_deck_scorecard.py"
 # The parts of a drawing (motion_parts.py, 2026-12-19): GROUP FADE, SERIES AT ONCE, AGAINST READING,
@@ -337,6 +347,7 @@ if [[ $FAST -eq 0 ]]; then
   stage "motion harness: pace, overlap, baseline" "$PY" "$HERE/test_motion_harness.py"
   stage "motion: a shape turns to rest, then searches" "$PY" "$HERE/test_motion_turn.py"
   stage "motion: routes on a <line>, icons that spring in" "$PY" "$HERE/test_motion_routes.py"
+  stage "motion: forward again after going back" "$PY" "$HERE/test_motion_back.py"
   # charts a library draws at run time (ECharts, vendored under scripts/testdata/): drawn whole
   # in the static tools, every pack chart draws, and their motion (reader, fingerprint, gestures)
   stage "chart motion: run-time charts, pack charts draw" "$PY" "$HERE/test_echarts_motion.py"

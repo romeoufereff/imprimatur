@@ -51,7 +51,7 @@ fresh agent per role, `sequential` when it cannot), and from then on `imprimatur
 every step, `imprimatur run` runs its mechanical commands, and the gates hold without hooks: the exporters refuse an unreviewed deck
 themselves. An adapter adds an agent's own role definitions and early checks, generated from
 `pipeline.json`: Claude Code, Codex, oh-my-pi and Pi have one, and Codex and oh-my-pi also
-start an MCP server with `doctor`, `next` and `check`. How to install each, and which checks run where:
+start an MCP server with `doctor`, `next`, `check` and `run`. How to install each, and which checks run where:
 [`imprimatur/adapters/README.md`](imprimatur/adapters/README.md).
 
 The default design-system pack ships inside the plugin folder (`imprimatur/design-system/`), so

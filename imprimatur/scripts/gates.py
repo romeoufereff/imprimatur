@@ -56,6 +56,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -177,6 +178,87 @@ def record(deck, gate, ok, **extra):
             _write_json(p, data)
     except Exception as e:  # noqa: BLE001
         print(f"gates: could not record {gate} in {STATE} ({e})", file=sys.stderr)
+
+
+# ── slides whose QA could not run ────────────────────────────────────────────────────────────
+# (1.16.0) hooks/designer_stop_gate.py lets a designer stop when qa.py cannot run (a gate must not
+# trap a role in a loop), so the slide is marked here instead of passing in silence. The mark
+# lives in the engine's record, beside the gates; qa.py takes it off when a run that covers the
+# slide passes. While one is open `imprimatur next` says BLOCKED and the deck, assembly, review and
+# export gates refuse, whatever pass is on record.
+def mark_unchecked(deck, files, why):
+    """Mark slides (paths or names) "not checked". → True when the marks are on disk. Never raises."""
+    try:
+        with _lock(deck):
+            rec = load_record(deck)
+            marks = rec.setdefault("unchecked", {})
+            for f in files:
+                marks[os.path.basename(f)] = {"at": _now(), "why": str(why)[:300]}
+            _write_json(os.path.join(deck, RECORD), rec)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"gates: could not mark slides as not checked in {RECORD} ({e})", file=sys.stderr)
+        return False
+
+
+def clear_unchecked(files):
+    """Take the marks off slides a passing qa.py run covered. Touches nothing (no lock, no
+    write) when none of them is marked."""
+    by_deck = {}
+    for f in files:
+        f = os.path.abspath(f)
+        by_deck.setdefault(os.path.dirname(f), set()).add(os.path.basename(f))
+    for deck, names in by_deck.items():
+        now = load_record(deck)
+        if not names & (set(now.get("unchecked") or {}) | set(now.get("unclear") or {})):
+            continue
+        with _lock(deck):
+            rec = load_record(deck)
+            for key in ("unchecked", "unclear"):
+                left = {k: v for k, v in (rec.get(key) or {}).items() if k not in names}
+                rec.pop(key, None)
+                if left:
+                    rec[key] = left
+            _write_json(os.path.join(deck, RECORD), rec)
+
+
+def unchecked_slides(deck):
+    """{file: {at, why}} for the deck's live slides that carry an open mark."""
+    marks = load_record(deck).get("unchecked") or {}
+    if not marks:
+        return {}
+    live = {os.path.basename(p) for p in deck_slides(deck)}
+    return {f: marks[f] for f in sorted(marks) if f in live}
+
+
+def note_unclear(deck, files):
+    """A designer stopped and it is not clear whether these slides are its own (its prompt named
+    none; hooks/own_slides.py). Not a mark: nothing is held, `imprimatur next` names them until a
+    passing qa.py run covers them."""
+    with _lock(deck):
+        rec = load_record(deck)
+        rec.setdefault("unclear", {}).update({os.path.basename(f): _now() for f in files})
+        _write_json(os.path.join(deck, RECORD), rec)
+
+
+def unclear_note(deck):
+    noted = load_record(deck).get("unclear") or {}
+    names = sorted(set(noted) & {os.path.basename(p) for p in deck_slides(deck)}) if noted else []
+    if not names:
+        return None
+    return (f"not checked when a designer stopped: {', '.join(names)} changed while it ran a shell command, and its "
+            f"prompt named no slides, so whose they are is unclear. Run: python3 {shlex.quote(os.path.join(HERE, 'qa.py'))} "
+            "--files " + " ".join(shlex.quote(os.path.join(deck, n)) for n in names))
+
+
+def unchecked_problems(deck):
+    marks = unchecked_slides(deck)
+    if not marks:
+        return []
+    paths = " ".join(shlex.quote(os.path.join(deck, f)) for f in marks)
+    return [f"not checked: {', '.join(marks)} — qa.py could not run when the designer stopped "
+            f"({next(iter(marks.values())).get('why', '?')}); run qa.py --files {paths} "
+            "(a passing run clears the mark)"]
 
 
 def _now():
@@ -504,7 +586,9 @@ def gate_deck(deck):
     problems, fixes = [], []
     if not rep.get("pass"):
         problems.append(f"qa.py: {rep.get('total_failures')} failure(s) across the deck")
+        problems += [f"{f['check']}: {f['slide']}: {f['text']}" for f in rep.get("joins") or [] if not f.get("waived")]
         fixes.append(f"qa.py --deck-dir {deck} lists them")
+    problems += unchecked_problems(deck)     # a passing run has just cleared them; one still here holds
     amb_problems, warnings = ambition_check(deck)
     if amb_problems:
         problems += amb_problems
@@ -756,6 +840,7 @@ def gate_assembly(deck):
         problems.append(f"deck-metadata.json says {meta.get('slide_count')} slides; {n_live} are live")
     if n_state and n_state != n_live:
         problems.append(f"deck-state.json lists {n_state} slides; {n_live} of them are on disk")
+    problems += unchecked_problems(deck)
     ok = not problems
     record(deck, "assembly", ok, files=files_hash(deck, "assembly"))
     return result("assembly", ok, problems, None if ok else f"assemble_deck.py --deck-dir {deck}")
@@ -847,6 +932,7 @@ def gate_review(deck):
     why = _import("fact_record").gate_status(deck)
     if why:
         problems.append(f"fact record: {why} (fact_record.py --deck-dir {deck} --check)")
+    problems += unchecked_problems(deck)
     ok = not problems
     record(deck, "review", ok)
     return result("review", ok, problems)
@@ -914,6 +1000,7 @@ def export_gate(deck):
             strict.append(f"not every slide is approved: {', '.join(not_ok[:10])}"
                           f"{' …' if len(not_ok) > 10 else ''} — re-check each, then "
                           "log_slide.py --deck-dir <deck> --n <n> --status approved")
+        strict += unchecked_problems(deck)
         ok, why = recorded_current(deck, "deck", state)
         if not ok:
             strict.append(f"whole-deck QA: {why} — run qa.py --deck-dir {deck} "

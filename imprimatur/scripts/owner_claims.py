@@ -19,8 +19,10 @@ chose or confirmed something is a claim. It is backed when it names a slide that
 (or a deck-level waiver exists), or names the structure / skeleton / outline with the skeleton
 approved, or the deck / review with the deck accepted. Anything else is printed UNSUPPORTED and
 the exit code is 1. A sentence that asks, offers or leaves the decision open ("the owner can
-waive", "ask the owner to accept", "not accepted by the owner", "until the owner decides") is
-not a claim. `imprimatur check audits` runs this on the reports saved in the deck folder.
+waive", "ask the owner to accept", "not accepted by the owner", "until the owner decides"), says
+the decision is still to be made ("Owner decides: add a waiver, or …") or denies one ("nothing in
+the folder shows the owner approved it") is not a claim. `imprimatur check audits` runs this on the reports saved in the deck
+folder.
 
 A pack's own vocabulary is not a decision: the house pack names its accent role the decision
 colour (`diagram.decisionRole`), so "owner purple matches the locked decision colour" (a risk
@@ -54,6 +56,10 @@ OPEN_WORDS = {"can", "could", "may", "might", "should", "would", "must", "will",
               "to", "ask", "asks", "asked", "asking", "whether", "if", "until", "unless", "pending", "awaiting",
               "await", "not", "never", "no", "without", "nobody", "none", "for", "let", "lets", "yet", "once",
               "when", "before", "isn't", "wasn't", "hasn't", "hadn't", "didn't", "doesn't", "won't", "cannot"}
+# "Owner decides: …": the decision is still to be made ("Owner accepts this" is a claim)
+STILL_OPEN_RE = re.compile(rf"\b{WHO}\s+decides?\b(?!\s+(?:to|that|on|against|in)\b)", re.I)
+# "Nothing in the folder shows the owner approved it": the clause denies what it goes on to name
+DENIED_RE = re.compile(r"^\W*(?:nothing|no|nobody|none|neither)\b[^,;:]*?\b(?:shows?|says?|records?|states?|proves?)\b[^,;:]*$", re.I)
 SLIDE_RES = [re.compile(r"\bslides?\s*#?\s*(\d{1,2})\b", re.I), re.compile(r"\b(\d{2})-[a-z0-9][\w-]*(?:\.html)?\b", re.I),
              re.compile(r"\bS(\d{1,2})\b")]
 STRUCTURE_RE = re.compile(r"\b(?:skeleton|structure|outline|storyline|story ?line|narrative arc|slide order)\b", re.I)
@@ -136,6 +142,10 @@ def is_claim(sentence, terms=()):
             if not verbs:
                 continue
             v = verbs[-1] if rx is not CLAIM_RES[1] else verbs[0]
+            if DENIED_RE.match(sentence[:v.start()]):
+                continue
+            if STILL_OPEN_RE.match(sentence, m.start()):
+                continue
             lead = re.split(r"[;:,()\u2014\u2013]", sentence[max(0, v.start() - 48):v.start()])[-1]   # this clause only
             before = re.findall(r"[\w']+", lead)[-4:]
             if not any(w.lower() in OPEN_WORDS for w in before):
