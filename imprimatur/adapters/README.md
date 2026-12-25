@@ -21,6 +21,12 @@ it asks the agent's model one question and returns the answer with the tokens it
 Claude Code's has it; `imprimatur next --set-flow daily` is refused elsewhere, unless
 `IMPRIMATUR_ONE_CALL` names a command that does the same. Both flows have been run live in Claude Code only.
 
+**The lean start.** `imprimatur start` opens a session with only what a deck uses, through the
+adapter's `start.py`: `session(engine, extra, environ)` returns the command, its environment and a line on what is
+left out. Today only Claude Code's has one; for the others `INSTALL.md` § 6 says how to do it by hand.
+Keep what decides how the agent may act and how it reaches its model, and put no value of the user's
+environment on the command line.
+
 `scripts/build_adapters.py` writes every generated file from `pipeline.json`, the briefs and
 these folders; `--check` (in validate_all) fails when a generated file is stale. Never edit a
 generated file by hand.

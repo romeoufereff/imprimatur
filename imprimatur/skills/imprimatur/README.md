@@ -217,8 +217,8 @@ pipeline runs its role briefs one after another, gated by the engine.
 
 **Run lean.** A deck session re-reads on every turn whatever it loaded at the start: other
 servers, other plugins, the skill listing. Measured, deck sessions started at 70–94 K tokens of
-which imprimatur was 6–7 K. Start deck sessions with only what a deck uses (`INSTALL.md` § 6
-gives the commands per agent); `imprimatur doctor` warns when this session's first turn was
+which imprimatur was 6–7 K. Start deck sessions with only what a deck uses: `imprimatur start <folder>`
+where the agent's adapter has a `start.py`, by hand elsewhere (`INSTALL.md` § 6); `imprimatur doctor` warns when this session's first turn was
 over 40 K, where it can find the session log.
 
 ## Dependencies

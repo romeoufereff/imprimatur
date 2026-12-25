@@ -26,7 +26,7 @@ def problems_in_contract(d):
     cast, bad = d.get("cast") or {}, []
     if not isinstance(cast, dict):
         return ['cast is {"<name>": [slide numbers]}, or left out']
-    known = {s.get("n") for s in d.get("slides") or []}
+    known = [s.get("n") for s in d.get("slides") or []]
     if len(cast) > MOST:
         bad.append(f"cast: {len(cast)} things (at most {MOST}): only what has a shape of its own and stands on two slides or more")
     for name, on in cast.items():

@@ -95,7 +95,8 @@ After the release you draw each one once, in `cast.md`:
   Everything else is `script`: parts that grow, draw or appear need no agent.
 - `carry`: two or three pairs of neighbours share one element that travels through the cut:
   `{"id", "from": n|null, "to": n|null, "box": [left, top, width, height], "look": "<fill, words, type step>"}`,
-  written on both slides, with the same look. It has to make sense on both: a
+  written on both slides, with the same look. One object per slide, never a list; `from` and `to` are the neighbours it comes
+  from and goes to (null where there is none), so one element may cross three slides. It has to make sense on both: a
   stranger to the first slide can say what it is there, and it does not take the look from that slide's own point. If it only
   gets its meaning on the next slide, do not carry it. Anything with words keeps its size. Give the exact boxes: this is
   the one thing builders cannot agree on by themselves.

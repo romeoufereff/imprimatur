@@ -186,17 +186,29 @@ no change to the deck: the pipeline needs its own skills, roles and hooks, a she
 where it can find the session log (Claude Code with a session id, or
 `IMPRIMATUR_SESSION_LOG=<transcript.jsonl>`), and warns above 40 K.
 
-**Claude Code.** Start deck sessions with no MCP servers and only this plugin:
+This cannot be done from inside a session: what it loaded stays, and a plugin cannot unload any of
+it. It has to be started lean.
+
+**Claude Code.** In a terminal:
 
 ```bash
-claude --strict-mcp-config --mcp-config '{"mcpServers":{}}'      # no MCP server but those listed (none)
+imprimatur/bin/imprimatur start ~/decks/q3                    # the folder is made when it is not there
+imprimatur/bin/imprimatur start ~/decks/q3 -- --continue      # take up the last session there
 ```
 
-Turn off the plugins a deck never uses for the deck's workspace (`/plugin` → disable), or keep
-a separate profile for decks with only imprimatur installed:
-`CLAUDE_CONFIG_DIR=~/.claude-decks claude` (log in once there, then install the plugin as in §2).
-Personal skills in `~/.claude/skills` are listed on every turn too; the separate profile drops
-them. `/context` shows what the session carries.
+| Started how (one machine, Opus 5.6, 2026-12) | Tokens before any work |
+|---|---|
+| The desktop app, with everything connected | about 90 000 |
+| `claude` in a terminal | about 49 000 |
+| `imprimatur start` | about 23 000 |
+
+It leaves out your MCP servers, other plugins, personal hooks, skills, agents, CLAUDE.md and the
+notes Claude keeps of earlier sessions, and the built-in tools no step uses (web search among them). If one of your own hooks guards something,
+it does not guard this session. It keeps your login, your permissions, model and other settings, and
+the pack you set; `--pack P` takes another. `--print` shows the command and starts nothing. You work
+in the terminal, so the desktop app's side panes are not there; the deck, its preview and the review
+page open in the browser as always. Put `imprimatur/bin` on your PATH, or link the command into a
+folder that is, and it is `imprimatur start`.
 
 **Codex.** MCP servers come from `~/.codex/config.toml` (`[mcp_servers.*]`). Keep a home for
 decks with only the imprimatur plugin and its MCP server: `CODEX_HOME=~/.codex-decks codex`.

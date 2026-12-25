@@ -245,6 +245,7 @@ stage "no symlinks tracked" bash -c '! git -C "$1" ls-files -s 2>/dev/null | gre
 stage "engine helper scripts smoke" "$PY" "$HERE/test_helpers.py"
 stage "telemetry: split messages once, cost by kind and phase" "$PY" "$HERE/telemetry/test_session_stats.py"
 stage "run cost: servers end at acceptance, the motion guide" "$PY" "$HERE/test_run_cost.py"
+stage "lean start: only what a deck uses, the user's own settings kept" "$PY" "$PLUGIN/adapters/claude/test_start.py"
 stage "daily run: one call per answer, what an agent costs" "$PY" "$HERE/test_quick.py"
 stage "engine CLI: contracts the example decks broke" "$PY" "$HERE/test_engine_cli.py"
 # Forge layers: prose (named rules, brief budget), surface rhythm (plan_check), evidence tags,

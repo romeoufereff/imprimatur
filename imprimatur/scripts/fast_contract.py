@@ -220,8 +220,49 @@ def _figures(text):
     return {f.replace(",", "").rstrip(".") for f in FIGURE_RE.findall(text)}
 
 
+def _shape(d):
+    """Fields that are not the kind of thing the checks and compile_files() read. Named here, once, so that a
+    contract written in another shape gets a sentence and not a crash."""
+    if not isinstance(d, dict):
+        return [f"{CONTRACT} is one object: {{\"motif\": …, \"slides\": […]}}"]
+    bad = [f"{k} is {what}" for k, kind, what in (("slides", list, "a list of objects, one per slide"), ("counts", dict, 'an object: {"six data products": ["…"]}'),
+                                                    ("open", list, "a list of questions")) if d.get(k) and not isinstance(d[k], kind)]
+    if isinstance(d.get("counts"), dict):
+        bad += [f'counts "{k}" is a list of names, or "not named in the sources"' for k, v in d["counts"].items() if not isinstance(v, (str, list))]
+    for i, s in enumerate(d["slides"] if isinstance(d.get("slides"), list) else [], 1):
+        w = f"slide {i}: "
+        if not isinstance(s, dict):
+            bad.append(w + "is an object")
+            continue
+        if type(s.get("n")) is not int:
+            bad.append(w + "n is its number, written as a number")
+        bad += [w + f"{k} is a text" for k in ("slug", "template", "title", "eye", "concept", "point", "recipe") if s.get(k) and not isinstance(s[k], str)]
+        bad += [w + f"{k} is a list" for k in ("copy", "beats", "aloud") if s.get(k) and not isinstance(s[k], list)]
+        if isinstance(s.get("beats"), list) and not all(isinstance(b, str) for b in s["beats"]):
+            bad.append(w + "every beat is a text")
+        for k in ("carry", "join", "echo"):
+            c = s.get(k)
+            if not c:
+                continue
+            if isinstance(c, list):
+                bad.append(w + f"{k} is one object or null, not a list: a slide shares one element. The same one may arrive and go on "
+                               "(from and to both set); of two different ones keep the one that carries the story")
+            elif not isinstance(c, dict):
+                bad.append(w + f"{k} is one object or null")
+            else:
+                if not isinstance(c.get("id"), str) or not c["id"]:
+                    bad.append(w + f"{k} needs its id, a text")
+                bad += [w + f"{k}: {side} is the neighbour's number, or null" for side in ("from", "to") if c.get(side) is not None and type(c[side]) is not int]
+                if c.get("box") and not isinstance(c["box"], list):
+                    bad.append(w + f"{k}: box is [left, top, width, height]")
+    return bad
+
+
 def problems(d, deck, templates=None):
     """What the author must fix before anyone builds."""
+    shape = _shape(d)
+    if shape:
+        return shape                                       # the rest reads these fields: checked once they can be read
     bad, S = [], d.get("slides") or []
     if not S:
         return ["no slides"]

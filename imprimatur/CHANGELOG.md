@@ -2,6 +2,13 @@
 
 One line per change, newest version first. Release notes before 1.6.1 live in the git log.
 
+## 1.17.1
+
+A deck session can start light, and the fast flow answers a wrongly written contract with a sentence.
+
+- `imprimatur start <folder>` (scripts/start.py) opens a deck session that carries only what a deck uses. What a session loads is fixed when it starts and is read again on every turn; a plugin cannot take it back, so it has to be chosen at the start. On one machine a deck session began at about 90 K tokens in the desktop app, 49 K in a plain terminal session, and begins at 23 K this way. It leaves out other servers, plugins, personal hooks, skills, CLAUDE.md and memory notes, and the built-in tools no step uses; it keeps the login, permissions, model and the pack that is set. The adapter's `start.py` says how; today Claude Code's has one. `imprimatur doctor` names the command when a session is heavy.
+- Fast flow: a contract written in another shape than asked is answered with a sentence, not a crash. A middle slide that received one shared element and passed on another wrote its `carry` as a list of two, and `imprimatur fast release` stopped with a traceback. The check now names every field that is not the kind of thing the rest reads, and the author's instructions say it: one shared element per slide, which may cross three.
+
 ## 1.17.0
 
 Two quicker ways to build a deck, beside the standard one. The fast flow builds every slide at once, one builder and one critic per slide; the daily flow is one command with single model calls and no agents. Also: motion comes from labels the designer puts on a drawing, one command runs every check of a slide, and many checks at once no longer overload the computer. The standard flow stays the default, and no check was loosened.

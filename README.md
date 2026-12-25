@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.17.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.17.1, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -127,7 +127,7 @@ It ends with the acceptance test, and that is the line to read:
 ACCEPTED.
 ```
 
-Then ask for a deck. The browsers are not optional: the checks measure a real rendered page, Chromium for layout and PDF, WebKit for the review renders because it catches SVG and gradient bugs Chromium tolerates. [INSTALL.md](INSTALL.md) has the long version, a virtualenv recommendation and the troubleshooting list.
+Then ask for a deck. In a terminal, `imprimatur/bin/imprimatur start ~/decks/q3` opens a session that carries only what a deck uses: about 23,000 tokens before any work, against 49,000 for a plain one on the same machine and 90,000 in the desktop app, read again on every turn ([INSTALL § 6](INSTALL.md#6--run-lean)). The browsers are not optional: the checks measure a real rendered page, Chromium for layout and PDF, WebKit for the review renders because it catches SVG and gradient bugs Chromium tolerates. [INSTALL.md](INSTALL.md) has the long version, a virtualenv recommendation and the troubleshooting list.
 
 ## An example deck
 

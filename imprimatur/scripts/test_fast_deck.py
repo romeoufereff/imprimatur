@@ -162,7 +162,25 @@ CASES = [
     ("a cast on a slide there is not", lambda d: d.update(cast={"trailer": [2, 9]}), "two or more slides"),
     ("a cast of five", lambda d: d.update(cast={k: [1, 2] for k in "abcde"}), "at most 4"),
     ("a slide with no eye", lambda d: d["slides"][0].update(eye=""), "missing eye"),
+    # shapes an author may write: a sentence for each, never a crash (2026-12-25: a middle slide with a list of two carries)
+    ("a list of carries", lambda d: d["slides"][1].update(carry=[d["slides"][1]["carry"], {"id": "month", "from": None, "to": 3, "box": [0, 0, 9, 9]}]), "slide 2: carry is one object or null, not a list"),
+    ("a list of carries on the neighbour", lambda d: d["slides"][2].update(carry=[d["slides"][2]["carry"]]), "slide 3: carry is one object or null, not a list"),
+    ("a join that is a text", lambda d: d["slides"][0].update(join="the trailer"), "slide 1: join is one object or null"),
+    ("a carry to a file, not a number", lambda d: d["slides"][1]["carry"].update(to="03"), "to is the neighbour's number"),
+    ("a carry without an id on either side", lambda d: [d["slides"][i]["carry"].pop("id") for i in (1, 2)], "carry needs its id"),
+    ("an echo without an id", lambda d: d["slides"][0].update(echo={"box": [0, 0, 9, 9]}), "echo needs its id"),
+    ("a box that is a text", lambda d: d["slides"][1]["carry"].update(box="100 500 800 200"), "box is [left"),
+    ("beats in one text", lambda d: d["slides"][2].update(beats="draw"), "beats is a list"),
+    ("beats that are objects", lambda d: d["slides"][2].update(beats=[{"a": 1}, {"b": 2}]), "every beat is a text"),
+    ("a number written as a text", lambda d: d["slides"][2].update(n="3"), "written as a number"),
+    ("slides as an object", lambda d: d.update(slides={"1": {}}), "slides is a list"),
+    ("a slide that is a text", lambda d: d["slides"].append("the end"), "slide 5: is an object"),
+    ("counts in a list", lambda d: d.update(counts=["three alarms"]), "counts is an object"),
+    ("a cast of lists", lambda d: d.update(cast={"trailer": [[1], [2]]}), "two or more slides"),
 ]
+check("a contract that is a list: a sentence, not a crash", "is one object" in fc.problems([CONTRACT], base, T)[0])
+check("one element across three slides holds", broken(lambda d: [d["slides"][2]["carry"].update(to=4), d["slides"][3].update(
+    carry={"id": "trailer", "from": 3, "to": None, "box": [100, 500, 800, 200], "look": "grey box"})]) == [])
 for name, change, said in CASES:
     got = broken(change)
     check(f"refused: {name}", any(said in x for x in got), got)

@@ -292,7 +292,7 @@ def check_context(rep):
     if n > LEAN_FIRST_TURN:
         rep.add("context", WARN, f"this session's first turn carried {n // 1000} K tokens of context; "
                 f"imprimatur's own share is about 6–7 K, and the rest is re-read on every turn of a deck run",
-                "start deck sessions lean: INSTALL.md § Run lean (only the servers and plugins a deck uses)")
+                "start deck sessions with `imprimatur start <folder>`; INSTALL.md § Run lean says what it leaves out, and how other agents do it")
     else:
         rep.add("context", OK, f"first turn {n // 1000} K tokens of context (lean)")
 

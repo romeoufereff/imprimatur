@@ -2,6 +2,7 @@
 """imprimatur — the engine's command line, the same in every agent.
 
     imprimatur doctor [--deck-dir D] [--json]   is this install ready; which pack is in force
+    imprimatur start [DIR] [--pack P] [-- …]    a session for a deck with only what a deck uses
     imprimatur next --deck-dir D [--json]       the step that is due, who does it, how, and
                                                 the check to run after it
     imprimatur run [STEP] --deck-dir D          a step's mechanical commands in order (pipeline.json
@@ -29,7 +30,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-COMMANDS = {"doctor": ("doctor", "main"), "check": ("gates", "main"),
+COMMANDS = {"doctor": ("doctor", "main"), "start": ("start", "main"), "check": ("gates", "main"),
             "next": ("process", "main"), "models": ("tiers", "main"), "blind": ("run_cmd", "blind_main"),
             "run": ("run_cmd", "run_main"), "export": ("export_cmd", "main")}
 
