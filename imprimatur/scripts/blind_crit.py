@@ -301,17 +301,15 @@ def cmd_render(args):
     for old in pngs_in(out):
         os.remove(old)
     from PIL import Image
-    from playwright.sync_api import sync_playwright
+    from check_browser import open_browser
+    from page_ready import goto_ready
     renders = []
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
+    with open_browser() as browser:
         page = browser.new_page(viewport={"width": cw, "height": ch})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for name in slides:
             path = os.path.join(deck, name)
-            page.goto("file://" + path, wait_until="networkidle")
-            page.evaluate("document.fonts.ready || Promise.resolve()")
-            page.wait_for_timeout(400)
+            goto_ready(page, "file://" + path)     # load, then the styles, fonts, images and charts are in
             page.evaluate(FREEZE_JS, FREEZE_CSS)
             png = os.path.join(out, os.path.splitext(name)[0] + ".png")
             target = page.locator("#slide")
@@ -324,7 +322,6 @@ def cmd_render(args):
                 im.resize((round(im.width * args.scale), round(im.height * args.scale)),
                           Image.LANCZOS).save(png)
             renders.append({"file": name, "png": os.path.basename(png), "src_sha": _sha(path)})
-        browser.close()
     manifest = {"round": args.round, "at": _dt.datetime.now().isoformat(timespec="seconds"),
                 "canvas": [cw, ch], "scale": args.scale, "renders": renders}
     json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"), indent=1)

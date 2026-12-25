@@ -22,8 +22,12 @@ See `evals/README.md` for what each tier grades and what it deliberately does no
 
 ## Overview
 
-We have 8 required sub-skills (plus the optional svg-reconstruct and pptx-export
-specialists) working together to create complete decks. This guide walks you through testing the full 10-phase pipeline with realistic scenarios. The scenarios below use the pack that ships in this repository; running them against a different pack (via `DECK_DESIGN_SYSTEM`) is itself a useful test — the workflow, gates and outputs should be identical, only the flavor should change.
+The orchestrator, its role briefs (`roles/`) and six more skills work together to create complete decks. This guide walks you through testing the full 10-phase pipeline with realistic scenarios. The scenarios below use the pack that ships in this repository; running them against a different pack (via `DECK_DESIGN_SYSTEM`) is itself a useful test — the workflow, gates and outputs should be identical, only the flavor should change.
+
+---
+
+The steps and the checklist below follow the **standard flow**. For a deck built by the fast or the
+daily flow, § The other two flows says what to look at instead of steps 3 to 6.
 
 ---
 
@@ -248,6 +252,9 @@ report over 4 KB. Do not re-open the caveman question without a new measurement.
 │  └─ Does it lock template + accent per slide into design-decisions.md before any designer?
 │  └─ Does plan_check.py PASS before the spawn? Are stale NN-*.html archived?
 │
+├─ Step 4art: Invoke art-director
+│  └─ Does art-direction.md hold one visual system and a concept per slide, and `run 4art` PASS?
+│
 ├─ Step 4b: Invoke deck-designer — one agent per ≤ 3-slide chunk (a visual slide alone), ALL in the same turn
 │  └─ Per slide: new_slide.py → 2–6 Edits → log_slide.py? No Read of a template .html?
 │  └─ Is a STATIC PASS/FAIL line visible after every slide write, and a FAIL fixed before
@@ -256,11 +263,12 @@ report over 4 KB. Do not re-open the caveman question without a new measurement.
 │  └─ Report = log_slide.py --summary + escalations (no per-slide prose)?
 │  └─ Orchestrator verified from files (--summary + state-vs-disk + whole-deck qa.py)?
 │
-├─ Step 5: Invoke brand-audit AND design-crit in the same turn (parallel, read-only)
+├─ Step 5: Invoke brand-audit, design-crit AND blind-crit in the same turn (parallel, read-only)
 │  └─ brand-audit: one qa.py --deck-dir --json run, then the judgment rows (logo, eyebrow,
 │     acronyms, gradient contrast) + any named content check; one table ≤ 40 lines?
 │  └─ design-crit: slide_body.py reads, ≤ 3 lines per slide, deck-level verdict from
 │     plan_check.py + named tells; no "what works" prose?
+│  └─ blind-crit: opened the renders only, no brief, no HTML?
 │
 ├─ Step 6: Orchestrator REVISION — one merged batch
 │  └─ Brand FAILs + accepted crit findings routed as one fix list (≤ 3 fixes per spawn)?
@@ -281,14 +289,35 @@ report over 4 KB. Do not re-open the caveman question without a new measurement.
 │  └─ Does the loop continue until zero open annotations + explicit user acceptance?
 │
 ├─ Step 10: Export (only when review-clean)
-│  └─ Does the orchestrator ASK the user: PDF, PPTX, or both (with a recommendation)?
+│  └─ Does the orchestrator ASK the user: PDF, PPTX, HTML, or several (with a recommendation)?
 │  └─ PDF: batch_convert.py with --glob "[0-9]*.html" (element screenshots, never page.pdf)?
 │  └─ PPTX: html2pptx.py; native shape groups for SVGs; verification checklist run?
+│  └─ HTML: export_html.py; verify_html_export.py PASS with the network blocked?
 │  └─ Filenames Title-YYYY-MM-DD.(pdf|pptx); page/slide count matches slide_count?
 │  └─ Artifacts recorded in deck-metadata.json → exports?
 │
 └─ DONE: Verify all acceptance criteria
 ```
+
+### The other two flows
+
+Steps 1, 2 and 7 to 10 are as above. In both, `approved-story.md` holds what the user approved.
+
+**Fast flow** (`--set-flow fast`, `references/fast-flow.md`)
+- `deck-contract`, and one `slide-builder` and one `slide-crit` per slide, all spawned in the same turn?
+- Every `ASK THE OWNER` and `SPOKEN, NOT SHOWN` line put to the user word for word?
+- The link to `imprimatur fast watch` given at half of the slides, and again at all?
+- The orchestrator opened no slide, picture or packet?
+- `imprimatur run 4f` PASS; `brand-audit` and `blind-crit` on the whole deck, no `design-crit`?
+- Repairs by `imprimatur fast revise`, one fresh builder per slide, in one message?
+
+**Daily flow** (`--set-flow daily`, `references/daily-flow.md`)
+- `imprimatur run 4d` in the background, no agent started, the question about models left out?
+- The cost line, the `ASK THE OWNER` lines and the slides under `LOOK YOURSELF AT` passed on?
+- A slide the critic did not pass in its last version shown to the user, not logged `approved`?
+- No motion critic; the motion checks and the export door as in every flow?
+
+The scripted tests of the flows are `test_next.py`, `test_fast_deck.py` and `test_quick.py`.
 
 ---
 
@@ -377,7 +406,7 @@ DESIGN PHASE (one agent per ≤ 3-slide chunk (a visual slide alone), all chunks
 [ ] Report = log_slide.py --summary + escalations; designer does NOT self-critique
 [ ] Orchestrator verified from files: --summary, state-vs-disk diff, whole-deck qa.py --json
 
-AUDIT PHASE (brand-audit ∥ design-crit, spawned together, read-only)
+AUDIT PHASE (brand-audit ∥ design-crit ∥ blind-crit, spawned together, read-only)
 [ ] brand-audit: qa.py --deck-dir --json once (FAILs = audit FAILs); judgment rows checked;
     one table ≤ 40 lines with line numbers and exact fixes
 [ ] design-crit: slide_body.py reads; ≤ 3 lines per slide; deck-level verdict from
@@ -402,10 +431,11 @@ REVIEW PHASE (the gate)
 [ ] User explicitly accepts before export
 
 EXPORT PHASE
-[ ] User asked to choose the format: PDF, PPTX, or both (orchestrator recommends per use)
+[ ] User asked to choose the format: PDF, PPTX, HTML, or several (orchestrator recommends per use)
 [ ] PDF (if chosen): --glob "[0-9]*.html" element screenshots (not page.pdf); verify_pdf_export.py PASS (count, size, blank, page = slide)
 [ ] PPTX (if chosen): html2pptx.py; SVGs as native shape groups; pptx-export verification checklist; user opened it in PowerPoint
-[ ] Filenames follow Title-YYYY-MM-DD.(pdf|pptx); artifacts recorded in deck-metadata.json → exports
+[ ] HTML (if chosen): one offline file; verify_html_export.py PASS
+[ ] Filenames follow Title-YYYY-MM-DD.(pdf|pptx|html); artifacts recorded in deck-metadata.json → exports
 
 VERIFICATION
 [ ] All acceptance criteria met

@@ -196,6 +196,56 @@ def streamed(tmp, pack):
           and not any("brand-audit" in o for o in r["step"]["outputs"]), r)
 
 
+def daily(tmp, pack):
+    """The daily flow: one command between the approval and the assembly; no audit, no critic of the motion, every gate."""
+    d = os.path.join(tmp, "daily")
+    os.makedirs(d)
+    nxt(d, "--set-runner", "sequential")
+    import process
+    os_env, os.environ["IMPRIMATUR_ONE_CALL"] = dict(os.environ), "x"
+    try:
+        own = process.answers_one_call()
+        here, process.adapter_here = process.adapter_here, lambda: {"_folder": "pi"}
+        os.environ.pop("IMPRIMATUR_ONE_CALL")
+        other = process.answers_one_call()
+        process.adapter_here = lambda: {"_folder": "claude"}
+        ours = process.answers_one_call()
+    finally:
+        process.adapter_here = here
+        os.environ.clear()
+        os.environ.update(os_env)
+    check("daily: only where the agent can answer a single question, or a runner is named", (own, other, ours) == (True, False, True), (own, other, ours))
+    write(d, "deck-brief.md")
+    write(d, "design-decisions.md")
+    state(d, motion={"enabled": True}, flow="daily", design_system=pack)
+    nxt(d, "--record", "skeleton-approved")
+    check("daily: the approval needs the story as approved", sid(nxt(d)) == "2", nxt(d))
+    write(d, "approved-story.md")
+    r = nxt(d)
+    check("daily: then one step builds the deck, by the session itself, sequential or not",
+          sid(r) == "4d" and r["step"]["roles"] == ["orchestrator"] and "run 4d" in r["step"]["check"] and "background" in r["step"]["note"], r)
+    state(d, slides=[{"n": i, "file": f"{i:02d}-s{i}.html", "status": s, "template": "13-bar-chart", "visual": "chart"} for i, s in ((1, "approved"), (2, "written"))])
+    for n in (1, 2):
+        write(d, f"{n:02d}-s{n}.html", "<div></div>")
+    write(d, "art-direction.md")
+    gates.record(d, "ambition", True)
+    gates.record(d, "deck", False)
+    r = nxt(d)
+    check("daily: a failed deck check holds it there and is named", sid(r) == "4d" and "check deck" in (r["step"]["failed"] or ""), r)
+    gates.record(d, "deck", True)
+    gates.record(d, "ambition", False)
+    check("daily: so does the ambition measure", sid(nxt(d)) == "4d", nxt(d))
+    gates.record(d, "ambition", True)
+    r = nxt(d)
+    check("daily: no audits, no revision round, no session boundary: assembly is next", sid(r) == "7" and not r.get("boundary"), r)
+    gates.record(d, "assembly", True)
+    r = nxt(d)
+    check("daily: the motion gate stands; no motion director is asked for", sid(r) == "7b" and r["step"]["roles"] == ["orchestrator"], r)
+    by = {s["id"]: s for s in (f() for f, _ in process.steps(process.Deck(d)))}
+    check("daily: the walk, and no motion critic", list(by) == ["1", "2", "4d", "7", "7b", "8", "9", "10"] and by["8"]["roles"] == ["orchestrator"], list(by))
+    check("daily: the review names the slides no critic has passed", "slide(s) 2 first" in by["9"]["note"] and "explicit word" in by["9"]["note"], by["9"]["note"])
+
+
 def main():
     import ds_config
     pack = ds_config.find_root()
@@ -340,7 +390,32 @@ def main():
         dd = type("D", (), {"path": m, "slides": []})()
         check("thesis rows: only the per-slide table counts, `| 01 |` is slide 1",
               process._thesis_rows(dd) == {1, 3}, process._thesis_rows(dd))
+        # labels: a slide whose parts the designer marked has a script-made scene; the director gets
+        # the slides nobody labelled and those the thesis names on `Moves:`
         os.remove(os.path.join(m, "motion-thesis.md"))
+        plain = {i: open(os.path.join(m, f"{i:02d}-s{i}.html")).read() for i in (2, 3)}
+        write(m, "02-s2.html", '<html><i data-part="bar-1" data-beat="1"></i></html>')
+        gates.record_pass(m, "deck", True)
+        r = nxt(m)
+        check("labels: a labelled chart is not the director's, an unlabelled process slide still is",
+              "motion-director" in r["step"]["roles"] and "[3]" in (r["step"]["note"] or ""), r["step"].get("note"))
+        write(m, "03-s3.html", '<html><i data-part="step-1" data-beat="1"></i></html>')
+        gates.record_pass(m, "deck", True)
+        r = nxt(m)
+        check("labels: every visual slide labelled and nothing that moves: no motion director",
+              sid(r) == "7b" and "motion-director" not in r["step"]["roles"], r["step"].get("roles"))
+        write(m, "motion-thesis.md", "Moves:      2 — the load jumps the queue, from 4 to 1; slide 03 — the needle swings\n")
+        r = nxt(m)
+        check("labels: the slides on the thesis's `Moves:` line are the director's though they are labelled",
+              "[2, 3]" in (r["step"]["note"] or "") and "from its labels" in (r["step"]["note"] or ""), r["step"].get("note"))
+        write(m, "motion-thesis.md", "Moves: none — 3 slides, nothing travels\n")
+        r = nxt(m)
+        check("labels: `Moves: none` names no slide, whatever numbers its reason holds",
+              "motion-director" not in r["step"]["roles"], r["step"].get("note"))
+        os.remove(os.path.join(m, "motion-thesis.md"))
+        for i, html in plain.items():
+            write(m, f"{i:02d}-s{i}.html", html)
+        gates.record_pass(m, "deck", True)
         gates.record_pass(m, "motion", True)
         check("a slide-harness pass alone does not pass 7b: the cut run and the determinism run are part of the gate",
               sid(nxt(m)) == "7b")
@@ -450,6 +525,7 @@ def main():
 
         boundaries(tmp, pack)
         streamed(tmp, pack)
+        daily(tmp, pack)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

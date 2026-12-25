@@ -97,8 +97,18 @@ def resolve_targets(args):
         names = sorted(known & set(on_disk)) if known else on_disk
         targets = [os.path.join(deck_dir, n) for n in names]
         if args.files:
-            wanted = set(args.files)
-            targets = [t for t in targets if os.path.basename(t) in wanted or t in wanted]
+            # A slide named here is checked, on the deck's slide list or not, and one that is not there is an
+            # error: until 2026-12-23 a relative path (`--files deck/03-x.html`) or a slide not logged yet
+            # matched nothing, and the run said "nothing to check" with exit 0 — a pass over no slide at all.
+            here = {os.path.realpath(os.path.join(deck_dir, n)): os.path.join(deck_dir, n) for n in on_disk}
+            targets, wrong = [], []
+            for f in args.files:
+                hit = next((here[p] for p in (os.path.realpath(os.path.join(deck_dir, f)), os.path.realpath(f)) if p in here), None)
+                (targets if hit else wrong).append(hit or f)
+            if wrong:
+                print(f"error: no such slide in {deck_dir}: {', '.join(wrong)}", file=sys.stderr)
+                sys.exit(2)
+            targets = sorted(set(targets))
         return targets, deck_dir
 
     if args.files:

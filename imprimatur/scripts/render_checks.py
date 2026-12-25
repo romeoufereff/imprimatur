@@ -97,6 +97,7 @@ import check_overflow  # noqa: E402
 import check_paint  # noqa: E402
 import check_logo  # noqa: E402
 import check_cobrand  # noqa: E402
+import check_browser  # noqa: E402  (a slot and a browser for the run)
 import cobrand  # noqa: E402
 import check_gradient  # noqa: E402
 import check_motion  # noqa: E402
@@ -228,20 +229,31 @@ def _load_cache(deck_dir):
         return {}
 
 
-def _save_cache(deck_dir, cache):
-    if not deck_dir:
+def _save_cache(deck_dir, new):
+    """Add this run's entries to the deck's cache. Several runs of one deck work at once (a builder per
+    slide): the file is read again under a lock and replaced whole, so none drops another's results
+    and no reader ever meets half a file."""
+    if not deck_dir or not new:
         return
     p = os.path.join(deck_dir, CACHE_NAME)
+    lock = result_cache.lock(os.path.join(deck_dir, result_cache.CACHE_DIR, "qa"))
     try:
+        cache = {k: v for k, v in _load_cache(deck_dir).items() if k not in new}
+        cache.update(new)
         # keep the file bounded: drop entries for hashes no longer on disk is overkill;
         # simply cap the number of entries
         if len(cache) > 400:
             for k in list(cache)[: len(cache) - 400]:
                 del cache[k]
-        with open(p, "w", encoding="utf-8") as f:
+        tmp = f"{p}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             jsonlib.dump(cache, f, indent=0)
+        os.replace(tmp, p)
     except OSError:
         pass
+    finally:
+        if lock:
+            lock.close()
 
 
 # ── the checks ───────────────────────────────────────────────────────────────
@@ -326,8 +338,14 @@ def _check_static(page, path, ds, visuals, deck_dir, count_contrast, do_collisio
         grad = check_gradient.analyze_page(page)
     except Exception as e:  # never let the sampler take the whole run down
         grad = [{"unsampled": True, "reason": f"sampler error: {e}", "fail": False}]
+    # words on a filled SVG shape: a plain ground the computed check cannot read, so these rows are
+    # contrast failures like the ones above and count in every run
+    on_shape = [g for g in grad if g.get("on_shape") and g.get("fail")]
+    entry["contrast_fails"] += [{"tag": g["tag"], "text": g["text"], "ratio": g["ratio_worst"], "need": g["need"],
+                                 "fontSize": g.get("fontSize"), "fontWeight": g.get("fontWeight"), "on_shape": True} for g in on_shape]
+    failures += len(on_shape)
     entry["gradient_contrast"] = grad
-    entry["gradient_contrast_fails"] = sum(1 for g in grad if g.get("fail"))
+    entry["gradient_contrast_fails"] = sum(1 for g in grad if g.get("fail") and not g.get("on_shape"))
     # Every sampled FAIL counts toward the slide verdict under the same scoping as
     # computed contrast (count_contrast: the whole-deck run, or --contrast). Until
     # 2026-10-06 only the flat-background SVG rows below were counted and the rest
@@ -461,7 +479,7 @@ def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=
             + logo_sha
     cache = _load_cache(deck_dir) if use_cache else {}
     results, total_failures = {}, 0
-    pending = []
+    pending, fresh = [], {}
     for path in paths:
         name = os.path.basename(path)
         visual = visuals.get(name)
@@ -479,9 +497,7 @@ def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=
             results[name] = None  # placeholder keeps input order
 
     if pending:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            browser = p.chromium.launch()
+        with check_browser.open_browser() as browser:
             page = browser.new_page(viewport={"width": cw, "height": ch})
             still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
             for path, skey, mkey, s_hit, m_hit in pending:
@@ -496,12 +512,11 @@ def run(paths, ds, deck_dir=None, verbose=False, count_contrast=True, use_cache=
                 results[os.path.basename(path)] = entry
                 total_failures += entry["failures"]
                 if use_cache and not entry["errors"]:
-                    cache[skey] = {"entry": {k: v for k, v in st.items() if k != "cached"}, "raw": raw}
+                    fresh[skey] = {"entry": {k: v for k, v in st.items() if k != "cached"}, "raw": raw}
                     if mkey:
-                        cache[mkey] = mo
-            browser.close()
+                        fresh[mkey] = mo
         if use_cache:
-            _save_cache(deck_dir, cache)
+            _save_cache(deck_dir, fresh)
 
     # Deck-level co-brand rows depend on the OTHER slides, so they are computed after the
     # cache and never stored in it (new keys on the entry, never mutated cached lists).
@@ -551,15 +566,17 @@ def print_report(results, verbose=False, show_contrast=None):
             lines.append(f"  note  motion end-state MAE {mi['mae']} · {mi.get('beats')} beats · {mi.get('total_ms')} ms"
                          f"{' · ' + str(mi.get('steps')) + ' steps' if mi.get('steps') else ''}")
         want_contrast = entry.get("contrast_counted", True) if show_contrast is None else show_contrast
+        # what counts is always named: until 2026-12-24 a --files run counted these rows and printed none of
+        # them ("5 failure(s)" and no line saying which), and imprimatur measure had nothing to pass on
+        for c in [c for c in entry["contrast_fails"] if want_contrast or c["tag"] != "svg-text"][:10]:
+            lines.append(f"  FAIL  contrast: <{c['tag']}> {c['ratio']}:1 < {c['need']}:1{' on an SVG shape' if c.get('on_shape') else ''} — {c['text']!r}")
+        counted = entry.get("contrast_counted", True)
+        for g in entry.get("gradient_contrast") or []:
+            if g.get("fail") and not g.get("on_shape"):
+                lines.append(f"  {'FAIL' if counted else 'warn'}  <{g['tag']}> over gradient/image: "
+                             f"sampled worst {g['ratio_worst']}:1 < {g['need']}:1 — {g['text']!r}"
+                             + ("" if counted else " (counts on the whole-deck run)"))
         if want_contrast:
-            for c in entry["contrast_fails"][:10]:
-                lines.append(f"  FAIL  <{c['tag']}> {c['ratio']}:1 < {c['need']}:1 — {c['text']!r}")
-            counted = entry.get("contrast_counted", True)
-            for g in entry.get("gradient_contrast") or []:
-                if g.get("fail"):
-                    lines.append(f"  {'FAIL' if counted else 'warn'}  <{g['tag']}> over gradient/image: "
-                                 f"sampled worst {g['ratio_worst']}:1 < {g['need']}:1 — {g['text']!r}"
-                                 + ("" if counted else " (counts on the whole-deck run)"))
             if verbose:
                 unsampled = [g for g in entry.get("gradient_contrast") or [] if g.get("unsampled")]
                 if unsampled:

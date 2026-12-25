@@ -43,7 +43,14 @@ questions in full, the boundaries, and the fast-track rule.
    designer puts it in a hidden `<aside class="notes">` that the PPTX export turns into
    presenter notes; PDF and HTML never show it.
 
-11. **Models** — ask only when `imprimatur next` offers it (this agent can choose a model per role),
+11. **Flow** — ask only when no answer is implied: *"How should this deck be built? (a) Step by step, with you on the
+   story and the plan: the standard flow, for executives and client decisions. (b) The whole deck as soon as possible once you
+   have approved the story: the fast flow, with the same checks and critics. (c) A daily deck: the cheapest, about $3 of
+   model calls for ten slides, with simpler motion and one critic."* Leave out (b) when this agent runs no sub-agents, and (c) when
+   `--set-flow daily` is refused. Before the skeleton is recorded: `imprimatur next --deck-dir <deck> --set-flow fast`
+   (`references/fast-flow.md`) or `--set-flow daily` (`references/daily-flow.md`; skip question 12). No answer: standard.
+
+12. **Models** — ask only when `imprimatur next` offers it (this agent can choose a model per role),
    once, with the other questions. Fill in the model names and the measured result from its note:
    *"Which models should build this deck? (a) <top> for everything, the default. (b) Our recommended
    mix: <top> for the story, custom drawings, motion and the blind and motion critics; <middle> for

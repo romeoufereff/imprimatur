@@ -212,7 +212,27 @@ def main():
         t = text(r)
         check("7b waits for the motion director after the auto plan",
               rc == 0 and "would run  imprimatur choreograph --deck-dir" in t and "WAIT" in t
-              and "motion/director.json" in t and "check motion" not in t, t)
+              and "motion/director*.json" in t and "check motion" not in t, t)
+        rc, r = run_json(dw, "7b", "--dry-run", "--late")
+        t = text(r)
+        check("--late does not stand in for a scene where the slide has no labels, and says so",
+              "WAIT" in t and "--late cannot stand in" in t and "check motion" not in t, t)
+        import scene_files
+        os.makedirs(os.path.join(dw, "motion"), exist_ok=True)
+        slide = s["slides"][1]["file"]
+        with open(os.path.join(dw, "motion-thesis.md"), "w") as f:
+            f.write("Moves: 2 — the bar walks to its place\n")
+        scene_files.write_labels(dw, {slide: {"name": "labels", "beats": [{"id": "bar", "effect": "fade", "sel": "#a", "at": 0}]}}, [slide])
+        rc, r = run_json(dw, "7b", "--dry-run")
+        t = text(r)
+        check("a slide on the `Moves:` line is waited for by name, with the way to go on without it",
+              "WAIT" in t and slide in t and "--late" in t and "cannot" not in t, t)
+        rc, r = run_json(dw, "7b", "--dry-run", "--late")
+        t = text(r)
+        check("--late goes on with the script's scene and names the slide",
+              "WAIT" not in t and "late" in t and slide in t and "imprimatur check motion" in t, t)
+        os.remove(os.path.join(dw, "motion-thesis.md"))
+        os.remove(os.path.join(dw, "motion", "labels.json"))
         os.makedirs(os.path.join(dw, "motion"), exist_ok=True)
         open(os.path.join(dw, "motion", "director.json"), "w").write("{}")
         rc, r = run_json(dw, "7b", "--dry-run")

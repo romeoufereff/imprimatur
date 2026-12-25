@@ -43,7 +43,8 @@ except Exception:                       # the server must start even if the engi
 
 try:                                    # the steps `imprimatur run` takes, in pipeline order
     with open(os.path.join(PLUGIN, "pipeline.json"), encoding="utf-8") as _f:
-        STEPS = [(str(s["id"]), bool(s.get("run"))) for s in json.load(_f)["steps"]]
+        _pipe = json.load(_f)
+    STEPS = [(str(s["id"]), bool(s.get("run"))) for s in _pipe["steps"] + [x for f in (_pipe.get("flows") or {}).values() for x in f["steps"]]]
 except (OSError, ValueError, KeyError, TypeError):
     STEPS = []
 

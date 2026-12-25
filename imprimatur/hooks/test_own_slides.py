@@ -71,6 +71,7 @@ def prompt_checks():
     for text, want in (
             ("Chunk: slides 5–7 of 12\nBrief: x", [5, 6, 7]),
             ("Chunk: slides 3-3 of 10", [3]),
+            ("Slide: 7\nThe other slides are built by other builders.", [7]),
             ("REVISION round 1 — slides 6, 7, 9 (fixes 6, 7, 8, 9, 10)\nFix list: r1.md", [6, 7, 9]),
             ("REVISION round 2 (the last) — slide 2 (fixes 1, 2, 3)\nSlides 4, 7, 9 are being revised by another designer in parallel: do not touch them.", [2]),
             ("REVISION ROUND 2 of 2: slides 05 and 10. All other slides are frozen", [5, 10]),

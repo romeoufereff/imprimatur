@@ -105,6 +105,10 @@ def main():
             check(f"blind-crit: Write {name} -> deny", run("Write", path, agent_type=blind) == "deny")
         # an agent whose read tool lists a directory: its own round folder, names only
         os.makedirs(os.path.join(deck, "blind", "r2"))
+        one = "imprimatur:slide-crit"
+        check("slide-crit: Read a picture -> allowed", run("Read", os.path.join(sub, "03.png"), agent_type=one) is None)
+        for name in ("packet.md", "contract.json", "03-loss.html", "deck-brief.md"):
+            check(f"slide-crit: Read {name} -> deny", run("Read", os.path.join(deck, name), agent_type=one) == "deny")
         check("blind-crit: Read (list) its round folder blind/r2/ -> allowed",
               run("Read", os.path.join(deck, "blind", "r2") + "/", agent_type=blind) is None)
         check("blind-crit: Read (list) the deck folder -> deny", run("Read", deck, agent_type=blind) == "deny")

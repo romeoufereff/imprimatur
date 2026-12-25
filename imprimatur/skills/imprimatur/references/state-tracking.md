@@ -131,6 +131,10 @@ orphan files must be archived rather than left beside the deck (`phase-4-design.
   Never edit either by hand. The tiers per slide, their moves and the model
   each role ran on are in `.imprimatur-record.json`; read them with `imprimatur models`
   (`model-mix.md`).
+- `flow` — `fast` when one builder and one critic per slide build the deck from one contract
+  (`imprimatur next --set-flow fast`, `fast-flow.md`); `daily` when one command builds it by
+  single model calls (`--set-flow daily`, `daily-flow.md`); absent / `standard` otherwise. Fixed once the slides are planned.
+  `contract.released` is written by `imprimatur fast release`, never by hand.
 - `skeleton.approved` / `review.accepted` — the user's two decisions, recorded on their word
   (`bin/imprimatur next --record skeleton-approved | accepted`). `next` does not pass §2 or §9
   without them.

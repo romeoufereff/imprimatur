@@ -333,7 +333,7 @@ def own_pick(tmp):
           and roles["brand-audit"] == roles["export"] == "light" and roles["deck-narrative"] == "top", roles)
     check("every role and every kind of slide is in exactly one group",
           sorted(x for g in tiers.GROUPS.values() for x in g["roles"]) ==
-          sorted([x for x in tiers.PIPELINE["roles"] if x != "deck-designer"] + ["export"])
+          sorted([x for x in tiers.PIPELINE["roles"] if x not in tiers.BUILDERS] + ["export"])
           and sorted(g["slides"] for g in tiers.GROUPS.values() if g.get("slides")) == sorted(tiers.TIERS))
     tiers.record_run(d, "x1", "motion-director", f"vendor-{CAN['tiers']['middle']}-9")
     tiers.record_run(d, "x2", "deck-designer", f"vendor-{CAN['tiers']['light']}-9", slides=[4])

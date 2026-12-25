@@ -61,6 +61,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import choreograph  # noqa: E402
 import stall_guard  # noqa: E402
+import motion_harness  # noqa: E402
 
 GSAP = "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"
 PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>h</title>
@@ -732,6 +733,89 @@ def build_centred(deck):
     write_slide(deck, "02-ends-off-grid.html", late, [fade("#a", 0.1), dict(fade("#b", 0.33, dur=0.4), effect="fade-up", dir="left", ease="none")])
 
 
+def build_covered(deck):
+    """Marks a later mark is drawn over: a ring a disc fills, a wall a row of discs comes to touch."""
+    os.makedirs(os.path.join(deck, "motion"), exist_ok=True)
+    shutil.copy(choreograph.RUNTIME_SRC, os.path.join(deck, "motion", "motion.js"))
+    dot = lambda i, x, y, d, css: f'<div id="{i}" style="position:absolute;left:{x}px;top:{y}px;width:{d}px;height:{d}px;box-sizing:border-box;border-radius:50%;{css}"></div>'
+    head = '<div class="b" id="h" style="top:160px">A mark that a later one covers</div>'
+    line = '<div class="b" id="m" style="top:820px">And a line of words in between</div>'
+    write_slide(deck, "01-ring.html", head + line + dot("ring", 800, 400, 160, "border:4px solid #3355DD") + dot("disc", 796, 396, 168, "background:#3355DD"),
+                [fade("#h", 0.1), fade("#ring", 0.4), fade("#m", 1.0), fade("#disc", 2.4)])
+    write_slide(deck, "02-wall.html", head + line + '<div id="wall" style="position:absolute;left:1200px;top:300px;width:60px;height:420px;background:#111"></div>'
+                + dot("d1", 1160, 320, 60, "background:#3355DD") + dot("d2", 1160, 480, 60, "background:#3355DD"),
+                [fade("#h", 0.1), fade("#wall", 0.4), fade("#m", 1.0), dict(fade("#d1", 2.4), sel=["#d1", "#d2"], n=2, stagger=0.05)])
+
+
+def interrupted(deck):
+    """Kill a run with workers in the middle; → the worker processes it started and those still there 10 s later."""
+    import signal
+    import time
+    def kids(pid):
+        return [int(x) for x in subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()]
+    p = subprocess.Popen([sys.executable, os.path.join(HERE, "motion_harness.py"), deck, "--no-cache", "--workers", "2", "--out", os.path.join(deck, "sheets")],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    seen, end = [], time.time() + 60
+    while time.time() < end and p.poll() is None:
+        seen = kids(p.pid)
+        if any(kids(k) for k in seen):      # (a worker with a browser of its own)
+            break
+        time.sleep(0.1)
+    p.send_signal(signal.SIGKILL); p.wait()
+    end = time.time() + 10
+    left = seen
+    while left and time.time() < end:
+        time.sleep(0.5)
+        left = [k for k in seen if subprocess.run(["ps", "-p", str(k)], capture_output=True).returncode == 0]
+    return seen, left
+
+
+def standin_words(deck):
+    """The stand-in of a card whose words have colours of their own: → the colour each word is painted in, element and stand-in."""
+    from playwright.sync_api import sync_playwright
+    card = ('<div id="card" data-carry="card" style="position:absolute;left:200px;top:400px;width:300px;height:160px;background:#fff">'
+            '<p style="color:#6A6A6A">grey</p><p style="color:#3355DD">blue</p><p style="-webkit-text-fill-color:maroon">filled</p></div>')
+    write_slide(deck, "03-card.html", '<div class="b" id="h" style="top:160px">A card that travels</div>' + card, [fade("#h", 0.1), fade("#card", 0.4)])
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        pg = b.new_page(viewport={"width": 1920, "height": 1080})
+        pg.goto("file://" + os.path.join(deck, "03-card.html") + "?static=1", wait_until="load")
+        got = pg.evaluate("""() => { const el = document.getElementById('card'), c = window.__imprimaturMotion.standIn(el);
+          document.getElementById('slide').appendChild(c);
+          return [el, c].map(x => [...x.querySelectorAll('p')].map(p => getComputedStyle(p).webkitTextFillColor)); }""")
+        b.close()
+    os.remove(os.path.join(deck, "03-card.html"))
+    return got
+
+
+def covered_cases():
+    """landed_under on drawn frames, 0.1 s apart: which lateness a covering mark explains, and which it does not."""
+    from PIL import Image, ImageDraw
+    T = [round(0.1 * i, 1) for i in range(31)]
+    ring = {"id": "ring", "at": 0.3, "x": 100, "y": 100, "w": 100, "h": 100}
+    disc = {"id": "disc", "at": 2.5, "x": 98, "y": 98, "w": 104, "h": 104}
+    side = {"id": "disc", "at": 2.5, "x": 180, "y": 130, "w": 60, "h": 40}
+    edge = {"id": "disc", "at": 2.5, "x": 200, "y": 100, "w": 60, "h": 100}
+
+    def film(shows, over, dx=lambda s: 0, paint=True):
+        def frame(s):
+            im = Image.new("RGB", (400, 300), "white"); dr = ImageDraw.Draw(im)
+            if s >= shows:
+                dr.ellipse((100 + dx(s), 100, 200 + dx(s), 200), outline=(48, 85, 218), width=8)
+            if paint and s >= 2.6 and not over["h"]:
+                dr.line((over["x"], over["y"], over["x"] + over["w"], over["y"]), fill=(48, 85, 218), width=12)
+            elif paint and s >= 2.6:
+                dr.ellipse((over["x"], over["y"], over["x"] + over["w"], over["y"] + over["h"]), fill=(48, 85, 218))
+            return im
+        fr = [frame(s) for s in T]
+        return motion_harness.landed_under(fr, T, fr[-1], ring, [], [ring, over], 0.6, len(T))
+    line = {"id": "line", "at": 2.5, "x": 60, "y": 150, "w": 200, "h": 0}      # what getBoundingClientRect says of a drawn line
+    return {"a thick line across it": film(0.4, dict(line, pen=6)), "the same line, its thickness unknown": film(0.4, line),
+            "still moving when the line comes": film(0.4, dict(line, pen=6), dx=lambda s: min(20, 10 * s)), "filled": film(0.4, disc), "touched": film(0.4, side), "edge to edge": film(0.4, edge), "never came before the disc": film(2.6, disc),
+            "still moving when the disc comes": film(0.4, disc, dx=lambda s: min(20, 10 * s)), "comes late": film(1.5, disc),
+            "jumps with the touch": film(0.4, side, dx=lambda s: 0 if s < 2.6 else -30), "no covering mark": film(0.4, dict(disc, at=0.2))}
+
+
 CENTRED_JS = r"""
 (ids) => { const out = {};
   ids.forEach(id => { const el = document.getElementById(id), r = el.getBoundingClientRect(); out[id] = [r.left, r.top]; });
@@ -1058,10 +1142,11 @@ def main():
             check("cuts: a stage kept composited after a push (will-change held for good, as index.html had it until 2026-12) is an ARRIVAL RESIDUE — "
                   "seen when the cut is played, not when it is held",
                   any("ARRIVAL RESIDUE" in [f["kind"] for f in c.get("findings") or []] and (c.get("arrived_mae") or 0) > 0.02
-                      # held far cleaner than played: the composited stage itself shifts the held raster a little
-                      # (3→4 holds at 0.024 every run, played 0.13), so "≤ 0.02" never held there and the check rested
-                      # on 2→3, whose played residue swings 0.02–0.13 (measured 2026-12-19)
-                      and (c.get("end_mae") or 0) < (c.get("arrived_mae") or 0) / 3
+                      # played worse than held by more than the harness's own limit. The composited stage itself
+                      # shifts the held raster a little (3→4 holds at 0.024 every run), and the played residue
+                      # swings with the frames a loaded machine drops (0.03–0.19 in 12 runs, the healthy deck 0.000;
+                      # measured 2026-12-25), so a ratio between the two fails by chance
+                      and (c.get("arrived_mae") or 0) - (c.get("end_mae") or 0) > 0.02
                       for c in sc.values() if c.get("type") == "push"),
                   {k: (c.get("type"), c.get("arrived_mae"), c.get("end_mae"), [f["kind"] for f in c.get("findings") or []]) for k, c in sc.items()} or (pr.stdout + pr.stderr)[-400:])
             pn = run([cdeck, "--cuts", "1-2", "--no-back", "--json", "--out", os.path.join(tmp, "cutsheets")])
@@ -1548,6 +1633,28 @@ def main():
                   not choreograph.axis_findings(run_still) and list(choreograph.axis_findings(run_dir)) == ["04-d.html"]
                   and "05-l.html" in choreograph.axis_findings(run_plain),
                   (choreograph.axis_findings(run_still), choreograph.axis_findings(run_dir), choreograph.axis_findings(run_plain)))
+        # ── a mark a later one is drawn over (2026-12-24)
+        cov = covered_cases()
+        check("covered later: a ring a disc fills, and one a disc touches, landed when they stood still, not when the disc came",
+              cov["filled"] is not None and cov["touched"] is not None and cov["edge to edge"] is not None and max(cov["filled"], cov["touched"], cov["edge to edge"]) <= 9, cov)
+        check("covered later: a line is as thick as its stroke, and does not hide a mark that still moves",
+              cov["a thick line across it"] is not None and cov["the same line, its thickness unknown"] is None
+              and cov["still moving when the line comes"] is None, cov)
+        check("covered later: a mark that never came, still moves, comes late, or jumps as it is covered is still late",
+              all(cov[k] is None for k in ("never came before the disc", "still moving when the disc comes", "comes late", "jumps with the touch", "no covering mark")), cov)
+        vdeck = os.path.join(tmp, "covered")
+        build_covered(vdeck)
+        pcv = run([vdeck, "--json", "--out", os.path.join(tmp, "coveredsheets")])
+        try:
+            vk = {r["file"]: sorted({x["kind"] for x in r.get("findings") or []}) for r in json.loads(pcv.stdout)}
+        except (ValueError, KeyError):
+            vk = {"?": [(pcv.stdout + pcv.stderr)[-300:]]}
+        check("covered later: in the browser too, no LANDS AT THE END on either slide", len(vk) == 2 and not any("LANDS AT THE END" in k for k in vk.values()), vk)
+        words = standin_words(vdeck)
+        check("carry: the words on a travelling card keep their own colours", words[0] == words[1] and len(set(words[0])) == 3, words)
+        if shutil.which("pgrep"):
+            seen, left = interrupted(vdeck)
+            check("an interrupted run takes its workers with it: none is left 10 s after it was killed", len(seen) >= 2 and not left, (seen, left))
         # ── an element's own transform is the base of every move (2026-12)
         cdeck2 = os.path.join(tmp, "centred")
         build_centred(cdeck2)

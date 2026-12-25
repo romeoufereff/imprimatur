@@ -32,6 +32,9 @@ checks after it run on the same page load: style attributes are snapshotted and 
 probe markers removed, and one whole-layer repaint follows the probes (see RESIDUE next to
 CLEANUP_JS for why a clean DOM is not enough). test_check_gradient.py asserts both.
 
+HTML words on a filled SVG shape are sampled here too (`on_shape`), and count in every run: until
+2026-12-24 no check saw the shape (check_contrast.py BG_STACK_JS).
+
 Exposes analyze_page(page) → list of dicts:
     {"tag","text","ratio_worst","ratio_best","need","fail","fontSize","fontWeight"}
 for render_checks.py (same page load). Requires Pillow for the pixel pass; if
@@ -76,14 +79,17 @@ COLLECT_JS = """
     if (el.closest('[data-decor-text="ok"]')) continue;
     if (el.closest('[class*="sr-only"]:not(.not-sr-only), [class*="visually-hidden"]')) continue;   // screen-reader-only text
     // same stack check_contrast defers on: ancestors and any sibling layer under the text
-    const { bgImage } = bgStackOf(el, cs, slide, parse);
+    const { bgImage, svg: onShape } = bgStackOf(el, cs, slide, parse);
     if (!bgImage) continue;
+    // on an SVG shape: the words' own box, not the element's (a block of 440 px may hold one word on a bar of 120)
+    let b = r;
+    if (onShape) { const g = document.createRange(); g.selectNodeContents(el); b = g.getBoundingClientRect(); if (b.width < 2 || b.height < 2) continue; }
     el.setAttribute('data-gradient-probe', String(idx));
     out.push({
       idx, tag: el.tagName.toLowerCase(),
       text: (el.textContent || '').trim().slice(0, 50),
-      color: col,
-      x: r.left, y: r.top, w: r.width, h: r.height,
+      color: col, onShape: !!onShape,
+      x: b.left, y: b.top, w: b.width, h: b.height,
       fontSize: parseFloat(cs.fontSize), fontWeight: parseInt(cs.fontWeight, 10) || 400,
     });
     idx++;
@@ -251,6 +257,13 @@ def analyze_page(page):
             row = {"tag": it["tag"], "text": it["text"], "ratio_worst": round(worst, 2),
                    "ratio_best": round(best, 2), "need": need, "fail": worst < need - 0.005,
                    "fontSize": it["fontSize"], "fontWeight": it["fontWeight"]}
+            if it.get("onShape"):
+                # HTML words on a filled SVG shape: a plain contrast question, counted in every run. The
+                # shape may carry a mark or an edge under a few pixels of the words: a tenth of them decides.
+                row["on_shape"] = True
+                row["fail"] = sum(_ratio(text_l, x) < need - 0.005 for x in lums) >= 0.1 * len(lums)
+                if not row["fail"] and row["ratio_worst"] < need:
+                    row["ratio_worst"] = round(sorted(_ratio(text_l, x) for x in lums)[int(0.1 * len(lums))], 2)
             if it.get("svg"):
                 row["svg"] = True
                 # a flat background (one SVG shape under the label) makes the sample exact —

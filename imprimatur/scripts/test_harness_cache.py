@@ -69,7 +69,7 @@ def make_deck():
     open(os.path.join(deck, "pic.svg"), "w").write("<svg/>")
     open(os.path.join(deck, "motion", "motion.js"), "w").write("/* runtime v1 */")
     open(os.path.join(deck, "motion", "viewer.js"), "w").write("window.__imprimaturViewer = {};")
-    open(os.path.join(deck, "motion", "director.json"), "w").write(json.dumps({"slides": {"01-a.html": {"recipe": "build"}}}))
+    open(os.path.join(deck, "motion", "director.json"), "w").write(json.dumps({"slides": {"01-a.html": {"recipe": "build", "beats": [{"id": "b", "effect": "fade", "sel": "#b"}]}}}))
     open(os.path.join(deck, "motion", "motion.json"), "w").write("{}")
     open(os.path.join(deck, "vendor", "gsap.min.js"), "w").write("/* gsap */")
     open(os.path.join(deck, "fonts", "f.woff2"), "w").write("font")
@@ -137,6 +137,9 @@ class _Stub:
 
 def fake_in_workers(n, fn, jobs):
     for job in jobs:
+        if fn is mh._seek_job:                    # one slide's determinism (in workers since 2026-12-23)
+            yield fake_compare(None, job[0], [job[1]])
+            continue
         _deck, _steps, i, j = job[:4]
         yield fake_cut(i, j)
 
@@ -217,7 +220,7 @@ def main():
     check("… and the run names it as measured", "1 measured (02-b.html)" in out, out[-300:])
     got, _ = harness(deck)
     check("slides: warm again after the edit", got == [], f"{got}")
-    open(os.path.join(deck, "motion", "director.json"), "w").write(json.dumps({"slides": {"01-a.html": {"recipe": "race"}}}))
+    open(os.path.join(deck, "motion", "director.json"), "w").write(json.dumps({"slides": {"01-a.html": {"recipe": "race", "beats": [{"id": "b", "effect": "fade", "sel": "#b"}]}}}))
     got, _ = harness(deck)
     check("slides: the slide's director.json entry changed: that slide only", got == ["01-a.html"], f"{got}")
     open(os.path.join(deck, "motion", "motion.json"), "w").write('{"changed": 1}')

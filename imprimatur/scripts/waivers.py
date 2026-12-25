@@ -140,9 +140,9 @@ def render_findings(name, e):
         if c.get("tag") == "svg-text":
             continue  # the sampled row below is the counted one
         out.append(_f("contrast", name, f'<{c.get("tag")}> {c.get("ratio")}:1 < {c.get("need")}:1 — {c.get("text")!r}',
-                      counted))
+                      True))                          # (counted in a --files run too, since 2026-12-14)
     for g in e.get("gradient_contrast") or []:
-        if g.get("fail"):
+        if g.get("fail") and not g.get("on_shape"):       # (on a shape: listed above)
             out.append(_f("contrast", name, f'<{g.get("tag")}> over gradient/image: sampled worst '
                                             f'{g.get("ratio_worst")}:1 < {g.get("need")}:1 — {g.get("text")!r}',
                           counted))

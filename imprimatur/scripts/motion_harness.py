@@ -281,10 +281,13 @@ import io
 import json
 import os
 import sys
+import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
 from page_ready import goto_ready  # noqa: E402
+import check_browser  # noqa: E402  (a machine-wide limit on the checks at work; one browser for several)
 import motion_parts  # noqa: E402  (GROUP FADE, SERIES AT ONCE, AGAINST READING, PART GRAMMAR)
 import result_cache  # noqa: E402  (the per-slide and per-cut cache: <deck>/.imprimatur-cache/)
 
@@ -311,6 +314,166 @@ def _png(page):
         except Exception:      # noqa: BLE001
             pass
     return page.screenshot()
+
+
+FILMS = None        # a dict: analyze() leaves each slide's (times, frames) in it, by file name (measure.py's filmstrip)
+SETTLE = 0.025      # s between moving the clock and the capture (without it 3–13 % of the frames came out different)
+
+
+class Reel:
+    """Frames kept as the PNG bytes they came as, decoded again when one is asked for; it reads like a
+    list of images. A 1920×1080 frame is 6 MB decoded and about 0.2 MB as it came: a harness that kept
+    them decoded held 770 MB, and six at once had macOS compressing 20 GB in a few seconds — processor
+    time the checks were waiting for (measured 2026-12-23)."""
+    KEEP = 4            # decoded frames held for the next question (neighbours are asked for in turn)
+
+    def __init__(self):
+        self.png, self._near = [], []
+
+    def add(self, png, im):
+        if self.png and self.png[-1] == png:
+            png = self.png[-1]
+        self.png.append(png)
+        if im is not None:
+            self._hold(png, im)
+
+    def _hold(self, png, im):
+        self._near = [x for x in self._near if x[0] is not png][-(self.KEEP - 1):] + [(png, im)]
+
+    def __len__(self):
+        return len(self.png)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[k] for k in range(*i.indices(len(self)))]
+        png = self.png[i]
+        for x in self._near:
+            if x[0] is png:
+                return x[1]
+        im = _decode(png)
+        self._hold(png, im)
+        return im
+
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")   # numpy's idle threads cost each process a second of processor time to start
+try:                    # optional: the same numbers as Pillow, a box compared about ten times faster (test_measure.py holds them equal)
+    import cv2
+    import numpy as np
+    cv2.setNumThreads(1)       # several harnesses run side by side: each keeps to its own core
+except ImportError:
+    cv2 = None
+
+
+def _decode(png):
+    from PIL import Image
+    if cv2:
+        return Image.fromarray(cv2.cvtColor(_pixels(png), cv2.COLOR_BGR2RGB))
+    return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+def _pixels(png):
+    """A frame as rows × columns × (blue, green, red)."""
+    return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+
+
+def _changed(a, b):
+    """The box (left, top, right, bottom) two frames differ in, or None: ImageChops.difference(a, b).getbbox()."""
+    d = cv2.absdiff(a, b)
+    x, y, w, h = cv2.boundingRect(d.reshape(d.shape[0], -1))      # three columns to a pixel (cv2.reduce took 13 ms here, this 1)
+    return (x // 3, y, (x + w - 1) // 3 + 1, y + h) if w else None
+
+
+def _mae_box(a, b, t, inner=()):
+    """mae(crop(a, t, inner), crop(b, t, inner)) on two frames of pixels."""
+    x0, y0, x1, y1 = _crop_box(a.shape[1], a.shape[0], t)
+    d = cv2.absdiff(a[y0:y1, x0:x1], b[y0:y1, x0:x1])
+    for hx0, hy0, hx1, hy1 in (_hole(o, x0, y0) for o in inner):
+        d[max(0, hy0):max(0, hy1 + 1), max(0, hx0):max(0, hx1 + 1)] = 0
+    n = d.shape[0] * d.shape[1]
+    s = cv2.sumElems(d)
+    return (s[2] / n + s[1] / n + s[0] / n) / 3.0
+
+
+class Film(Reel):
+    """The frames of one slide's run. Each is decoded once, while the page settles for the next one (the
+    pause every sample makes anyway), and everything asked of all the frames is answered then: how far
+    each watched box is from the resting slide (watch / distances), and the small grey copy the dead
+    stretches are read from."""
+
+    def __init__(self, rest):
+        super().__init__()
+        self.rest, self.small, self.watched = rest, [], {}
+        self._wait, self._im = None, None
+        self._rest = np.ascontiguousarray(np.asarray(rest.convert("RGB"))[:, :, ::-1]) if cv2 else None
+        self._first = None
+
+    @staticmethod
+    def _key(t, inner, against):
+        return (against, t["x"], t["y"], t["w"], t["h"]) + tuple((o["x"], o["y"], o["w"], o["h"]) for o in inner)
+
+    def watch(self, t, inner=(), against="rest"):
+        """Follow a box from the first frame on: against the resting slide, or against frame 0 ("first")."""
+        k = self._key(t, inner, against)
+        if k not in self.watched:
+            self.watched[k] = {"t": t, "inner": inner, "against": against, "ref": crop(self.rest, t, inner) if against == "rest" else None, "d": []}
+
+    def distances(self, t, inner=(), against="rest"):
+        w = self.watched.get(self._key(t, inner, against))
+        return w["d"] if w and len(w["d"]) == len(self) else None
+
+    def settle(self, seconds=SETTLE):
+        """The pause after the clock moved: at least `seconds`, the waiting frame developed within it."""
+        t = time.monotonic()
+        self.develop()
+        time.sleep(max(0.0, seconds - (time.monotonic() - t)))
+
+    def shoot(self, page):
+        self.develop()
+        self._wait = _png(page)
+
+    def develop(self):
+        if self._wait is None:
+            return
+        if cv2:
+            return self._develop()
+        from PIL import ImageChops
+        png, self._wait, was = self._wait, None, self._im
+        same = bool(self.png) and self.png[-1] == png
+        im = self._im = was if same else _decode(png)
+        self.add(png, im)
+        # A frame that changed nothing inside a box is as far from rest there as the frame before it: only
+        # the boxes something changed in are compared (few, in most frames).
+        c = None if same or was is None else ImageChops.difference(was, im).getbbox()
+        self.small.append(self.small[-1] if same else _grey_small(im))
+        for w in self.watched.values():
+            t = w["t"]
+            if was is not None and (c is None or c[0] >= int(t["x"] + t["w"]) + 1 or c[2] <= int(t["x"]) - 1
+                                    or c[1] >= int(t["y"] + t["h"]) + 1 or c[3] <= int(t["y"]) - 1):
+                w["d"].append(w["d"][-1])
+                continue
+            now = crop(im, t, w["inner"])
+            if w["ref"] is None:
+                w["ref"] = now
+            w["d"].append(mae(now, w["ref"]))
+
+    def _develop(self):
+        """develop() on pixels: the same answers."""
+        png, self._wait, was = self._wait, None, self._im
+        same = bool(self.png) and self.png[-1] == png
+        im = self._im = was if same else _pixels(png)
+        self.add(png, None)
+        if self._first is None:
+            self._first = im
+        c = None if same or was is None else _changed(was, im)
+        self.small.append(self.small[-1] if was is not None and c is None else _grey_patch(im, self.small[-1] if was is not None else None, c))
+        for w in self.watched.values():
+            t = w["t"]
+            if was is not None and (c is None or c[0] >= int(t["x"] + t["w"]) + 1 or c[2] <= int(t["x"]) - 1
+                                    or c[1] >= int(t["y"] + t["h"]) + 1 or c[3] <= int(t["y"]) - 1):
+                w["d"].append(w["d"][-1])
+                continue
+            ref = self._first if w["against"] == "first" else self._rest
+            w["d"].append(_mae_box(im, ref, t, w["inner"]) if im.shape == ref.shape else 255.0)
 
 
 LAND = 0.6      # MAE below which an element is "at rest"
@@ -505,6 +668,7 @@ TARGETS_JS = _with_els(r"""
     out.push({id: beat.id + (k === null ? '' : '#' + (k + 1)), role: beat.role, effect: beat.effect, at: beat.at, dur: beat.dur, stagger: beat.stagger || 0, n: beat.n || 1,
               text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40), tag: el.tagName.toLowerCase(),
               x: r.left, y: r.top, w: r.width, h: r.height, draws: beat.effect === 'draw',
+              pen: el.ownerSVGElement && el.getScreenCTM && getComputedStyle(el).stroke !== 'none' ? (parseFloat(getComputedStyle(el).strokeWidth) || 0) * Math.abs((el.getScreenCTM() || {a: 1}).a) / 2 : 0,
               arrow: beat.effect === 'draw' && !!(el.closest('[marker-end]') || el.getAttribute('marker-end'))}); };
   (m.spec.beats || []).forEach(b => {
     const els = elsOf(b.sel, b._els);
@@ -795,6 +959,15 @@ TRAVEL_JS = _with_els(r"""
 """)
 
 
+# one sample of the entrance: the clock moved, then everything read at that moment in one call
+SEEK_JS = "t => { const m = window.__imprimaturMotion; m.tl.pause(); if (m.idle) m.idle.pause(0); m.tl.time(Math.min(t, m.tl.duration()), true); }"
+SAMPLE_JS = (
+    "(a) => ({text: (" + TEXT_BOXES_JS + ")(), chart: a.chart ? (" + CHART_STATE_JS + ")() : null, "
+    "scale: (" + TEXT_SCALE_JS + ")(false), travel: (" + TRAVEL_JS + ")(a.restTf), "
+    "tokens: a.tokens ? (" + TOKEN_RECTS_JS + ")() : null, born: a.born ? (" + BORN_RECTS_JS + ")() : null, "
+    "parts: (" + PARTS_JS + ")({mode: 'sample'})})")
+
+
 def travel_directions(series, times, emph_at=None):
     """(per-direction {dir: [labels]}, axis) from TRAVEL_JS at every sample. An element's direction
     is where it comes from — up (from below), down (from above), left, right — read at its largest
@@ -922,16 +1095,69 @@ def mae(a, b):
     return sum(st.mean) / 3.0
 
 
-def crop(im, t, inner=()):
+def _crop_box(width, height, t):
     x0, y0 = max(0, int(t["x"]) - 1), max(0, int(t["y"]) - 1)
-    x1, y1 = min(im.width, int(t["x"] + t["w"]) + 1), min(im.height, int(t["y"] + t["h"]) + 1)   # 1 px: a neighbour rising into a wider margin read as motion
+    return x0, y0, min(width, int(t["x"] + t["w"]) + 1), min(height, int(t["y"] + t["h"]) + 1)   # 1 px: a neighbour rising into a wider margin read as motion
+
+
+def _hole(o, x0, y0):
+    """An inner box inside the crop that starts at x0, y0: its first and last column and row."""
+    return int(o["x"]) - x0 - 1, int(o["y"]) - y0 - 1, int(o["x"] + o["w"]) - x0 + 1, int(o["y"] + o["h"]) - y0 + 1
+
+
+def crop(im, t, inner=()):
+    x0, y0, x1, y1 = _crop_box(im.width, im.height, t)
     c = im.crop((x0, y0, x1, y1))
     if inner:
         from PIL import ImageDraw
         dr = ImageDraw.Draw(c)
         for o in inner:
-            dr.rectangle((int(o["x"]) - x0 - 1, int(o["y"]) - y0 - 1, int(o["x"] + o["w"]) - x0 + 1, int(o["y"] + o["h"]) - y0 + 1), fill=(0, 0, 0))
+            dr.rectangle(_hole(o, x0, y0), fill=(0, 0, 0))
     return c
+
+
+def distances(frames, t, inner=(), against="rest", rest=None):
+    """mae of a box against its own picture at rest (or in frame 0), per frame: what a Film measured as it
+    was shot, or compared here for a plain list of images."""
+    d = frames.distances(t, inner, against) if isinstance(frames, Film) else None
+    if d is None:
+        ref = crop(rest if against == "rest" else frames[0], t, inner)
+        d = [mae(crop(f, t, inner), ref) for f in frames]
+    return d
+
+
+def landed_under(frames, times, rest, tt, inner, targets, planned_end, n_ent):
+    """The sample at which `tt` landed although a mark that comes later is drawn over it, or None.
+
+    A ring at 14 December stands from 1.0 s, a disc fills it at 3.4 s: compared with the finished slide the
+    ring's box is wrong for as long as the disc is missing, and it read as LANDS AT THE END (measured
+    2026-12-24 on two slides; two builders redrew their slides, two gave up on it). It landed in time when
+    all of this is true: it changed its box by its planned end (it did arrive), nothing in its box moved from
+    then until the first covering mark starts, and whatever those marks leave free is at rest from then on."""
+    # (an SVG box leaves its stroke out: a 12 px line has a box 0 px high, and its ink read as `tt` still moving)
+    inked = [dict(o, x=o["x"] - p, y=o["y"] - p, w=o["w"] + 2 * p, h=o["h"] + 2 * p)
+             for o in targets if o is not tt and o not in inner for p in (o.get("pen") or 0,)]
+    over = [o for o in inked if float(o["at"] or 0) > planned_end
+            and tt["x"] - 2 < o["x"] + o["w"] and tt["x"] + tt["w"] + 2 > o["x"] and tt["y"] - 2 < o["y"] + o["h"] and tt["y"] + tt["h"] + 2 > o["y"]]
+    if not over:                        # (2 px: a box is compared with 1 px around it, where a mark that only touches it paints)
+        return None
+    first, at = min(float(o["at"]) for o in over), float(tt["at"] or 0)
+    wait = [i for i in range(n_ent) if planned_end - 1e-6 <= times[i] < first - 1e-6]
+    before = [i for i in range(n_ent) if times[i] <= at + 1e-6]
+    if not before or len(wait) < 3:
+        return None
+    ref = crop(frames[wait[-1]], tt, inner)
+    still = [wait[-1]]
+    for i in reversed(wait[:-1]):
+        if mae(crop(frames[i], tt, inner), ref) >= LAND:
+            break
+        still.insert(0, i)
+    if len(still) < 3 or times[still[0]] > planned_end + 0.35 or mae(crop(frames[before[-1]], tt, inner), ref) < LAND:
+        return None
+    masked = list(inner) + over
+    if any(mae(crop(frames[i], tt, masked), crop(rest, tt, masked)) >= LAND for i in range(still[0], n_ent)):
+        return None
+    return still[0]
 
 
 def _related(a, b):
@@ -1005,11 +1231,24 @@ def _grey_small(im):
     return im.convert("L").resize((480, 270), resample=4)   # BOX: a 4 × 4 average, sub-pixel noise falls out
 
 
+def _grey_patch(px, before=None, box=None):
+    """_grey_small of a frame of pixels. Given the frame before and the box that changed since, only that part is made again."""
+    from PIL import Image
+    h, w = px.shape[:2]
+    if before is None or (w, h) != (1920, 1080):
+        return _grey_small(Image.fromarray(cv2.cvtColor(px, cv2.COLOR_BGR2RGB)))
+    x0, y0, x1, y1 = box[0] // 4 * 4, box[1] // 4 * 4, -(-box[2] // 4) * 4, -(-box[3] // 4) * 4
+    part = Image.fromarray(cv2.cvtColor(px[y0:y1, x0:x1], cv2.COLOR_BGR2RGB)).convert("L")
+    out = before.copy()
+    out.paste(part.resize(((x1 - x0) // 4, (y1 - y0) // 4), resample=4), (x0 // 4, y0 // 4))
+    return out
+
+
 def change_series(frames, step):
     """Share of the frame that changed between t and t − DEAD_WINDOW, per entrance frame."""
     from PIL import ImageChops
     lag = max(1, int(round(DEAD_WINDOW / step)))
-    small = [_grey_small(f) for f in frames]
+    small = frames.small if isinstance(frames, Film) else [_grey_small(f) for f in frames]
     out = [None] * len(small)
     for i in range(lag, len(small)):
         diff = ImageChops.difference(small[i], small[i - lag]).point(lambda v: 255 if v > PIX_DELTA else 0)
@@ -1091,19 +1330,12 @@ OVERLAY_JS = _with_els(r"""
 """)
 
 
-def empty_containers(targets, rest_text, frames, times, rest, overlays=None):
-    """(2026-12-19, from the blind critic: X-08's Alpha callout, a pink frame with no words in it for
-    0.3–0.7 s) A box — a beat target, `<rect>` or `<div>`, at least 60 × 60 and under 40 % of the
-    frame — that holds text at rest, whose OWN paint (its box with the text lines masked) reads
-    (EMPTY_SHOWN) while every text line inside it is still absent (EMPTY_ABSENT), for EMPTY_S or
-    longer: EMPTY CONTAINER. Pixels only, so a card that arrives whole with its words never fires."""
-    out = []
-    if not frames:
-        return out
+def word_boxes(targets, rest_text, overlays=None):
+    """The boxes empty_containers judges, each with the text lines that stand in it at rest."""
     lines = [{"x": r[0], "y": r[1], "w": r[2] - r[0], "h": r[3] - r[1], "t": b.get("t") or ""}
              for b in (rest_text or {}).values() if (b.get("t") or "").strip() for r in b.get("r") or []]
     lines = [ln for ln in lines if ln["w"] >= 4 and ln["h"] >= 4]
-    seen = set()
+    seen, out = set(), []
     for tt in targets:
         if tt["tag"] not in ("rect", "div") or tt["w"] < 60 or tt["h"] < 60 or tt["w"] * tt["h"] > 0.4 * 1920 * 1080:
             continue
@@ -1119,24 +1351,35 @@ def empty_containers(targets, rest_text, frames, times, rest, overlays=None):
         if not inside:
             continue
         seen.add(key)
-        ref = crop(rest, tt, inside)
-        box0 = mae(crop(frames[0], tt, inside), ref)
+        out.append((tt, inside))
+    return out
+
+
+def empty_containers(targets, rest_text, frames, times, rest, overlays=None):
+    """(2026-12-19, from the blind critic: X-08's Alpha callout, a pink frame with no words in it for
+    0.3–0.7 s) A box — a beat target, `<rect>` or `<div>`, at least 60 × 60 and under 40 % of the
+    frame — that holds text at rest, whose OWN paint (its box with the text lines masked) reads
+    (EMPTY_SHOWN) while every text line inside it is still absent (EMPTY_ABSENT), for EMPTY_S or
+    longer: EMPTY CONTAINER. Pixels only, so a card that arrives whole with its words never fires."""
+    out = []
+    if not frames:
+        return out
+    n = len(times)                        # the entrance's frames (a Film may hold the restore's too)
+    for tt, inside in word_boxes(targets, rest_text, overlays):
+        box = distances(frames, tt, inside, rest=rest)[:n]
+        box0 = box[0]
         if box0 < 2 * LAND:
             continue                      # its own paint is there from frame 0, or it has none
-        refs = [crop(rest, ln) for ln in inside]
-        zeros = [crop(frames[0], ln) for ln in inside]
-        line0 = [mae(z, r) for z, r in zip(zeros, refs)]
+        line0 = [distances(frames, ln, rest=rest)[0] for ln in inside]
         if max(line0) < 2 * LAND:
             continue                      # its words are there from frame 0
-        bd = [mae(crop(f, tt, inside), ref) for f in frames]
         own_at = float(tt.get("at") or 0)
-        if any(d <= EMPTY_SHOWN * box0 for d, tm in zip(bd, times) if isinstance(tm, (int, float)) and tm < own_at - 0.05):
+        if any(d <= EMPTY_SHOWN * box0 for d, tm in zip(box, times) if isinstance(tm, (int, float)) and tm < own_at - 0.05):
             continue                      # what shows in its box before its own beat is someone else's paint (a row band, a panel)
+        moved = [distances(frames, ln, against="first") for ln in inside]      # each line, against the empty place it had in frame 0
         run, best, at = 0, 0, None
-        for i, f in enumerate(frames):
-            shown = bd[i] <= EMPTY_SHOWN * box0
-            absent = shown and all(d0 < 2 * LAND or mae(crop(f, ln), z) <= EMPTY_ABSENT * d0
-                                   for ln, z, d0 in zip(inside, zeros, line0))
+        for i in range(n):
+            absent = box[i] <= EMPTY_SHOWN * box0 and all(d0 < 2 * LAND or m[i] <= EMPTY_ABSENT * d0 for m, d0 in zip(moved, line0))
             run = run + 1 if absent else 0
             if run > best:
                 best, at = run, times[i - run + 1]
@@ -1332,22 +1575,35 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     paint0 = paints_before(page, [tt["id"] for tt in targets if hidden0.get(tt["id"]) and tt["role"] != "emphasis"])
     scene = bool(page.evaluate("!!window.__imprimaturMotion.spec.scene"))
     spec = page.evaluate("(() => { const s = window.__imprimaturMotion.spec; return {beats: (s.beats || []).map(b => ({role: b.role, sel: JSON.stringify(b.sel), at: b.at, dur: b.dur, n: b.n, stagger: b.stagger, order: b.order})), emphasis: s.emphasis ? Object.assign({sel: JSON.stringify(s.emphasis.sel)}, s.emphasis.via ? {via: JSON.stringify(s.emphasis.via)} : {}) : null, steps: Array.isArray(s.steps) && s.steps.every(Array.isArray) ? s.steps.length : 0, axis: s.axis || null}; })()")
-    times, frames, text_series = [], [], []
+    frames = film = Film(rest)
+    inner_of = {id(tt): [o for o in on_canvas if contained(tt, o)] for tt in targets}
+    for tt in targets:
+        film.watch(tt, inner_of[id(tt)])
+    for tt, inside in word_boxes(targets, rest_text, overlays):
+        film.watch(tt, inside)
+        for ln in inside:
+            film.watch(ln)
+            film.watch(ln, against="first")
+    times, text_series = [], []
     chart_series, scale_series, travel_series = [], [], []
     may_scale = bool(page.evaluate("!!((window.__imprimaturMotion.spec.scale || {}).textScale)"))
     def sample(t):
-        page.evaluate("t => { const m = window.__imprimaturMotion; m.tl.pause(); if (m.idle) m.idle.pause(0); m.tl.time(Math.min(t, m.tl.duration()), true); }", t)
-        page.wait_for_timeout(25)
-        frames.append(Image.open(io.BytesIO(_png(page))).convert("RGB")); times.append(round(t, 3))
-        text_series.append(page.evaluate(TEXT_BOXES_JS))
-        chart_series.append(page.evaluate(CHART_STATE_JS) if rest_chart else None)
-        scale_series.append(page.evaluate(TEXT_SCALE_JS, False))
-        travel_series.append(page.evaluate(TRAVEL_JS, rest_tf))
+        # one call moves the clock, one reads everything the page can say about this moment. Until 2026-12-23
+        # each reading was a call of its own: seven or eight round trips a sample, each with Playwright's own
+        # bookkeeping (a stack walk), most of what the harness itself cost in processor time.
+        page.evaluate(SEEK_JS, t)
+        film.settle()
+        film.shoot(page); times.append(round(t, 3))
+        a = page.evaluate(SAMPLE_JS, {"chart": bool(rest_chart), "restTf": rest_tf, "tokens": bool(tokens), "born": has_travel})
+        text_series.append(a["text"])
+        chart_series.append(a["chart"])
+        scale_series.append(a["scale"])
+        travel_series.append(a["travel"])
         if tokens:
-            token_series.append(page.evaluate(TOKEN_RECTS_JS))
+            token_series.append(a["tokens"])
         if has_travel:
-            born_series.append(page.evaluate(BORN_RECTS_JS))
-        parts_series.append(page.evaluate(PARTS_JS, {"mode": "sample"}))
+            born_series.append(a["born"])
+        parts_series.append(a["parts"])
 
     token_series, parts_series, born_series = [], [], []
     has_travel = bool(page.evaluate("(window.__imprimaturMotion.spec.beats || []).some(b => b.effect === 'travel')"))
@@ -1361,17 +1617,20 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     # pixel out 40 ms before its end; a vertical one snaps to whole pixels and hid this).
     if times and duration - times[-1] > 1e-3:
         sample(duration)
+    film.develop()
     # completion: the restore (keepSplits) fires through onComplete; then the full restore (leaving the slide)
     # (the completion also starts the idle timeline — drift on the washes — on the wall clock: left to
     #  run, the frame shot 60 ms later was a different one on every run, and the `rest` hash of every
     #  slide with drift changed from run to run. It is held at its first frame, as during the samples.)
     page.evaluate("() => { const m = window.__imprimaturMotion; m.tl.progress(1); if (m.idle) m.idle.pause(0); }")
     page.wait_for_timeout(60)
-    frames.append(Image.open(io.BytesIO(_png(page))).convert("RGB")); times.append("complete")
+    film.shoot(page); film.develop(); times.append("complete")
+    if FILMS is not None:
+        FILMS[os.path.basename(path)] = (times[:-1], frames)
     parts_rest = parts_at_rest(page, parts_series)
     page.evaluate("() => window.__imprimaturMotion.toEnd()")
     page.wait_for_timeout(60)
-    frames.append(Image.open(io.BytesIO(_png(page))).convert("RGB")); times.append("left")
+    film.shoot(page); film.develop(); times.append("left")
 
     findings, rows = [], []
     for tt in targets:
@@ -1388,9 +1647,8 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
     for tt in targets:
         # every animated element inside this one is masked — a thin one too (a spotlight underline, a rule):
         # it is measured nowhere, but its travel must not make its host read as late
-        inner = [o for o in on_canvas if contained(tt, o)]
-        ref = crop(rest, tt, inner)
-        d = [mae(crop(f, tt, inner), ref) for f in frames]
+        inner = inner_of[id(tt)]
+        d = distances(frames, tt, inner, rest=rest)
         n_ent = len(d) - 2                       # entrance frames; d[-2] = complete, d[-1] = left
         landed = next((i for i in range(n_ent) if d[i] < LAND), None)
         label = f"{tt['id']} {tt['role']}:{tt['effect']} <{tt['tag']}> “{tt['text']}”" if tt["text"] else f"{tt['id']} {tt['role']}:{tt['effect']} <{tt['tag']}>"
@@ -1422,6 +1680,10 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
         zones_ = [z for z in tokens + sweeps if tt["x"] < z["x2"] and tt["x"] + tt["w"] > z["x"] and tt["y"] < z["y2"] and tt["y"] + tt["h"] > z["y"]]
         planned_end = max([planned_end] + [z["end"] for z in zones_])
         if landed >= int(0.9 * n_ent) and tt["role"] != "emphasis" and times[landed] > planned_end + 0.35:
+            under = landed_under(frames, times, rest, tt, inner, on_canvas, planned_end, n_ent)
+            if under is not None:       # (it stood still, and free of what covers it at rest, to the end: nothing more to ask)
+                row["landed_at"] = times[under]
+                continue
             findings.append({"kind": "LANDS AT THE END", "el": label, "t": times[landed], "detail": f"planned to land by {planned_end:.2f} s; entrance ends at {duration:.2f} s"})
         thr = MOVE * 2 if tt["draws"] else MOVE     # a drawn stroke's box overlaps its sibling rays; a real jump of a line reads far above 4
         # (inside a token travel's zone while it runs, a change is the travel: the element it moves, what it passes over)
@@ -1466,7 +1728,7 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
             findings.append({"kind": "TOKEN THROUGH A WALL", "el": f"{z['id']} × {wid}" + (f" “{w['text'][:30]}”" if w.get("text") else ""), "t": tm,
                              "detail": "the travelling element drives over another element of the slide — route it round (straight legs, `via` corners, "
                                        "`along` a lane) or mark it `passable` if it may cross it"})
-    findings += empty_containers(targets, rest_text, frames[:len(frames) - 2], times, rest, overlays)
+    findings += empty_containers(targets, rest_text, frames, times[:len(frames) - 2], rest, overlays)
     # the parts of a drawing: one fade for many parts, a row at once, a mark drawn against reading
     part_f, part_gram = motion_parts.part_findings(parts_series, times[:len(parts_series)], parts_rest,
                                                    directed=scene, recipe=motion_parts.director_recipe(path))
@@ -1489,7 +1751,7 @@ def analyze(page, path, step, trace=False, dead_max=DEAD_MAX, stepped=False):
                              "detail": f"digits still changing after {COUNT_BY:.0f} s — a count is over within {COUNT_BY:.0f} s of the slide starting"})
     # pace: a stretch of the build where nothing new reaches the screen
     n_ent = len(frames) - 2
-    change = change_series(frames[:n_ent], step)
+    change = change_series(frames, step)[:n_ent]
     holds = hold_windows(spec.get("beats") or [], spec.get("emphasis"))
     dead, med, floor = dead_stretches(change, times[:n_ent], holds, dead_max)
     if stepped:
@@ -1646,9 +1908,13 @@ def paper_frame(size, layers):
     return base
 
 
-def _shot(page):
-    from PIL import Image
-    return Image.open(io.BytesIO(_png(page))).convert("RGB")
+def _shot(page, reel=None):
+    """The screen as an image; `reel` also keeps it."""
+    png = _png(page)
+    im = _decode(png)
+    if reel is not None:
+        reel.add(png, im)
+    return im
 
 
 def slide_facts(page, path):
@@ -2151,7 +2417,8 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
     judged = min(fa["ink_rest"], fb["ink_rest"]) >= 3 * BLANK_SHARE      # a near-empty slide cannot be told from its paper
     carry = plan.get("carry")
     total = plan["ms"] / 1000.0 + CUT_TAIL
-    times, frames, inks, ghosts, tracks, in_blocks, kept, splits = [], [], [], [], [], [], [], []
+    times, frames, inks, ghosts, tracks, in_blocks, kept, splits = [], Reel(), [], [], [], [], [], []
+    tb, title_shots = fb["title"], []       # (the incoming title's box, cut out of every frame as it is shot)
     scale_series = {plan["inStage"]: [], plan["outStage"]: []}
     may_scale = True
     try:
@@ -2161,7 +2428,9 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
     t = 0.0
     while t <= total + 1e-6:
         viewer.seek(t * 1000.0)
-        im = _shot(page)
+        im = _shot(page, frames)
+        if tb:
+            title_shots.append(crop(im, tb))
         st = {x["id"]: x for x in page.evaluate(STAGES_JS)}
         s_in, s_out = st[plan["inStage"]], st[plan["outStage"]]
         ob = _stage_blocks(stage_of.get(plan["outStage"]), s_out, cover=s_in) if plan["outStage"] in stage_of else []
@@ -2172,7 +2441,7 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
             plain = _shot(page)
             tag.evaluate("e => e.remove()")
         ink = ink_share(plain, paper_frame(im.size, [(s_out, fa["paper"]), (s_in, fb["paper"])]))
-        times.append(round(t, 3)); frames.append(im); inks.append(ink); ghosts.append(ghost_pairs(ob, ib))
+        times.append(round(t, 3)); inks.append(ink); ghosts.append(ghost_pairs(ob, ib))
         splits.append(split_pair(s_out, s_in, ob, ib))
         for sid, sx in ((plan["inStage"], s_in), (plan["outStage"], s_out)):
             hosts = {}
@@ -2224,11 +2493,10 @@ def analyze_cut(page, facts, deck, n_from, n_to, step, viewer=None, stage_of=Non
         split_s, s_at, s_pair = fine_split[0], (fine_split[1] if fine_split[1] is not None else s_at), (fine_split[2] or s_pair)
     # press-to-title: the incoming title's box, from the paper to the resting slide
     legible = landed = None
-    tb = fb["title"]
     if tb and tb["w"] >= MIN_PX and tb["h"] >= MIN_PX:
         ref = crop(fb["rest"], tb)
         span = mae(crop(fb["paper"], tb), ref)
-        dist = [mae(crop(f, tb), ref) for f in frames]
+        dist = [mae(c, ref) for c in title_shots]
         if span > LAND:
             ok = [x <= LEGIBLE * span for x in dist]
             i = len(ok)
@@ -2406,7 +2674,17 @@ def _public(r):
 _W = {}
 
 
+def _end_with_parent(parent, every=1.0):
+    """A worker whose run was interrupted (killed, or ended by a caller's timeout) ends too, and its browser
+    with it. Until 2026-12-24 it stayed: ten of them measured slides nobody asked for any more, and held
+    their places in the queue (check_browser.slot) while other checks waited behind them."""
+    while os.getppid() == parent:
+        time.sleep(every)
+    os._exit(4)
+
+
 def _worker_init(view):
+    threading.Thread(target=_end_with_parent, args=(os.getppid(),), daemon=True).start()
     import atexit
     from playwright.sync_api import sync_playwright
     VIEW[0], VIEW[1] = int(view[0]), int(view[1])
@@ -2431,7 +2709,8 @@ def _slide_job(f, step, trace, dead_max, stepped, out_dir):
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        r = analyze(page, f, step, trace=trace, dead_max=dead_max, stepped=stepped)
+        with check_browser.slot(bulk=True):       # one slide's worth of the machine, then the next in the queue
+            r = analyze(page, f, step, trace=trace, dead_max=dead_max, stepped=stepped)
         r["sheet"] = sheet(r, out_dir) if r.get("findings") else None
     return _public(r), buf.getvalue()
 
@@ -2439,6 +2718,11 @@ def _slide_job(f, step, trace, dead_max, stepped, out_dir):
 def _cut_job(deck, steps, n_from, n_to, step, out_dir, arrive):
     """One cut in a worker: the worker's own viewer page, the facts of the two slides (computed once per
     worker), then analyze_cut exactly as the serial run calls it."""
+    with check_browser.slot(bulk=True):
+        return _cut_measured(deck, steps, n_from, n_to, step, out_dir, arrive)
+
+
+def _cut_measured(deck, steps, n_from, n_to, step, out_dir, arrive):
     st = _W.get("cuts")
     if st is None:
         page, viewer, stage_of, _ = _open_cuts(_W["b"], deck, steps)
@@ -2539,7 +2823,6 @@ def _cache_line(what, hits, measured, store, out=sys.stdout):
 
 
 def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport=None, workers=None, use_cache=True):
-    from playwright.sync_api import sync_playwright
     index = os.path.join(deck, "index.html")
     if not os.path.isfile(index):
         sys.exit(f"error: no index.html in {deck} — assemble the deck first")
@@ -2587,8 +2870,7 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
     fresh = {}
     n = 1
     if jobs is None or len(hits) < len(jobs):
-        with sync_playwright() as pw:
-            b = pw.chromium.launch(args=FLAGS)
+        with check_browser.open_browser(FLAGS) as b:
             page, viewer, stage_of, hooked_now = _open_cuts(b, deck, steps)
             if not hooked_now and not as_json:
                 print("(viewer without the hold / seek hook: held from outside, `play` at 70 % of the cut as that viewer schedules it)")
@@ -2612,16 +2894,15 @@ def run_cuts(deck, rng, step, out_dir, as_json, steps=False, back=True, viewport
                     r["sheet"] = cut_sheet(r, out_dir)
                     fresh[(i, j)] = r
                     report(i, j, r)
-            b.close()
     else:
         todo = []
     if n > 1:
-        gen = in_workers(n, _cut_job, [(deck, steps, i, j, step, out_dir, not steps) for i, j in todo])
-        for i, j in jobs:
-            r = hits[(i, j)] if (i, j) in hits else next(gen)
-            if (i, j) not in hits:
-                fresh[(i, j)] = r
-            report(i, j, r)
+        with contextlib.closing(in_workers(n, _cut_job, [(deck, steps, i, j, step, out_dir, not steps) for i, j in todo])) as gen:
+            for i, j in jobs:
+                r = hits[(i, j)] if (i, j) in hits else next(gen)
+                if (i, j) not in hits:
+                    fresh[(i, j)] = r
+                report(i, j, r)
     elif not todo:
         for i, j in jobs:
             report(i, j, hits[(i, j)])
@@ -2664,16 +2945,13 @@ def _slide_runs(files, step, trace, dead_max, stepped, out_dir, workers=None):
     if n > 1:
         yield from in_workers(n, _slide_job, [(f, step, trace, dead_max, stepped, out_dir) for f in files])
         return
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as pw:
-        b = pw.chromium.launch(args=FLAGS)
+    with check_browser.open_browser(FLAGS) as b:
         page = b.new_page(viewport={"width": 1920, "height": 1080})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         for f in files:
             r = analyze(page, f, step, trace=trace, dead_max=dead_max, stepped=stepped)
             r["sheet"] = sheet(r, out_dir) if r.get("findings") else None
             yield r, ""
-        b.close()
 
 
 # ── the determinism gate (H7) ────────────────────────────────────────────────────────────────
@@ -2742,7 +3020,13 @@ def compare_seeks(pw, deck, files):
     return worst, rows
 
 
-def run_determinism(deck, files, as_json=False, use_cache=True):
+def _seek_job(deck, f):
+    """One slide's determinism in a worker, with the gate's own browser (its flags are not the harness's)."""
+    with check_browser.slot(bulk=True):
+        return compare_seeks(_W["pw"], deck, [f])
+
+
+def run_determinism(deck, files, as_json=False, use_cache=True, workers=None):
     """`--determinism`: compare_seeks on every motion slide; exit 1 when any slide's reverse or cold
     frames fall to PSNR_MIN dB or below against the forward ones (a nondeterministic slide). A slide
     whose inputs are unchanged (the slide cache's key) comes from <deck>/.imprimatur-cache/."""
@@ -2759,8 +3043,14 @@ def run_determinism(deck, files, as_json=False, use_cache=True):
     todo = [f for f in names if f not in hits]
     worst, rows = {}, []
     if todo:
-        with sync_playwright() as pw:
-            worst, rows = compare_seeks(pw, deck, todo)
+        n = n_workers(workers, len(todo))
+        if n > 1:
+            for w, r in in_workers(n, _seek_job, [(deck, f) for f in todo]):
+                worst.update(w)
+                rows += r
+        else:
+            with check_browser.slot(), sync_playwright() as pw:
+                worst, rows = compare_seeks(pw, deck, todo)
     out = []
     for f in names:
         if f in hits:
@@ -2837,7 +3127,7 @@ def main():
     files = [os.path.join(deck, s) for s in args.slides] if args.slides else sorted(
         os.path.join(deck, f) for f in os.listdir(deck) if f.endswith(".html") and f[:2].isdigit() and 'id="imprimatur-motion"' in open(os.path.join(deck, f), encoding="utf-8").read())
     if args.determinism:
-        rc = run_determinism(deck, files, args.json, use_cache=not args.no_cache)
+        rc = run_determinism(deck, files, args.json, use_cache=not args.no_cache, workers=args.workers)
         if not args.slides:
             _record(deck, "motion-determinism", rc == 0)      # every slide: the export door accepts this pass
         return rc
@@ -2853,7 +3143,7 @@ def main():
     out_dir = args.out or os.path.join(deck, "motion", "harness")
     os.makedirs(out_dir, exist_ok=True)
     results, total = [], 0
-    # THE SLIDE CACHE: a slide is keyed by its HTML, every file it names, its director.json entry, the
+    # THE SLIDE CACHE: a slide is keyed by its HTML, every file it names, its scene (scene_files.py), the
     # runtime, vendor/, fonts/, the pack, the engine and the flags; only the slides whose key is new
     # are measured (--trace prints the series as it measures: never from the cache)
     store = result_cache.Store(deck, "harness-slides", enabled=not args.no_cache and not args.trace)
@@ -2866,17 +3156,21 @@ def main():
         if r:
             hits[f] = r
     todo = [f for f in files if f not in hits]
-    gen = _slide_runs(todo, args.step, args.trace, args.dead_max, args.steps, out_dir, args.workers) if todo else iter(())
 
     def in_order():
-        for f in files:
-            if f in hits:
-                yield hits[f], ""
-            else:
-                r, printed = next(gen)
-                if store.enabled:
-                    _cache_put(store, keys[f], r)
-                yield r, printed
+        # `closing`: the last next() leaves the generator inside its browser. Left there, it was closed
+        # whenever Python got round to it — in the middle of another check's call to its own browser,
+        # which then waited forever (measure.py runs several checks in one process, 2026-12-23).
+        with contextlib.closing(_slide_runs(todo, args.step, args.trace, args.dead_max, args.steps, out_dir, args.workers)
+                                if todo else (x for x in ())) as gen:
+            for f in files:
+                if f in hits:
+                    yield hits[f], ""
+                else:
+                    r, printed = next(gen)
+                    if store.enabled:
+                        _cache_put(store, keys[f], r)
+                    yield r, printed
     for r, printed in in_order():
         if printed:
             sys.stdout.write(printed)

@@ -437,6 +437,21 @@ def main():
         check("apply_fix: text that is not on the named line (±2) is refused, nothing changed",
               p.returncode == 1 and "is not on line" in p.stdout and open(slide, "rb").read() == raw, p.stdout)
         p = fix("--fix", "1", str(ln), 'id="slide"', 'id="slide" style="color:#123456"')
+        # the edit puts a planned slide's motion out of date: that alone never undoes it (2026-12-24)
+        import types
+        import apply_fix
+        was_run, was_gate = apply_fix.subprocess.run, apply_fix.gates.gate_slide
+        late = "motion spec is STALE — the body changed after choreography"
+        said = lambda found: types.SimpleNamespace(stdout=json.dumps({"pass": False, "total_failures": len(found),
+                                                                      "render_checks": {"01-x.html": {"motion_fails": found}}}), stderr="")
+        apply_fix.gates.gate_slide = lambda deck, paths: {"problems": []}
+        got = []
+        for found in ([late], [late, "motion: a beat is over budget"]):
+            apply_fix.subprocess.run = lambda *a, found=found, **k: said(found)
+            got.append(apply_fix.recheck(d, ["01-x.html"]))
+        apply_fix.subprocess.run, apply_fix.gates.gate_slide = was_run, was_gate
+        check("apply_fix: an out-of-date motion plan does not undo a fix, any other finding does",
+              got[0] == (True, []) and got[1][0] is False and "1 failure(s)" in got[1][1][0], got)
         check("apply_fix: a fix that breaks the static rules is reverted byte for byte, for the designer",
               p.returncode == 1 and "REVERTED" in p.stdout and open(slide, "rb").read() == raw, p.stdout + p.stderr)
         if not NO_BROWSER:

@@ -436,8 +436,8 @@ that is scaled or rotated at any sample (**TEXT SCALED**, a finding in `corporat
 
 #### Charts a library draws at run time (ECharts)
 
-A chart ECharts draws (the house pack's `42-data-chart`, `16-left-stats-numbered-list`,
-`charts/bar-chart.html`, `charts/donut-chart.html`) has no parts in the slide file: the slide holds
+A chart ECharts draws (a pack's data-chart template, or a bar or donut
+file in its `charts/` folder) has no parts in the slide file: the slide holds
 an empty container and a config, and the `<svg>` exists only once the page has run. Nobody marks
 it. It is read for its parts instead, and then planned exactly like a marked chart:
 
@@ -528,13 +528,33 @@ whose path runs right to left is wiped right instead (or reversed by the designe
 parts that annotates a bar arrives after the bar. A chapter break, a one-line thesis or any title-only slide
 has no recipe: the auto plan is right for it.
 
+### Motion from labels — the scene a script makes
+
+A designer marks the parts of the drawing (`data-part="<what it is>"`, rows `lane-1`, `lane-2` …)
+and their place in the story (`data-beat="1"` … the point last); `data-fx` only where the shape does
+not say how the part arrives. `choreograph.py` turns the labels into a scene (`motion_labels.py`,
+whose text states every rule) and plays it like any other: the title tier as the auto plan has it,
+marks before their words, rows one after another, a mark on a bar once the bar is under it, a mark at a
+line's end (its caption, and a line that sets off from it) once the pen is there, a hold,
+the last beat's telling mark as the `point`, all inside 4.5 s, in the pack's own effects. It is
+written to `motion/labels.json` (never edited: change the labels). The card a designer and a
+director work from is `motion-card.md`, printed with the deck's own numbers by `imprimatur motion-card`.
+
+A rule cannot say that an object goes to its place, that a line breaks away from another, or that a
+door swings: that is a scene an agent hands in. **Which scene counts**, best first:
+`motion/director-NN.json` (the slide's own, `imprimatur scene --submit NN --from F`), another
+`motion/director-<x>.json`, `motion/director.json`, the labels, the auto plan. A scene that loses is
+named in the run. A file that cannot be read, or a scene of the wrong shape, exits 1 when its slide
+is one the run plans, and that slide keeps the script's version.
+
 ### Director scenes — motion that tells the slide's story
 
-The auto plan reveals a slide; it cannot know what a diagram *means*. For every slide whose
-point is told by a visual or an order — a chart, a diagram, a map, a timeline, a KPI row, a
-table, a process; not a title-only slide — the **motion-director** agent
-(`roles/motion-director.md`, spawned once per motion deck at §7b, at either level) writes
-`<deck>/motion/director.json`: per slide, a one-sentence story and a scene — the world appears,
+The auto plan reveals a slide, and labels say an order; neither knows what a diagram *means*. For
+the slides whose point is something that moves (the thesis's `Moves:` line), and for the slides
+that tell their point by a visual or an order (a chart, a diagram, a map, a timeline, a KPI row, a
+table, a process; not a title-only slide) and carry no labels, the **motion-director** agent
+(`roles/motion-director.md`, spawned once per motion deck at §7b, at either level) hands in a
+scene (`motion/director-NN.json`): per slide, a one-sentence story and a scene — the world appears,
 the protagonist arrives (`enter-from`), travels the diagram (`travel`: a token born behind its
 source visits each waypoint along arcs, leaving a trace, revealing what each stop means via
 `onVisit`), the consequence lands, the point is made (`emphasis`). `choreograph.py` merges a
@@ -717,7 +737,7 @@ implied flow direction and a protagonist candidate, printed next to the brief's 
 Emphasis / Motion in ≤ 3 KB — the input a reasoning step needs, instead of raw HTML; (3) the
 director's judgement on top: who is the protagonist, where it starts, what changes, what is left
 behind. Several directors can work in parallel, each on `motion/director-<x>.json`; the
-choreographer merges `director*.json`.
+choreographer reads them all (§ Motion from labels: which scene counts).
 
 **The harness (1.6.0, after Roman: "make a visual harness for yourself instead of eyeballing").**
 `scripts/motion_harness.py <deck> [slides]` seeks every slide's timeline in 50 ms steps, fires
@@ -763,7 +783,7 @@ same on every run) and, on a later run, names every slide whose frames changed �
 and after an engine change to show which slides the change touched. `--determinism` is the H7 gate (part of `check motion` at §7b since 2026-12-19, beside `--cuts`; each whole-deck run records its pass for the export door): per slide, seven moments seeked forward, then back, then each loaded cold (`?t=`), every frame equal to its forward twin (hash, else PSNR > 45 dB); exit 1 names the slide whose timeline reads a random, a clock or a late style. **The cache**
 (2026-12-19, `scripts/result_cache.py`): the slide run, `--cuts` and `--determinism` keep each
 result in `<deck>/.imprimatur-cache/`, keyed by the slide's HTML and every file it names (and its
-`director.json` entry), for a cut by both of its slides and its place, plus the runtime
+handed-in scene), for a cut by both of its slides and its place, plus the runtime
 (`motion/*.js`), `index.html` for a cut, `vendor/`, `fonts/`, every file of the pack, the engine's
 sources and Playwright's version, and the flags that change a measurement. A one-slide fix
 measures that slide and the cuts on either side of it (four with the cuts going back); every run
@@ -995,9 +1015,9 @@ new slide is read as "that, in its context" without a word from the speaker.
 
 **Marking a pair.** The same `data-carry="<id>"` on the element on both slides, and nothing else
 in the markup. The narrative asks for it with a `Carry:` line in both briefs, with one id, and in
-`motion-thesis.md` (one to three pairs, or `Carry: none — <reason>`); the designer or, at §7b,
-the motion director adds the attribute to the thing itself (the number's own element, the icon
-tile), not to the card around it. A deck uses this once or twice, three times at most. On every
+`motion-thesis.md` (one to three pairs, or `Carry: none — <reason>`); the designer
+adds the attribute to the thing itself (the number's own element, the icon tile), not to the card
+around it; the motion director reports a missing one and never edits a slide. A deck uses this once or twice, three times at most. On every
 cut it stops meaning anything. A deck that carries nothing says why in its thesis; the motion
 critic flags one that does not.
 
@@ -1150,10 +1170,10 @@ two or unmark the pair.
 - **Once, after assembly and after the audits are clear** — motion must never mask a static
   defect. Run the three §7b commands above; read only the `--summary` (§ Reading the summary)
   and override only when a line is wrong (§ Overrides). Never hand-write a motion spec.
-- **Director, by default.** On every motion deck, spawn `motion-director` once (header block +
-  `DECK` + the slides whose point is told by a visual or an order — chart, diagram, map,
-  timeline, KPI row, table, process — and the bookends the thesis asks for, ≤ 2 KB); it serves
-  `motion-thesis.md`, writes `motion/director.json` and reports one line per scene; then re-run
+- **Director, where labels are not enough.** Spawn `motion-director` once (header block +
+  `DECK` + the slides `imprimatur next` names, ≤ 2 KB): those whose point is something that moves,
+  and visual slides nobody labelled; it serves
+  `motion-thesis.md`, hands its scenes in and reports one line per scene; then re-run
   `choreograph.py --deck-dir D` so the scenes merge in. Title-only slides (dividers, one-line
   statements, agendas) keep the auto plan.
 - **The harness is the gate.** A finding names the element and the moment (MOVES AFTER

@@ -64,13 +64,13 @@ PHASES = [
     ("1", "Intake", "audience, outcome, length, taste dials", [("note", "orchestrator → deck-brief.md")]),
     ("2", "Structure", "slide-by-slide skeleton, you approve it", [("note", "plan_check.py holds the variance dial")]),
     ("3", "Narrative", "story arc, one brief per slide", [("agent", "deck-narrative")]),
-    ("4", "Design", "template copied, content edited in", [("agent", "deck-designer × chunks"), ("gate", "hook checks every slide write")]),
-    ("5", "Audits", "mechanical checks, design critique", [("agent", "brand-audit ∥ design-crit")]),
+    ("4", "Design", "one look for the deck, then the slides", [("agent", "art-director → deck-designers"), ("gate", "hook checks every slide write")]),
+    ("5", "Audits", "mechanical checks, design critique", [("agent", "brand-audit ∥ design-crit ∥ blind-crit")]),
     ("6", "Revisions", "one merged fix batch, re-checked", [("note", "≤ 2 rounds, then escalate")]),
-    ("7", "Assembly", "viewer + metadata from deck state", [("skill", "assemble_deck.py"), ("skill", "7b choreograph · opt-in motion")]),
+    ("7", "Assembly", "viewer + metadata from deck state", [("skill", "assemble_deck.py"), ("skill", "7b motion, if asked for · motion-crit")]),
     ("8", "Preview", "served locally, one whole-deck QA", [("note", "a look-ahead, not a sign-off")]),
     ("9", "Review", "click an element, say what to change", [("skill", "deck-review"), ("gate", "zero open comments")]),
-    ("10", "Export", "PDF, editable PPTX, or both", [("skill", "pdf-export · pptx-export"), ("gate", "export gate: no failing check")]),
+    ("10", "Export", "PDF, editable PPTX, one HTML file", [("skill", "pdf · pptx · html export"), ("gate", "export gate: no failing check")]),
 ]
 
 W, H = 1600, 640

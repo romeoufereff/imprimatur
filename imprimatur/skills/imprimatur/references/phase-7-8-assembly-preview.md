@@ -33,10 +33,12 @@ Every item, every time:
 
 `imprimatur run 7b`, after assembly and after §5–6 are clear: the auto plan (one browser
 launch: an insert-only block in each slide's `<head>`, spec + `motion/motion.js`, and
-`motion/motion.json`), its summary (one line per slide), then — once the motion director's
-`motion/director.json` is on disk — the plan again with its scenes merged, the motion gate
+`motion/motion.json`; a slide whose parts the designer labelled plays the scene a script makes
+from them), its summary (one line per slide), then — once the motion director has handed its
+scenes in — the plan again with them merged, the motion gate
 (`check motion`: the slides, every cut, determinism) and the contact sheet. While the director
-is due, the run stops after the summary and says so. The runtime is a no-op under the browser
+is due, the run stops after the summary and says so. A scene that is late does not hold the deck:
+where the script made one from the labels, `imprimatur run 7b --late` goes on with that. The runtime is a no-op under the browser
 automation, so §8's QA, the PDF and the PPTX see the static slide; QA also fails any slide whose
 animated end state is not pixel-identical to it. Full reference: `motion.md`. A deck without
 the §1 opt-in never reaches this section.
@@ -54,11 +56,12 @@ the §1 opt-in never reaches this section.
   (`left`, `right`, `up` or `down`; a transition without a suffix keeps its own default). The
   whole deck uses that one direction; a per-slide `motion.dir` override is for a slide the
   thesis itself turns, not for variety.
-- **The director by default.** Every motion deck gets one `motion-director` spawn for its
-  slides that carry the point through a visual or an order: a chart, a diagram, a map, a
-  timeline, a KPI row, a table, a process. `imprimatur next` lists them at 7b (a `bespoke`,
-  `chart` or `pipeline` visual, or a brief or template that names one of those shapes; never a
-  cover, divider, breather or closing). It does not wait for the deck to have opted into
+- **The script by default, the director where something moves.** A labelled slide (`data-part`,
+  `data-beat`) has its scene already. One `motion-director` spawn writes the scenes no label can
+  say: the slides on the thesis's `Moves:` line, usually three or four, and of the slides that
+  carry the point through a visual or an order (a chart, a diagram, a map, a timeline, a KPI row, a
+  table, a process) those nobody labelled. `imprimatur next` lists them at 7b (never a
+  cover, divider, breather or closing); when it lists none, nothing is spawned. It does not wait for the deck to have opted into
   cinematic motion: the calm language gets story-driven scenes too, in its own ease. Title-only
   slides keep the auto plan.
 - **Review sees the whole story.** The contact sheet `run 7b` writes,

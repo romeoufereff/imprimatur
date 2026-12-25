@@ -27,7 +27,8 @@ Write one thing: its own report, a markdown file in a round folder of a deck
 (`<deck>/blind/r<N>/report.md`), when the orchestrator asks it to save it there (until
 2026-12 every Write was denied, so a stand-in critic with a Write tool could not save the
 report it was told to). Nothing else: no slide, no file elsewhere under blind/, no file
-outside a deck. Its blindness is this rule, not its prompt.
+outside a deck. Its blindness is this rule, not its prompt. The fast flow's critic of one slide
+(`slide-crit`) has the same lane with images only: its lines go out through `imprimatur fast verdict`.
 
 "Main session" = the hook input carries no `agent_type` (the reference
 documents `agent_id`/`agent_type` as present only inside a subagent). Inside
@@ -161,8 +162,15 @@ def main():
     except Exception:
         return 0
 
-    if str(payload.get("agent_type") or "").split(":")[-1] == "blind-crit":
+    role = str(payload.get("agent_type") or "").split(":")[-1]
+    if role == "blind-crit":
         return blind_lane(payload)
+    if role == "slide-crit":
+        base = os.path.basename((payload.get("tool_input") or {}).get("file_path") or "")
+        if payload.get("tool_name") != "Read" or not IMAGE_RE.search(base):
+            deny(f"BLOCKED (blind lane): {base or payload.get('tool_name')} — a slide's critic opens the picture "
+                 "`imprimatur fast wait still` printed and nothing else: what the slide says must come from the picture.")
+        return 0
     if payload.get("agent_type"):
         return 0  # inside a subagent — not the orchestrator's lane
 

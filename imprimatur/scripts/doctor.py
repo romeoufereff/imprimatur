@@ -26,9 +26,11 @@ Usage:
 Exit 0 when nothing FAILs (warnings allowed), 1 otherwise. No network, nothing written.
 """
 import argparse
+import importlib.metadata
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -47,6 +49,7 @@ PACKAGES = [
     ("numpy", "numpy", True, "SVG geometry"),
     ("pdfplumber", "pdfplumber", False, "the forge reads PDF brand guides"),
     ("pypdfium2", "pypdfium2", False, "the forge rasterises PDF pages"),
+    ("cv2", "opencv-python-headless", False, "the motion check compares pictures faster"),
     ("pytest", "pytest", False, "validate_all.sh runs svg-reconstruct's tests"),
 ]
 
@@ -86,6 +89,25 @@ def check_packages(rep):
             rep.add("packages", FAIL if required else WARN,
                     f"{pip} missing ({why})" + ("" if required else ", optional"),
                     f"pip install -r {req}" if required else f"pip install {pip}")
+
+
+def pinned(req, name):
+    """The version requirements.txt pins `name` to, or None."""
+    m = re.search(rf"^{re.escape(name)}==([\w.]+)", open(req, encoding="utf-8").read(), re.M)
+    return m and m.group(1)
+
+
+def check_playwright_version(rep, have=None):
+    """Each Playwright brings its own Chromium: with another one than the pinned, a check may judge a slide differently."""
+    want = pinned(os.path.join(_paths.plugin_root(__file__), "requirements.txt"), "playwright")
+    if have is None:
+        try:
+            have = importlib.metadata.version("playwright")
+        except importlib.metadata.PackageNotFoundError:
+            return
+    if want and have != want:
+        rep.add("packages", WARN, f"playwright {have}, tested with {want}: checks may differ from other computers'",
+                f"pip install playwright=={want} && python3 -m playwright install chromium webkit")
 
 
 def check_browsers(rep):
@@ -285,6 +307,7 @@ def main(argv=None):
     rep = Report()
     check_python(rep)
     check_packages(rep)
+    check_playwright_version(rep)
     check_browsers(rep)
     check_tailwind(rep)
     root = check_engine(rep)

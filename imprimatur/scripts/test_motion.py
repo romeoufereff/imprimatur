@@ -996,6 +996,10 @@ def carry_plan_checks(check):
     num = lambda x, y, **kw: el("n", x, y, 180, 60, text=kw.pop("text", "1,900h"), font=kw.pop("font", 56.0), **kw)
     ok_t = C.carry_moves([num(100, 600)], [num(1100, 300)])
     check("carry: text at the same size and the same words is carried on its first line box", len(ok_t[0]) == 1 and ok_t[0][0]["text"] is True and not ok_t[2], ok_t)
+    check("carry: a mark whose pair is refused does not count as arriving, so its label decides how it builds; a pair that travels does, "
+          "and a neighbour known by its marks alone is not judged",
+          C._refused_here([num(100, 600)], [num(1100, 300, text="2,000h")]) == {"n"} and C._refused_here([num(100, 600)], [num(1100, 300)]) == set()
+          and C._refused_here([{"id": "n"}], [num(1100, 300)]) == set() and C._refused_here(None, None) == set())
     cases = [
         ("words", [num(100, 600)], [num(1100, 300, text="2,000h")]),
         ("font-size", [num(100, 600, font=112.0)], [num(1100, 300, font=48.0)]),

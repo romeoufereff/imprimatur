@@ -95,8 +95,10 @@ DECK_ARTIFACTS = {
     ".imprimatur-record.json",         # gates.py: the engine's record of checks and the pack's fingerprint
     "findings.md", "report.md",        # blind/rN/ (blind-crit); forge/fidelity/ (fidelity_diff.py)
     "disputes.md",                     # blind/rN/: the orchestrator's evidence against a blind finding
-    "director.json", "motion.json",    # motion/ (motion-director, choreograph.py)
+    "director.json", "motion.json", "labels.json",    # motion/ (scene_files.py, choreograph.py)
     "motion-thesis.md",                # deck-narrative on a motion deck (the deck's one motion idea)
+    "contract.json", "cast.md", "approved-story.md",   # the fast flow: its one plan, and the skeleton as approved
+    "scene.json",                      # a slide-builder's scene on its way to `imprimatur scene --submit`
     "art-direction.md",                # art-director at 4art (the visual system, a concept per slide)
 }
 # Files of a design-system pack ({PACK}/…), which the plugin reads but does not ship.

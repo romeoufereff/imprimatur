@@ -251,8 +251,9 @@ def trace_x_checks(check, root, pw):
 
 # ── H3 · counters that land ──────────────────────────────────────────────────────────────────────
 # MuseoSans (the house pack's face) draws proportional figures and has `tnum`; Georgia has no `tnum`
-MUSEO = "file://" + os.path.join(os.path.dirname(HERE), "design-system", "fonts", "MuseoSans-700-latin.woff2")
-KPI = (f'<style>@font-face{{font-family:MuseoT;src:url("{MUSEO}");font-weight:700}}</style>'
+MUSEO = os.path.join(os.path.dirname(HERE), "design-system", "fonts", "MuseoSans-700-latin.woff2")
+HAS_MUSEO = os.path.isfile(MUSEO)       # a published copy ships no font files: the count is checked, its tabular figures are not
+KPI = ((f'<style>@font-face{{font-family:MuseoT;src:url("file://{MUSEO}");font-weight:700}}</style>' if HAS_MUSEO else "") +
        '<div id="kpi" style="position:absolute;left:200px;top:340px;margin:0;font-family:MuseoT;font-size:160px;font-weight:700">1,284</div>'
        '<div id="kpi2" style="position:absolute;left:1100px;top:340px;margin:0;font-family:Georgia;font-size:160px">4,310</div>')
 H3_SLIDES = {"01-kpi.html": story._h1("Dives booked this season") + KPI, "02-next.html": story._h1("What the number buys") + story._p("A second boat.")}
@@ -305,9 +306,13 @@ def count_checks(check, root, pw):
     check("H3 time-pure: seeking the same times backwards shows the same digits", back == [r[1] for r in fwd],
           [(r[0], r[1], q) for r, q in zip(fwd, back) if r[1] != q][:5])
     counting = [r[2] for r in fwd if at + 0.02 < r[0] < landed - 0.02] if landed else []
-    check("H3 tabular figures while it counts (a face with `tnum`), the static style once it lands",
-          counting and all("tabular-nums" in v for v in counting) and end_style == static_style and end_text == "1,284",
-          {"while counting": sorted(set(counting)), "static": static_style, "end": end_style})
+    if HAS_MUSEO:
+        check("H3 tabular figures while it counts (a face with `tnum`)", counting and all("tabular-nums" in v for v in counting),
+              {"while counting": sorted(set(counting))})
+    else:
+        print("SKIP  H3 tabular figures while it counts: this copy ships no face with `tnum`")
+    check("H3 the static style once it lands", end_style == static_style and end_text == "1,284",
+          {"static": static_style, "end": end_style, "text": end_text})
     plain = [r[3] for r in fwd if at + 0.02 < r[0] < landed - 0.02] if landed else []
     moved = len({r[4] for r in fwd})
     check("H3 a face without tabular figures (Georgia) counts in its own figures: no font-variant-numeric set",

@@ -14,10 +14,10 @@ agent's role definitions and early checks.
 audits, and the same gates produce a deck in a completely different flavor. The pack shipped here
 is the brand's; see [Swapping the design system](#swapping-the-design-system) to use your own.
 
-This is the orchestrator skill plus 8 required sub-skills and 2 optional specialists
-(svg-reconstruct, pptx-export), each a self-contained `SKILL.md`. The orchestrator owns intake,
-coordination, state tracking, and the final export gate; it never generates content or pixels
-itself.
+This is the orchestrator skill. It owns intake, coordination, state tracking, and the final export
+gate; it never generates content or pixels itself. The judgment goes to the role briefs in
+`roles/`, the mechanics to six more skills and the `imprimatur` command
+([Roles and skills](#roles-and-skills)).
 
 ## Why this exists
 
@@ -33,8 +33,15 @@ The ten phases, the agents and the gates are drawn in the repository's top-level
 [README](../../../README.md#how-it-works); phase-by-phase detail, revision-limit rules and
 error handling live in [`SKILL.md`](SKILL.md), and end-to-end test scenarios in
 [`TESTING-GUIDE.md`](TESTING-GUIDE.md). In one breath: intake → structure (you approve) →
-narrative → design plan and designer agents → brand-audit ∥ design-crit → revisions →
-assembly → preview → visual review (zero open comments) → PDF / PPTX export.
+narrative → design plan, art direction and designer agents → brand-audit ∥ design-crit ∥
+blind-crit → revisions → assembly (and motion, if asked for) → preview → visual review (zero open
+comments) → PDF / PPTX / HTML export.
+
+That is the standard flow. Two others replace its middle and keep the approvals, the checks and the
+export door: the **fast flow** ([`references/fast-flow.md`](references/fast-flow.md), steps 3f and
+4f: one contract, then a builder and a critic per slide, all at once) and the **daily flow**
+([`references/daily-flow.md`](references/daily-flow.md), step 4d: one command, single model calls, no
+agents, about $3 for ten slides). The flow is chosen at intake with `imprimatur next --set-flow`.
 
 ## Architecture: engine vs. pack
 
@@ -144,20 +151,36 @@ And confirm no brand value leaked back into the engine — this should print not
 grep -rn -i "yourbrand" . --exclude-dir=design-system --exclude-dir=evals
 ```
 
-## Sub-skills
+## Roles and skills
 
-| Skill | Role |
+**Roles** need judgment. Each is a brief in [`roles/`](../../roles/), run as a fresh agent where the
+agent can start one, else in turn by the one session.
+
+| Role | What it does |
 |---|---|
-| [`design-system`](design-system/SKILL.md) | The swappable brand pack — tokens, template library, typography, SVG/chart rules. Not a workflow step; every other skill reads it. |
-| [`deck-narrative`](deck-narrative/SKILL.md) | Story strategist — Pyramid/S-curve/SCQA framing, slide-by-slide visual concept briefs |
-| [`deck-designer`](deck-designer/SKILL.md) | Generates each slide by byte-copying a pack template (`new_slide.py`) and editing content — one chunk of ≤ 3 slides (a bespoke, chart or pipeline slide alone) per agent, chunks in parallel |
-| [`brand-audit`](brand-audit/SKILL.md) | Compliance: consumes the whole-deck `qa.py --json` once, then the judgment rows (logo, eyebrow, acronyms, gradient contrast) |
-| [`design-crit`](design-crit/SKILL.md) | Principles-based design review (hierarchy, whitespace, assertion-evidence, anti-slop tells) + deck-level verdict from `plan_check.py` |
-| *(HTML preview)* | Orchestrator §8, inline — `imprimatur preview` over the deck folder plus one whole-deck `qa.py --json` |
-| [`deck-review`](deck-review/SKILL.md) | Click-to-comment visual review harness + refine loop — the gate before export |
-| [`pdf-export`](pdf-export/SKILL.md) | Renders the final deck to PDF via Playwright element screenshots |
-| [`svg-reconstruct`](svg-reconstruct/SKILL.md) | *SVG specialist* — parametric geometry for **every** bespoke SVG: 20 recipe types, plus the rules and Design Principles any one-off diagram is authored under. Never eyeball path data |
-| [`pptx-export`](pptx-export/SKILL.md) | *Optional export* — editable PowerPoint via Playwright→JSON-IR→python-pptx; pdf-export stays the fidelity reference |
+| [`source-extract`](../../roles/source-extract.md) | Reads the user's sources at intake into `Input/source-notes.md` |
+| [`deck-narrative`](../../roles/deck-narrative.md) | Story strategist: Pyramid/S-curve/SCQA framing, one brief per slide, the deck's motion idea |
+| [`art-director`](../../roles/art-director.md) | One visual system for the deck and a concept per slide, before anything is drawn |
+| [`deck-designer`](../../roles/deck-designer.md) | Builds a chunk of ≤ 3 slides (a bespoke, chart or pipeline slide alone) from pack templates, chunks in parallel; labels drawings for motion |
+| [`brand-audit`](../../roles/brand-audit.md) | Compliance: one whole-deck `qa.py --json`, then the judgment rows no script settles |
+| [`design-crit`](../../roles/design-crit.md) | Principles-based review (hierarchy, whitespace, assertion-evidence, anti-slop tells) and a deck-level verdict |
+| [`blind-crit`](../../roles/blind-crit.md) | Sees the rendered pictures only and says what each slide seems to claim |
+| [`motion-director`](../../roles/motion-director.md) | Motion scenes for the slides whose point is something that moves, and for visual slides nobody labelled |
+| [`motion-crit`](../../roles/motion-crit.md) | Judges the motion from frozen frames |
+| [`deck-contract`](../../roles/deck-contract.md), [`slide-builder`](../../roles/slide-builder.md), [`slide-crit`](../../roles/slide-crit.md) | Fast flow only: one contract for the deck, then a builder and a critic per slide |
+
+**Skills** wrap the scripts:
+
+| Skill | What it does |
+|---|---|
+| [`deck-review`](../deck-review/SKILL.md) | Click-to-comment review page and refine loop, the gate before export |
+| [`pdf-export`](../pdf-export/SKILL.md) | The deck as PDF, via Playwright element screenshots |
+| [`pptx-export`](../pptx-export/SKILL.md) | The deck as editable PowerPoint; pdf-export stays the fidelity reference |
+| [`html-export`](../html-export/SKILL.md) | The whole deck, motion included, as one offline `.html` file |
+| [`svg-reconstruct`](../svg-reconstruct/SKILL.md) | Parametric geometry for **every** bespoke SVG: 20 recipe types and the rules any one-off diagram is authored under. Never eyeball path data |
+| [`design-system-forge`](../design-system-forge/SKILL.md) | Builds a pack from a brand deck, a guidelines PDF or a site |
+
+The pack itself ([`design-system`](../../design-system/SKILL.md)) is not a workflow step; every role reads it.
 
 ## Verify
 
@@ -166,9 +189,9 @@ imprimatur/scripts/validate_all.sh          # everything
 imprimatur/scripts/validate_all.sh --fast   # skip the browser-rendered checks
 ```
 
-Seventeen stages: skill structure, agent frontmatter, the brand firewall, the pack's own
-rules, WCAG contrast, canvas bounds, silent paint, the acceptance test, and the gates'
-own tests. This replaced four copies of "the acceptance test" that lived in four documents
+More than a hundred stages: skill structure, agent frontmatter, the brand firewall, the pack's own
+rules, WCAG contrast, canvas bounds, silent paint, the acceptance test, and the tests of the gates,
+the flows, the motion engine and the exports. This replaced four copies of "the acceptance test" that lived in four documents
 with three different working directories between them.
 
 ## Early checks (hooks)
@@ -200,27 +223,27 @@ over 40 K, where it can find the session log.
 
 ## Dependencies
 
-Nothing in this pipeline requires a build step for the LLM-authored parts (narrative, design-crit
-are pure reasoning skills). The parts that touch a browser or a file need:
+The parts that touch a browser or a file need:
 
 | Purpose | Dependency | Used by |
 |---|---|---|
-| Slide styling | Tailwind CSS **Play CDN** (inline config per file) | design-system templates, deck-designer output |
-| Charts | Apache **ECharts 5** (CDN, SVG renderer) | deck-designer, pack `charts/` |
+| Slide styling | Tailwind CSS **Play CDN** (inline config per file) while a slide is worked on; the **Tailwind CLI** (Node.js) compiles it at assembly, so the deck folder plays offline | templates, slides; `imprimatur assemble`, html-export |
+| Charts | Apache **ECharts 5** (SVG renderer) | deck-designer, pack `charts/` |
 | Fonts | whatever the pack bundles in `design-system/fonts/` | every generated slide |
-| Rendering / screenshots | **Playwright** (Python) + `playwright install chromium` | check_overflow, check_contrast, pdf-export |
-| PDF assembly | **Pillow**, **PyPDF2** | pdf-export |
+| Rendering / screenshots | **Playwright** (Python, pinned version) with Chromium and WebKit | every render check, the motion harness, pdf-export |
+| Motion check | **Pillow**; **OpenCV** if installed, for less processor time | motion_harness |
+| PDF assembly | **Pillow**, **pypdf** | pdf-export |
 | PPTX assembly | **python-pptx** | pptx-export |
 | Local preview server | Python **stdlib** `http.server` (`deck_server.py`; stops at acceptance) | orchestrator §8 preview, deck-review served mode |
 | Everything else | Python 3 **stdlib only** | validators, gallery, review harness |
 
 ```bash
-pip install playwright Pillow PyPDF2 python-pptx
-playwright install chromium
+pip install -r imprimatur/requirements.txt
+python3 -m playwright install chromium webkit
 ```
 
-No Node.js, no npm build, no API keys — Tailwind and ECharts load from public CDNs at render time,
-and font/token/logo assets are bundled inside the pack.
+Node.js is needed for assembly and the HTML export. No API keys: the model calls go through the agent
+that runs the pipeline. `imprimatur doctor` says what is missing.
 
 ## Folder layout
 
@@ -230,14 +253,14 @@ and font/token/logo assets are bundled inside the pack.
 │   ├── pipeline.json                ← roles, steps, gates, skills, hook bindings: one manifest
 │   ├── roles/                       ← the judgment-bearing stages' briefs, in no agent's terms
 │   ├── adapters/                    ← per agent: how roles, tools and hooks map onto it
-│   ├── bin/imprimatur               ← doctor · next · check · blind
+│   ├── bin/imprimatur               ← doctor · next · run · check · export, and one command per script
 │   ├── skills/
 │   │   ├── imprimatur/              ← the orchestrator (you are in its README)
 │   │   │   SKILL.md · README.md · TESTING-GUIDE.md
 │   │   │   references/ · templates/ · evals/
 │   │   ├── design-system-forge/     ← builds a pack from a brand deck or PDF
 │   │   ├── deck-review/             ← the §9 visual gate
-│   │   ├── pdf-export/  pptx-export/
+│   │   ├── pdf-export/  pptx-export/  html-export/
 │   │   └── svg-reconstruct/         ← all bespoke SVG goes through this
 │   ├── agents/ hooks/               ← generated by an adapter from pipeline.json (+ hook scripts)
 │   ├── scripts/                     ← ds_config, validate, contrast, overflow,
@@ -265,9 +288,8 @@ The **engine** — SKILL.md files, agent definitions, Python scripts, hooks, pro
 manifest schema — is [MIT-licensed](../../../LICENSE.md): free to use, modify, and
 redistribute, with attribution.
 
-The **pack is not**. `imprimatur/design-system/` carries brand colour values, logo
-geometry and template content, none of which the MIT licence covers. Its fonts are Source
-Sans 3 under the SIL Open Font License and are genuinely redistributable; nothing else in
-that folder is. The two travel together in this repository, so the licence boundary is the
-folder boundary rather than a repository boundary — read the
-[scope note](../../../LICENSE.md) before sharing any of it onward.
+The **pack carries its own licence**. `imprimatur/design-system/` holds one brand's colour values,
+logo geometry, template content and fonts, and its owner decides who may pass them on: the
+`licensing` block of its `design-system.json` says so in words, and the repository's
+[LICENSE.md](../../../LICENSE.md) says it for the pack that ships here. The licence boundary is the
+folder boundary, so read both before sharing a pack onward.

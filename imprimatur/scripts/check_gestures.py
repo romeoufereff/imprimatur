@@ -70,11 +70,11 @@ PAINTS = [   # (class, regex over a runtime case body)
 ]
 HIGH, MEDIUM = {"filter", "text", "dom"}, {"clip", "stroke", "scale", "top", "background", "text-stroke", "geometry", "fill"}
 # a case that hands its work to a helper is read through it (the chart gestures are one line each in addBeat)
-HELPERS = {"followThrough(": "followThrough", "nudge(": "nudge", "growBar(": "growBar", "strokeReveal(": "strokeReveal",
+HELPERS = {"followThrough(": "followThrough", "nudge(": "nudge", "growBar(": "growBar", "strokeReveal(": ["strokeReveal", "penAlong"], "penAlong(": "penAlong",
            "tokenTravel(": "tokenTravel", "sweepRing(": "sweepRing", "solidify(": "solidify", "turnTween(": "turnWriter",
            # (2026-12, H8–H12) a helper that draws through helpers of its own is read with them (a list)
            "morphBox(": ["morphBox", "shellFrame", "morphShell"], "keyMorph(": ["keyMorph", "pairOf", "prepareKeyMorph"],
-           "writeIn(": ["writeIn", "prepareWrite", "strokeReveal"], "copyTo(": ["copyTo", "prepareCopy"], "circumscribe(": ["circumscribe", "prepareCircle"]}
+           "writeIn(": ["writeIn", "prepareWrite", "strokeReveal", "penAlong"], "copyTo(": ["copyTo", "prepareCopy"], "circumscribe(": ["circumscribe", "prepareCircle"]}
 SHAPE_ROLES = {"bar", "arc", "connector", "svg-card", "image", "chartBlock", "scene", "visit", "chart-mark", "chart-note", "chart-frame"}
 
 

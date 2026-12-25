@@ -3,7 +3,7 @@
 Story scorecard of a choreographed deck: does its motion tell the argument? No browser.
 
 Reads what the pipeline already wrote — `motion/motion.json` (the plan the runtime plays),
-`motion/director*.json` (the scenes), `narrative-outline.md` (the briefs) and
+`motion/` scene files (scene_files.py), `narrative-outline.md` (the briefs) and
 `motion-thesis.md` (the deck's one motion idea) — and reports, per slide:
 
   meaning    the share of beats (outside the title tier) whose effect encodes data or a
@@ -56,13 +56,13 @@ Usage:
 Exit 0 when the deck could be read, 2 when it has no motion/motion.json.
 """
 import argparse
-import glob
 import json
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scene_files  # noqa: E402
 from narrative_brief import CUT_FIELDS, outgoing, split_outline  # noqa: E402
 
 HOLD_MIN = 0.3            # the hold a point needs (motion.md § Story recipes: 0.3–0.5 s)
@@ -104,15 +104,6 @@ def load_json(path):
             return json.load(f)
     except (OSError, ValueError):
         return None
-
-
-def load_director(deck):
-    out = {}
-    for p in sorted(glob.glob(os.path.join(deck, "motion", "director*.json"))):
-        d = load_json(p)
-        if isinstance(d, dict) and isinstance(d.get("slides"), dict):
-            out.update(d["slides"])
-    return out
 
 
 def parse_cut(text):
@@ -649,7 +640,7 @@ def score(deck):
     plan = load_json(os.path.join(deck, "motion", "motion.json"))
     if not isinstance(plan, dict) or not isinstance(plan.get("slides"), list):
         raise FileNotFoundError(f"{deck}: no motion/motion.json (run choreograph.py first)")
-    director = load_director(deck)
+    director = scene_files.read(deck).slides
     briefs = load_briefs(deck)
     thesis = load_thesis(deck)
     rows = load_thesis_rows(deck)

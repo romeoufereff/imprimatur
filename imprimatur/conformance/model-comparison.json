@@ -4,9 +4,9 @@
   "effort": "high",
   "timeout_minutes": 150,
   "start_warning_minutes": 5,
-  "roles": ["orchestrator", "source-extract", "deck-narrative", "art-director", "deck-designer", "brand-audit", "design-crit", "blind-crit", "motion-director", "motion-crit"],
+  "roles": ["orchestrator", "source-extract", "deck-narrative", "art-director", "deck-designer", "brand-audit", "design-crit", "blind-crit", "motion-director", "motion-crit", "deck-contract", "slide-builder", "slide-crit"],
   "roles_used": ["orchestrator", "deck-narrative", "art-director", "deck-designer", "brand-audit", "design-crit", "blind-crit"],
-  "vision_roles": ["design-crit", "blind-crit", "motion-crit"],
+  "vision_roles": ["design-crit", "blind-crit", "motion-crit", "slide-crit"],
   "mixes": {
     "all-haiku": {
       "title": "Haiku 5.5 everywhere",
@@ -33,7 +33,10 @@
         "design-crit": "claude-opus-5-5",
         "blind-crit": "claude-opus-5-5",
         "motion-director": "claude-opus-5-5",
-        "motion-crit": "claude-opus-5-5"
+        "motion-crit": "claude-opus-5-5",
+        "deck-contract": "claude-opus-5-5",
+        "slide-builder": "claude-sonnet-5-5",
+        "slide-crit": "claude-opus-5-5"
       }
     },
     "tiered": {
@@ -55,7 +58,10 @@
         "design-crit": "claude-opus-5-5",
         "blind-crit": "claude-opus-5-5",
         "motion-director": "claude-opus-5-5",
-        "motion-crit": "claude-opus-5-5"
+        "motion-crit": "claude-opus-5-5",
+        "deck-contract": "claude-opus-5-5",
+        "slide-builder": "claude-opus-5-5",
+        "slide-crit": "claude-opus-5-5"
       }
     },
     "default": {
@@ -71,7 +77,10 @@
         "design-crit": "claude-sonnet-5-5",
         "blind-crit": "claude-opus-5-5",
         "motion-director": "claude-opus-5-5",
-        "motion-crit": "claude-sonnet-5-5"
+        "motion-crit": "claude-sonnet-5-5",
+        "deck-contract": "claude-opus-5-5",
+        "slide-builder": "claude-sonnet-5-5",
+        "slide-crit": "claude-opus-5-5"
       }
     },
     "cheapest": {
@@ -87,7 +96,10 @@
         "design-crit": "claude-sonnet-5-5",
         "blind-crit": "claude-sonnet-5-5",
         "motion-director": "claude-haiku-5-5",
-        "motion-crit": "claude-sonnet-5-5"
+        "motion-crit": "claude-sonnet-5-5",
+        "deck-contract": "claude-sonnet-5-5",
+        "slide-builder": "claude-haiku-5-5",
+        "slide-crit": "claude-sonnet-5-5"
       }
     }
   },

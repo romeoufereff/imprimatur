@@ -13,7 +13,7 @@ and design audits, a visual review round where you can edit slides directly, the
 PowerPoint or single-file HTML export. What separates it from a template library is that every stage is checked
 against a **design-system pack**, and nothing exports while a check is failing.
 
-It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.16.0, Python 3.10+ and Node.js, MIT throughout.
+It is a [Claude Code](https://claude.com/claude-code) plugin. Version 1.17.0, Python 3.10+ and Node.js, MIT throughout.
 
 ## In sixty seconds
 
@@ -21,7 +21,7 @@ You say something like:
 
 > Build me a twelve-slide executive briefing on where the platform migration stands. The audience is the operating committee. I need a PDF and an editable PowerPoint.
 
-Imprimatur asks what it still needs to know, shows you a slide-by-slide skeleton to approve, and runs. The deck folder fills up as it goes:
+Imprimatur asks what it still needs to know, including [how to build it](#three-ways-to-build) (step by step, fast, or as a cheap daily deck), shows you a slide-by-slide skeleton to approve, and runs. The deck folder fills up as it goes:
 
 | | |
 |---|---|
@@ -42,9 +42,28 @@ You are consulted three times: the skeleton, the review round, and the export fo
   <img alt="The ten phases, who runs each, and where the gates are" src="docs/readme/public/pipeline-light.svg">
 </picture>
 
-One orchestrator skill owns the process. It never writes a slide or a story itself. The stages that need judgment go to agents: `deck-narrative` for the arc, `art-director` for one visual system across the deck and a concept per slide (the designers build against it: a template is a starting grid, not the slide), `deck-designer` for the slides (one agent per chunk of up to three, a bespoke, chart or pipeline slide alone, in parallel, each continued across its own slides so cross-slide decisions hold), then three reviewers together once the slides exist: `brand-audit`, `design-crit`, and `blind-crit`, which sees only the rendered images and says what each slide seems to claim, so the orchestrator can set that beside the brief. A motion deck adds `motion-director` for slides whose point is told by a visual or an order (a chart, a diagram, a timeline, a KPI row, a table) and `motion-crit`, which judges frozen frames. Everything that can be measured is measured by a script, not judged by an agent.
+One orchestrator skill owns the process. It never writes a slide or a story itself. The stages that need judgment go to agents: `deck-narrative` for the arc, `art-director` for one visual system across the deck and a concept per slide (the designers build against it: a template is a starting grid, not the slide), `deck-designer` for the slides (one agent per chunk of up to three, a bespoke, chart or pipeline slide alone, in parallel, each continued across its own slides so cross-slide decisions hold), then three reviewers together once the slides exist: `brand-audit`, `design-crit`, and `blind-crit`, which sees only the rendered images and says what each slide seems to claim, so the orchestrator can set that beside the brief. A motion deck adds `motion-director` for the slides whose point is something that moves, and for a chart, a diagram or a table whose parts no designer labelled, and `motion-crit`, which judges frozen frames. That is the standard flow; the fast and daily flows below replace its middle. Everything that can be measured is measured by a script, not judged by an agent.
 
-The gates are hooks, so compliance is not something anyone has to remember to run:
+### Three ways to build
+
+At intake you also choose how the slides get built. Your approvals of the skeleton and of the finished deck, the checks, the motion checks and the export gate are the same in all three; what differs is who draws and how many critics look.
+
+| | Standard (default) | Fast | Daily |
+|---|---|---|---|
+| For | executives, client decisions, a story that still needs work | a settled story, wanted soon | a status, an internal briefing, a first version to talk about |
+| Who builds | narrative, art direction, then designers in chunks | one agent writes a single contract, then one builder and one critic per slide, all at once | one command, a single model call per answer, no agents |
+| Motion | labels and directed scenes | the builder labels its slide and writes a scene where something moves | labels only, planned by script |
+| Critics | brand audit, design crit, blind crit, motion crit | a critic per slide, then brand audit, blind crit, motion crit | one critic for all the pictures, with a second look at what it sent back |
+| One measured run, everything on Opus | 10 slides: 214 min, $24.01 | 16 slides: all playable after 11 min, 107 min to the preview, $22.69 | 10 slides: 19 min from the approved story to a checked deck, $3.25 |
+| Needs | any agent | an agent that starts subagents | an adapter that can ask a model one question: today Claude Code |
+
+<sub>One run each, on different decks and a laptop busy with other work, so read them as orders of magnitude and not as a benchmark.</sub>
+
+Say which one you want, or set it with `imprimatur next --deck-dir D --set-flow fast` (or `daily`) before the skeleton is approved. In the fast flow `imprimatur fast watch` plays the slides finished so far while the rest are still being built. In the daily flow a slide is approved by the run only if the critic passed its last version and every check is clean; the others are shown to you first. The details are in [fast-flow.md](imprimatur/skills/imprimatur/references/fast-flow.md) and [daily-flow.md](imprimatur/skills/imprimatur/references/daily-flow.md).
+
+### The gates
+
+The gates live in the engine, and in Claude Code hooks run the checks early, so compliance is not something anyone has to remember to run:
 
 | Hook | Fires | What it does |
 |---|---|---|
@@ -92,7 +111,9 @@ Then in Claude Code:
 /plugin install imprimatur@imprimatur
 ```
 
-Check the install with one command:
+`imprimatur/bin/imprimatur doctor` says whether the install is ready and what to run where it is not. Playwright is pinned to one version, because each version brings its own Chromium and two computers should judge a deck by the same one. OpenCV is optional (`pip install opencv-python-headless`): with it a motion check takes about a fifth less processor time and gives the same numbers.
+
+Then check everything with one command:
 
 ```bash
 imprimatur/scripts/validate_all.sh
@@ -170,7 +191,7 @@ The deck folder itself is offline too. `assemble_deck.py` compiles the deck's st
 
 ![A slide constructing itself on open under deck-motion](docs/readme/public/motion.gif)
 
-Opt in once, at intake, and each slide constructs itself on open: eyebrow, title, then the cards in reading order, numbers counting up, connectors drawing. The pack says how its brand moves (one arrival ease, one hero ease, one move ease for the whole deck; variety lives in the gesture, never in the curve). The choreographer reads the finished slide's structure and writes one GSAP timeline per slide into its head. A check proves the end state equals the static slide pixel for pixel, so the moving deck and the printed deck are the same deck.
+Opt in once, at intake, and each slide constructs itself on open: eyebrow, title, then the cards in reading order, numbers counting up, connectors drawing. The pack says how its brand moves (one arrival ease, one hero ease, one move ease for the whole deck; variety lives in the gesture, never in the curve). The designer marks the parts of a drawing and their place in the story as it draws them (`data-part`, `data-beat`), and the choreographer turns those labels, or the finished slide's structure where there are none, into one GSAP timeline per slide in its head. A check proves the end state equals the static slide pixel for pixel, so the moving deck and the printed deck are the same deck.
 
 Slides that carry a bespoke diagram can get a directed scene instead: a token travels the pipeline as the narration reaches each stage. A critic scores the result from frozen frames and rejects under eight out of ten.
 
@@ -207,16 +228,16 @@ All of the December work shipped in 1.9.0.
 - Corporate and premium decks never scale or rotate text, and no cut scales a stage that carries text.
 - One motion language per deck: variety lives in the gesture, never in the curve.
 - Presenter steps are off unless someone turns them on. With them off, the timeline is the auto timeline, tween for tween.
-- No agent writes an auto plan. The script reads the slide; directed scenes are the one place a model writes motion, and the harness and the critic judge them like everything else.
+- No agent writes an auto plan. The script reads the slide and its labels; directed scenes, for the slides whose point is something that moves, are the one place a model writes motion, and the harness judges them like everything else.
 - Exports never see motion, except the HTML export, which carries it unchanged.
 
 ### The instruments
 
-`check_motion.py` runs inside QA: end state against the static slide, a stale plan, the hero budget, one counter, the step limits, a chart split across steps, mixed directions. `check_gestures.py` lints the gesture catalogue against the runtime and, with `--deck`, a deck's plan against its budgets. `motion_harness.py` is the gate at §7b: every element every 50 ms, with `--cuts` to hold the viewer's cut still and measure near-blank time, double exposure and press-to-title in both directions, `--steps` to judge every settled step, `--determinism` to prove a slide seeked forward, back and cold shows the same frames, and `--baseline` for frame hashes that do not drift between runs. It also reads the parts of a drawing (`motion_parts.py`): a row of like parts that fades in as one piece or lands all at once, a mark painted against the reading direction, one part brought in by different effects on two slides. Results are cached in `<deck>/.imprimatur-cache/`, so a re-run measures only the slides and cuts that changed (`--no-cache` measures everything). `story_score.py` reads the plan without a browser and estimates how many slides tell their point through motion, with the hold before the point and the joins across cuts. `verify_offline_deck.py` and `verify_html_export.py` walk the deck with the network blocked, presenter steps included.
+`check_motion.py` runs inside QA: end state against the static slide, a stale plan, the hero budget, one counter, the step limits, a chart split across steps, mixed directions. `check_gestures.py` lints the gesture catalogue against the runtime and, with `--deck`, a deck's plan against its budgets. `motion_harness.py` is the gate at §7b: every element every 50 ms, with `--cuts` to hold the viewer's cut still and measure near-blank time, double exposure and press-to-title in both directions, `--steps` to judge every settled step, `--determinism` to prove a slide seeked forward, back and cold shows the same frames, and `--baseline` for frame hashes that do not drift between runs. It also reads the parts of a drawing (`motion_parts.py`): a row of like parts that fades in as one piece or lands all at once, a mark painted against the reading direction, one part brought in by different effects on two slides. `imprimatur measure` runs every check of a slide, the harness included, in one process and one browser, and all checks on a machine share a fixed number of slots, so ten builders do not start forty browsers at once: ten slides at a time went from 69–81 s a round to 27–34 s. Results are cached in `<deck>/.imprimatur-cache/`, so a re-run measures only the slides and cuts that changed (`--no-cache` measures everything). `story_score.py` reads the plan without a browser and estimates how many slides tell their point through motion, with the hold before the point and the joins across cuts. `verify_offline_deck.py` and `verify_html_export.py` walk the deck with the network blocked, presenter steps included.
 
 ## Which agents run it
 
-Since 1.10.0 the engine owns the process, so any coding agent that can read a skill, run a shell command and edit files runs the whole pipeline. `imprimatur next` names the step that is due and who does it, `imprimatur run <step>` runs that step's mechanical commands in order (assembly, choreography, the checks; listed once in `pipeline.json`) and stops on the first failure, `imprimatur check <gate>` runs one gate, and every exporter refuses a deck whose gates have not passed. Every script the orchestrator uses has a command of its own (`imprimatur --help`), so its instructions name `imprimatur …` commands only and the script flags live in each script's `--help`. Hooks only make a check come sooner; nothing is allowed because an agent has none. The adapters in `imprimatur/adapters/` are generated from one manifest, `imprimatur/pipeline.json`, and an agent with no adapter still works from the skills folder and the `imprimatur` command.
+Since 1.10.0 the engine owns the process, so any coding agent that can read a skill, run a shell command and edit files runs the whole pipeline. `imprimatur next` names the step that is due and who does it, `imprimatur run <step>` runs that step's mechanical commands in order (assembly, choreography, the checks; listed once in `pipeline.json`) and stops on the first failure, `imprimatur check <gate>` runs one gate, and every exporter refuses a deck whose gates have not passed. Every script the orchestrator uses has a command of its own (`imprimatur --help`), so its instructions name `imprimatur …` commands only and the script flags live in each script's `--help`. Hooks only make a check come sooner; nothing is allowed because an agent has none. The adapters in `imprimatur/adapters/` are generated from one manifest, `imprimatur/pipeline.json`, and an agent with no adapter still works from the skills folder and the `imprimatur` command. The standard flow runs everywhere. The fast flow needs an agent that starts subagents, and the daily flow an adapter with a `one_call.py`; both have been run in Claude Code only so far, and `imprimatur next` refuses a flow the agent cannot run.
 
 Every agent gets the same seven-slide request and pack from the conformance kit (`imprimatur/conformance/`), and the kit verifies the deck folder, not the agent's account of it. A run counts when it went through every step with no human help, either to an export that verifies or to a stop the pipeline asks for: the revision round cap, where a finding only the user can waive is handed to the user.
 
@@ -248,7 +269,7 @@ Guidance from use, not a benchmark yet. The measurement that will back it or cha
 | Brand audit | runs `qa.py`, a few judgment rows | Haiku 5.5 | Gemini 3.5 Flash-Lite | GPT-6 Luna |
 | Design crit | the brief, the plan and the slide's code against ten frameworks and the ambition row | Sonnet 5.5: measured equal to Opus on every slide in five runs ([tiering](imprimatur/skills/imprimatur/evals/stage-critic/experiments/2026-12-20-tiering/README.md)) | Gemini 4 Neon | GPT-6.1 Terra |
 | Blind crit | vision only, reading a slide cold, holding the ambition bar | Opus 5.5: Sonnet catches the same defects but passes template-filled slides Opus rejects (same measurement) | Gemini 4 Carbon | GPT-6.2 Astra |
-| Auto motion plan | nothing: a script plans it | no model | no model | no model |
+| Auto motion plan | nothing: a script plans it from the slide and its labels | no model | no model | no model |
 | Directed scenes | spatial and timing reasoning from a scene graph | Opus 5.5 or Fable 5.2 | Gemini 4 Carbon | GPT-6.2 Astra |
 | Motion crit | vision on frozen frames, a fixed rubric | Opus 5.5 | Gemini 4 Carbon | GPT-6.2 Astra |
 | Review-round edits | small, exact changes | Sonnet 5.5; Haiku 5.5 for text-only fixes | Gemini 4 Hydrogen | GPT-6.2 Sol |
@@ -262,7 +283,7 @@ The default is the strongest model for everything. The mix we recommend is the o
 - **The recommended mix** above: `--set-models mix`. One ten-slide run cost $22.68 against $24.01 with Opus everywhere, about 6 % less, and a gap that small could be chance.
 - **Your own pick**, by kind of work: `--set-models custom --model motion=sonnet --model simple-slides=opus`. The kinds are `story`, `simple-slides`, `dense-slides`, `drawn-slides`, `motion`, `critics` and `audit-export`; what you don't name stays as recommended. Other combinations are not measured. We would keep the critics and motion as recommended, but nothing stops you.
 
-With the mix or your own pick, a script sorts each slide from the locked plan and says why, taking the harder kind when unsure, and `imprimatur next` prints the model for each agent it starts. A slide whose fix round fails, or whose designer cannot get its checks green, moves up one model; one already on Opus has nowhere to go. `imprimatur models --deck-dir D` lists the kinds of work with their models, marks your picks, and shows the model every role really ran on, so a choice that did not apply is visible. The session that runs the pipeline keeps the model set in your app. In the other agents every role runs as before.
+The choice covers the standard and the fast flow. The daily flow does not ask: it draws on the strongest model, and `imprimatur daily --model M` names another. With the mix or your own pick, a script sorts each slide from the locked plan and says why, taking the harder kind when unsure, and `imprimatur next` prints the model for each agent it starts. A slide whose fix round fails, or whose designer cannot get its checks green, moves up one model; one already on Opus has nowhere to go. `imprimatur models --deck-dir D` lists the kinds of work with their models, marks your picks, and shows the model every role really ran on, so a choice that did not apply is visible. The session that runs the pipeline keeps the model set in your app. In the other agents every role runs as before.
 
 With Opus everywhere (or in another agent), every agent ships with `model: inherit`, so the whole run uses the session's model until you set `model:` in an agent's frontmatter. Two other vendors' models have run it, in the agents above: GPT-6.2 Sol in Codex, and Gemini 3.8 Flash as oh-my-pi's subagents. The checks are Python scripts that do not care which model called them, and since 1.10.0 the engine enforces the gates in every agent. The comparison holds the request, the pack and the sources fixed, runs each mix end to end, and scores it with the pipeline's own instruments: the gates passed, `qa.py` and harness findings, the blind critic's readings against the brief, the critics' scores, revision rounds, designer refusals and interventions, with time, tokens and cost beside them. What it cannot tell is taste: a mix that clears every gate can still make a dull deck.
 
@@ -273,7 +294,7 @@ With Opus everywhere (or in another agent), every agent ships with `model: inher
 | Check | Runs | Catches |
 |---|---|---|
 | `validate.py` | on every write, no browser | tokens outside the pack, a missing `data-template`, font sizes under the floor, weights the brand does not use, a footer without the required text, a hex the palette does not sanction |
-| `check_contrast.py` | render, Chromium | WCAG AA on every text node, background read from the paint stack under the first word, not only from ancestors |
+| `check_contrast.py` | render, Chromium | WCAG AA on every text node, background read from the paint stack under the first word, filled SVG shapes included, not only from ancestors |
 | `check_gradient.py` | render | sampled contrast for text over gradients and photos |
 | `check_overflow.py` | render | anything leaving the canvas, anything sitting on top of anything else |
 | `check_logo.py` | render | logo present, sized and placed as the pack says |
@@ -289,6 +310,7 @@ With Opus everywhere (or in another agent), every agent ships with `model: inher
 | `check_paint.py` | render | a paint reference that does not resolve |
 | `ambition_score.py` | `check deck`, once the deck has its art direction | a slide that is its template with the words changed: its own drawing's share of the ink, how much of its DOM is the template's, and for a text slide whether it has a visual device; more than a third of such slides fails the deck |
 | `plan_check.py` | before any designer runs | the locked design plan against the variance dial (no deck of identical bullet cards), a deck with no idea, anchor or swap test, a run of slides on one surface |
+| `fast_contract.py` | fast and daily flow, before anyone draws | a title that is not the approved one, approved words that went missing or were reworded, a figure no source has, an element two slides share written on one of them only |
 | `blind_crit.py` | before the blind critic runs | renders that are blank, duplicated, stale or the wrong size; it also derives the blind verdict by rule |
 | `fact_record.py` | review round, export | a title, figure or name lost or changed without its own reason |
 | `verify_offline_deck.py` · `verify_html_export.py` | after assembly, after HTML export | a request leaving the folder or the file, a console error, a slide that differs from its original, a cut or a step that does not play |
@@ -311,15 +333,17 @@ imprimatur/                      the engine (MIT)
 ├── pipeline.json                one manifest: roles, steps, gates, skills, hook bindings
 ├── roles/                       the briefs: source-extract, deck-narrative, deck-designer,
 │                                brand-audit, design-crit, blind-crit, motion-director, motion-crit,
-│                                art-director
+│                                art-director; for the fast flow deck-contract, slide-builder,
+│                                slide-crit
 ├── adapters/                    per agent: how roles, tools and hooks map onto it (Claude Code,
-│                                Codex, oh-my-pi, Pi)
+│                                Codex, oh-my-pi, Pi, Hermes Agent)
 ├── agents/                      generated from roles/ by the adapter (with hooks/hooks.json)
 ├── .codex-plugin/, .omp-plugin/ Codex's and oh-my-pi's manifests, with the MCP server (doctor, next, check, run)
 ├── package.json                 the Pi / oh-my-pi package: the skills and one extension
 ├── hooks/                       the early checks, with their tests
 ├── scripts/                     the checks, the choreographer, the motion runtime and harness,
-│                                assembly, release, doctor
+│                                assembly, release, doctor; fast_deck.py and quick/ build the fast
+│                                and the daily flow
 ├── bin/imprimatur               doctor (is this install ready), next (the step that is due),
 │                                run (a step's commands), check (a gate), blind, export,
 │                                and one command per script the orchestrator uses

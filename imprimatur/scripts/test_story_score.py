@@ -117,6 +117,8 @@ def write_deck(root, name, plan, director, thesis):
     os.makedirs(os.path.join(d, "motion"))
     json.dump(plan, open(os.path.join(d, "motion", "motion.json"), "w"))
     if director:
+        for scene in director["slides"].values():        # a scene without beats is refused (scene_files.py)
+            scene.setdefault("beats", [{"id": "b", "effect": "fade", "sel": "#b", "at": 0}])
         json.dump(director, open(os.path.join(d, "motion", "director.json"), "w"))
     if thesis:
         open(os.path.join(d, "motion-thesis.md"), "w").write(thesis)
@@ -304,8 +306,8 @@ def main():
                           beat("lower", "scene", "draw", 1.0, 0.5, f"{S}(2) > :nth-child(2)"),
                           beat("drop", "scene", "draw", 1.9, 0.5, f"{S}(2) > :nth-child(3)")]}
         scene = {"name": "lap-then-drop", "recipe": "process-loop", "point": "drop", "beats": [
-            {"id": "ring", "sel": "path[data-ring='upper']"}, {"id": "lower", "sel": "path[data-ring='lower']"},
-            {"id": "drop", "sel": "path[data-connector='descend-drop']"}]}
+            {"id": "ring", "effect": "draw", "sel": "path[data-ring='upper']"}, {"id": "lower", "effect": "draw", "sel": "path[data-ring='lower']"},
+            {"id": "drop", "effect": "draw", "sel": "path[data-connector='descend-drop']"}]}
         rows = "\n## Per slide\n\n| # | Point | Recipe | Order |\n|---|---|---|---|\n| 5 | the drop to the lower ring | process-loop | lap → hold → drop |\n"
 
         def loop_deck(name, beats_at):

@@ -41,6 +41,8 @@ FORGE = os.path.dirname(HERE)
 PLUGIN = os.path.dirname(os.path.dirname(FORGE))
 REPO = os.path.dirname(PLUGIN)
 PACKS = [os.path.join(REPO, "packs", p) for p in ("acme", "game-studio", "minimalist")]
+if not os.path.isdir(PACKS[0]):          # a published copy ships ACME as the default pack
+    PACKS[0] = os.path.join(PLUGIN, "design-system")
 SITE = os.path.join(FORGE, "evals", "site-fixture")
 FID = os.path.join(FORGE, "evals", "fidelity-fixture")
 sys.path.insert(0, HERE)

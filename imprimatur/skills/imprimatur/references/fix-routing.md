@@ -44,6 +44,8 @@ re-paid a designer's boot.
   the slides came from (`phase-4-design.md` § Revision routing). Not a message to a chunk
   designer still alive: it re-reads its whole design context (128–220 K measured) on every turn
   of the revision, where a fresh one boots near 30 K and reads only the lines it fixes.
+  In the fast flow a round's list goes to one fresh `slide-builder` per slide, all at once
+  (`fast-flow.md` § After it).
 - **Variants only on the owner's word.** A second version of a slide ("variant B") is built
   only when the owner asks for one, never offered as a way to settle a finding: pick the fix,
   or put the choice to the owner in words first.

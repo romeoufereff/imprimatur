@@ -14,6 +14,13 @@ proven with one live start per tier and one whole run of the mix. Without `tiers
 every role runs as before.
 Add them only after a live run shows the chosen model really answered.
 
+**The flows.** The standard flow runs with every adapter and with none. The fast flow
+(`skills/imprimatur/references/fast-flow.md`) needs the `subagents` runner. The daily flow
+(`references/daily-flow.md` there) starts no agents and needs one file from the adapter, `one_call.py`:
+it asks the agent's model one question and returns the answer with the tokens it used. Today only
+Claude Code's has it; `imprimatur next --set-flow daily` is refused elsewhere, unless
+`IMPRIMATUR_ONE_CALL` names a command that does the same. Both flows have been run live in Claude Code only.
+
 `scripts/build_adapters.py` writes every generated file from `pipeline.json`, the briefs and
 these folders; `--check` (in validate_all) fails when a generated file is stale. Never edit a
 generated file by hand.

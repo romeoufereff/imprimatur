@@ -2,7 +2,8 @@
 # Python 3.10+ is required: two scripts use PEP 604 unions (str | None) in runtime
 # annotations without `from __future__ import annotations`, so 3.9 raises at import.
 
-playwright>=1.40      # renders slides for the layout, contrast and export checks
+playwright==1.60.0    # renders slides for the layout, contrast and export checks. Pinned: each version brings its
+                      #   own Chromium, and two computers should judge a deck by the same one
 python-pptx>=0.6.23   # native-shape PPTX export
 Pillow>=10.0          # image handling in exports and SVG rasterisation
 pypdf>=4.0            # merges the per-slide PDFs into one deck
@@ -18,6 +19,9 @@ pytest>=7.0           # not an engine runtime dep — but scripts/validate_all.s
 
 # Optional. svg-reconstruct falls back to Playwright rasterisation without it.
 # cairosvg>=2.7
+# Optional. The motion check compares its pictures faster with it; without it Pillow does, with the same numbers.
+# Not installed by default: its newer versions bring a newer numpy along.
+# opencv-python-headless>=4.8
 
 # After installing, fetch the browser binaries Playwright drives:
 #   python3 -m playwright install chromium webkit

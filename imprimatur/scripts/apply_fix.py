@@ -113,8 +113,11 @@ def recheck(deck, paths):
     except ValueError:
         problems.append("qa.py did not run: " + " ".join(gates._tail(q.stderr or q.stdout, 3)))
         return False, problems
-    if not rep.get("pass"):
-        problems.append(f"qa.py: {rep.get('total_failures')} failure(s) on "
+    # The edit itself puts a planned slide's motion out of date; main() names the re-plan, and the whole-deck
+    # check fails until it is done. Counting it here undid every fix made after the motion was planned.
+    stale = sum("motion spec is STALE" in x for r in (rep.get("render_checks") or {}).values() for x in r.get("motion_fails") or [])
+    if not rep.get("pass") and (rep.get("total_failures") or 0) != stale:
+        problems.append(f"qa.py: {(rep.get('total_failures') or 0) - stale} failure(s) on "
                         + " ".join(os.path.basename(p) for p in paths))
     return not problems, problems
 

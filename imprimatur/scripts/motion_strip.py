@@ -35,6 +35,11 @@ SLIDE_RE = re.compile(r"^\d{2,3}-.+\.html$")
 DECK_FRAMES, DECK_SCALE = 6, 0.2
 
 
+FLAGS = ["--disable-blink-features=AutomationControlled", "--deterministic-mode",
+         "--run-all-compositor-stages-before-draw", "--disable-threaded-animation",
+         "--font-render-hinting=none", "--force-color-profile=srgb"]   # reproducible pixels (1.6.0); the harness's flags
+
+
 class StripError(Exception):
     pass
 
@@ -64,46 +69,54 @@ def peak_times(series, n, total, step=PEAK_STEP):
 def capture(path, frames, until=None, around=None):
     """→ (frames [(t, PIL image)], runtime info, seconds covered). Raises StripError.
     around="peak": the frames sit around the moment of most motion (info["peak_t"])."""
-    from playwright.sync_api import sync_playwright
+    from check_browser import open_browser
+    from page_ready import goto_ready
     from PIL import Image
     out = []
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=["--disable-blink-features=AutomationControlled", "--deterministic-mode",
-                                       "--run-all-compositor-stages-before-draw", "--disable-threaded-animation",
-                                       "--font-render-hinting=none", "--force-color-profile=srgb"])   # reproducible pixels (1.6.0)
+    with open_browser(FLAGS) as browser:
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        goto_ready(page, "file://" + path)
         try:
-            page = browser.new_page(viewport={"width": 1920, "height": 1080})
-            page.goto("file://" + path, wait_until="networkidle")
-            try:
-                page.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
-            except Exception:
-                raise StripError("the slide has no motion runtime (not choreographed?) or GSAP did not load")
-            info = page.evaluate("window.__imprimaturMotion.info")
-            if info.get("error"):
-                raise StripError(f"runtime reported {info['error']}")
-            # drive the timeline deterministically: pause it and seek to each sample time
-            total = (until if until else info.get("total_ms", 1600) / 1000.0 + 0.4)
-            # Freeze everything the runtime drives (entrance + idle), then seek frame by frame. The
-            # screenshot is a page clip of #slide's box: an element screenshot would wait for the
-            # element to be "stable", which an animating child defeats (it hung for 300 s in CI).
-            page.evaluate("() => { const m = window.__imprimaturMotion; m.tl.pause(0); if (m.idle) m.idle.pause(0); }")
-            box = page.evaluate("() => { const r = document.getElementById('slide').getBoundingClientRect(); return {x: r.left, y: r.top, width: r.width, height: r.height}; }")
-            clip = {"x": max(0, box["x"]), "y": max(0, box["y"]), "width": max(1, min(1920, box["width"])), "height": max(1, min(1080, box["height"]))}
-            n = max(2, frames)
+            page.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=15000)
+        except Exception:
+            raise StripError("the slide has no motion runtime (not choreographed?) or GSAP did not load")
+        info = page.evaluate("window.__imprimaturMotion.info")
+        if info.get("error"):
+            raise StripError(f"runtime reported {info['error']}")
+        # drive the timeline deterministically: pause it and seek to each sample time
+        total = (until if until else info.get("total_ms", 1600) / 1000.0 + 0.4)
+        # Freeze everything the runtime drives (entrance + idle), then seek frame by frame. The
+        # screenshot is a page clip of #slide's box: an element screenshot would wait for the
+        # element to be "stable", which an animating child defeats (it hung for 300 s in CI).
+        page.evaluate("() => { const m = window.__imprimaturMotion; m.tl.pause(0); if (m.idle) m.idle.pause(0); }")
+        box = page.evaluate("() => { const r = document.getElementById('slide').getBoundingClientRect(); return {x: r.left, y: r.top, width: r.width, height: r.height}; }")
+        clip = {"x": max(0, box["x"]), "y": max(0, box["y"]), "width": max(1, min(1920, box["width"])), "height": max(1, min(1080, box["height"]))}
+        n = max(2, frames)
 
-            def shot(t):
-                page.evaluate("t => { const m = window.__imprimaturMotion; m.tl.pause(); m.tl.time(Math.min(t, m.tl.duration()), true); if (m.idle) m.idle.pause(0); }", t)
-                page.wait_for_timeout(60)
-                return Image.open(io.BytesIO(page.screenshot(clip=clip, timeout=10000))).convert("RGB")
-            times = [round(total * i / (n - 1), 2) for i in range(n)]
-            if around == "peak":
-                scan = [round(k * SCAN_STEP, 3) for k in range(int(total / SCAN_STEP) + 1)]
-                times, info["peak_t"] = peak_times(change_series([(t, shot(t)) for t in scan]), n, total)
-            for t in times:
-                out.append((t, shot(t)))
-        finally:
-            browser.close()
+        def shot(t):
+            page.evaluate("t => { const m = window.__imprimaturMotion; m.tl.pause(); m.tl.time(Math.min(t, m.tl.duration()), true); if (m.idle) m.idle.pause(0); }", t)
+            page.wait_for_timeout(60)
+            return Image.open(io.BytesIO(page.screenshot(clip=clip, timeout=10000))).convert("RGB")
+        times = [round(total * i / (n - 1), 2) for i in range(n)]
+        if around == "peak":
+            scan = [round(k * SCAN_STEP, 3) for k in range(int(total / SCAN_STEP) + 1)]
+            times, info["peak_t"] = peak_times(change_series([(t, shot(t)) for t in scan]), n, total)
+        for t in times:
+            out.append((t, shot(t)))
     return out, info, total
+
+
+def from_samples(times, frames, n=8):
+    """The strip's `n` moments taken from frames that are already there (the harness samples a slide every
+    50 ms): the nearest sample to each, stamped with its own time. → [(t, image)]"""
+    total = times[-1] + 0.4
+    out = []
+    for i in range(n):
+        want = min(total * i / (n - 1), times[-1])
+        k = min(range(len(times)), key=lambda j: abs(times[j] - want))
+        if not out or out[-1][0] != times[k]:
+            out.append((times[k], frames[k]))
+    return out
 
 
 def tile(frames, scale, cols, label_h=18, pad=8):

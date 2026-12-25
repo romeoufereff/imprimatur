@@ -406,12 +406,11 @@ def score(deck, files=None):
     names, known = deck_slides(deck, files)
     if not names:
         raise RuntimeError(f"no slides in {deck}")
-    from playwright.sync_api import sync_playwright
+    from check_browser import open_browser
     from charts_still import still_charts
     cw, ch = ds.canvas
     rows, tcache = [], {}
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
+    with open_browser() as browser:
         page = browser.new_page(viewport={"width": cw, "height": ch})
         still_charts(page)
         for name in names:
@@ -430,7 +429,6 @@ def score(deck, files=None):
             if not tpath:
                 m["note"] = f"template {stem!r} not in the pack: similarity not measured" if stem else "no template named"
             rows.append(m)
-        browser.close()
     wrep = apply_waivers(deck, rows) if not files else None
     bare = [r["file"] for r in rows if r["label"] == "bare template" and not r.get("waived")]
     plain = [r["file"] for r in rows if r["label"] == "plain"]

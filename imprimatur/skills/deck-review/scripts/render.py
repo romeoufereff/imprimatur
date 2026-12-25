@@ -32,13 +32,29 @@ import argparse
 import os
 import sys
 
-from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts"))
 try:
     from charts_still import still_charts  # noqa: E402  (the engine's scripts/, on the path above)
+    from check_browser import open_browser  # noqa: E402  (a machine-wide limit on the checks at work)
+    from page_ready import goto_ready  # noqa: E402  (load, then styles, fonts, images and charts)
 except ImportError:            # this skill copied without the engine beside it: charts play as they are
+    import contextlib
+
     def still_charts(target):
         return target
+
+    @contextlib.contextmanager
+    def open_browser(engine="webkit"):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = getattr(p, engine).launch()
+            yield browser
+            browser.close()
+
+    def goto_ready(page, url):
+        page.goto(url, wait_until="networkidle")
+        page.evaluate("document.fonts.ready || Promise.resolve()")
+        page.wait_for_timeout(400)
 
 
 def main():
@@ -68,15 +84,11 @@ def main():
         fd, raw_png = tempfile.mkstemp(suffix=".png", prefix="render-sample-")
         os.close(fd)
 
-    with sync_playwright() as p:
-        browser = getattr(p, args.engine).launch()
+    with open_browser(engine=args.engine) as browser:
         page = browser.new_page(viewport={"width": 1920, "height": 1080})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
-        page.goto("file://" + slide, wait_until="networkidle")
-        page.evaluate("document.fonts.ready || Promise.resolve()")
-        page.wait_for_timeout(400)
+        goto_ready(page, "file://" + slide)
         page.screenshot(path=raw_png)
-        browser.close()
 
     from PIL import Image  # deferred: not needed until post-processing
 

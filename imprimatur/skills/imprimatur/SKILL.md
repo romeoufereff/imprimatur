@@ -21,7 +21,7 @@ You do not write slides, audit them, or critique them.
 
 | Kind | What | How you use it |
 |---|---|---|
-| **Agents** — `deck-narrative`, `deck-designer`, `brand-audit`, `design-crit`, `blind-crit`, `motion-director`, `motion-crit` | Judgment-bearing stages; briefs in `{PLUGIN}/roles/` (and `source-extract` for sources at intake) | Each runs as a fresh agent with its brief — how on this agent, `imprimatur next` says (`how:`). Each reports once; a revision round is one fresh designer |
+| **Agents** — `deck-narrative`, `deck-designer`, `brand-audit`, `design-crit`, `blind-crit`, `motion-director`, `motion-crit`; in the fast flow `deck-contract`, `slide-builder`, `slide-crit` | Judgment-bearing stages; briefs in `{PLUGIN}/roles/` (and `source-extract` for sources at intake) | Each runs as a fresh agent with its brief — how on this agent, `imprimatur next` says (`how:`). Each reports once; a revision round is one fresh designer |
 | **Skills** — `deck-review`, `pdf-export`, `pptx-export`, `html-export`, `svg-reconstruct`, `design-system-forge` | Script-driven capabilities at `{PLUGIN}/skills/<name>/` | Through the CLI (`imprimatur review`, `imprimatur export`); a skill's SKILL.md for its judgment |
 | **The CLI** — `{PLUGIN}/bin/imprimatur` | `next`, `run`, `check`, and one command per script (`imprimatur --help`) | The only way you run anything; hooks run some checks for you (`references/hooks.md`) |
 
@@ -144,6 +144,9 @@ Do not proceed on a vague brief.
   mentions motion again.
 - **Models**: when `next` offers it, ask once: strongest everywhere (default), the recommended mix, or
   the user's own pick. Pass the model `next` prints with every spawn (`references/model-mix.md`).
+- **Flow**: `--set-flow fast` when the user wants the deck soon and the story is settled: § Fast flow replaces §3 and
+  §4 (subagents runner only). `--set-flow daily` for an everyday deck at the lowest cost: § Daily flow replaces §3 to §6.
+  Default: the standard flow.
 - **Fast-track** only when internal AND variance `low` AND ≤ 7 slides: one approval for
   intake + skeleton; §9 may skip the harness **only** with `"review": { "fast_track": true }`
   in `deck-state.json`. Gates never shrink.
@@ -226,6 +229,21 @@ agent live across chunks.
 **Done when:** `run 4a` PASS · `art-direction.md` + `run 4art` PASS · stale files archived · all
 chunks reported · `run 4b` PASS (every slide `written`, matching disk; QA clean, ambition PASS).
 
+## Fast flow — only if `deck-state.json` → `flow` is `fast`
+
+Detail: `references/fast-flow.md`. After the skeleton's approval write `{DECK}/approved-story.md` (per slide `N · <title
+as approved>`, then its message, words and figures). Then, in one message, spawn `deck-contract` once and one
+`slide-builder` and one `slide-crit` per slide (`Slide: N`): they wait for the contract's release by themselves. Put every
+`ASK THE OWNER` line to the user at once, word for word. While they build, `imprimatur fast status` and `imprimatur fast
+watch` (the deck so far, playing: give the user the link at half and at full); then `imprimatur run 4f`. You open no slide,
+picture or packet. From §5 on everything is as below, without `design-crit`.
+
+## Daily flow — only if `deck-state.json` → `flow` is `daily`
+
+Detail: `references/daily-flow.md`. After the skeleton's approval write `{DECK}/approved-story.md`, then run `imprimatur run 4d` in the
+background (10 to 20 minutes, no agents). Pass on every `ASK THE OWNER` and `SPOKEN, NOT SHOWN` line, the cost and the slides
+under `LOOK YOURSELF AT`. §5, §6 and the motion critic fall away; from §7 on everything is as below.
+
 ## 5 · Audit management
 
 Detail: `references/phase-5-6-audit-revision.md`. The mechanical half already ran at §4 —
@@ -300,12 +318,13 @@ cards staggered → numbers count → the brief's `Emphasis:` last) and prints t
 line per slide: override only when a line is wrong (`references/motion.md` § Overrides), never
 hand-write a spec. A plan that names what did not load planned nothing: fix that and re-run.
 
-**Spawn `motion-director` once on every motion deck** with slides that carry their point
-through a visual or an order (chart, diagram, map, timeline, KPI row, table, process; `next`
-lists them, and `run 7b` waits for its file), whatever the motion language: header block +
-`DECK` + those slides + `{DECK}/motion-thesis.md`, ≤ 2 KB. It writes `motion/director.json`
-and reports one line per scene; then `imprimatur run 7b` again: the scenes merge in, the
-motion gate runs, the contact sheet is written. Title-only slides keep the auto plan;
+A slide whose parts the designer labelled plays the scene a script makes from them. **Spawn
+`motion-director` once for the slides `next` names** (those whose point is something that moves,
+the thesis's `Moves:` line, and visual slides nobody labelled; `run 7b` waits for its scenes),
+whatever the motion language: header block + `DECK` + those slides + `{DECK}/motion-thesis.md`,
+≤ 2 KB. It hands each scene in (`imprimatur scene --submit`) and reports one line per scene; then
+`imprimatur run 7b` again: the scenes merge in, the motion gate runs, the contact sheet is
+written. A late scene holds nothing up: `imprimatur run 7b --late`. Title-only slides keep the auto plan;
 `motion-crit` at §8 gets the same thesis path.
 
 The gate (`check motion`) is the harness in three whole-deck runs — the slides, every cut both

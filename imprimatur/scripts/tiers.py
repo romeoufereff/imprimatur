@@ -44,6 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _paths  # noqa: E402
 import gates  # noqa: E402
+import scene_files  # noqa: E402
 
 TIERS = ("light", "middle", "top")
 CHOICES = ("strongest", "mix", "custom")
@@ -54,14 +55,15 @@ EXPORT_TIER = "light"      # the export runs in an agent of no role: a command a
 
 # The kinds of work a user can pick a model for. `slides`: the recommended tier of the slides it covers.
 GROUPS = {
-    "story": {"what": "story and art direction", "roles": ("deck-narrative", "art-director", "source-extract")},
+    "story": {"what": "story and art direction", "roles": ("deck-narrative", "art-director", "deck-contract", "source-extract")},
     "simple-slides": {"what": "text or one big number", "roles": (), "slides": "light"},
     "dense-slides": {"what": "charts, tables, simple processes, dense text", "roles": (), "slides": "middle"},
     "drawn-slides": {"what": "custom drawings", "roles": (), "slides": "top"},
     "motion": {"what": "motion scenes and their fixes", "roles": ("motion-director",)},
-    "critics": {"what": "design, blind and motion critics", "roles": ("design-crit", "blind-crit", "motion-crit")},
+    "critics": {"what": "design, blind and motion critics", "roles": ("design-crit", "blind-crit", "slide-crit", "motion-crit")},
     "audit-export": {"what": "brand audit and exports", "roles": ("brand-audit", "export")},
 }
+BUILDERS = ("deck-designer", "slide-builder")          # their model follows the slide, not the role
 GROUP_OF = {r: g for g, v in GROUPS.items() for r in v["roles"]}
 SLIDES_OF = {v["slides"]: g for g, v in GROUPS.items() if v.get("slides")}
 
@@ -361,7 +363,7 @@ def record_run(deck, agent, role, model, slides=(), fix=False, session=None):
     state = gates.load_state(deck)
     tier = None
     if enabled(state):
-        if role == "deck-designer":
+        if role in BUILDERS:
             now = slide_tiers(deck, state, but=f"stuck:{agent}")   # what it was spawned for
             known = [now[n]["tier"] for n in slides if n in now]
             tier = highest(known) if known else None               # slides unknown: nothing to hold it to
@@ -448,12 +450,22 @@ def for_step(d, st, adapter, chunks=(), audits=()):
                 "one fresh designer each, on the tier named") if x)
         for g in audits:
             role("brand-audit", slides=g)
+    elif sid == "4f":
+        freeze(deck)
+        for (n,) in chunks:
+            t = now.get(n) or {"tier": "top", "why": "the plan does not say"}
+            out.append(spawn(adapter, "slide-builder", t["tier"], t["why"], [n]))
+        role("slide-crit", "one per slide", slides=[n for (n,) in chunks])
     elif sid in ("6", "9"):
         left = [r["n"] for r in _rows(state) if sid == "9" or r.get("status") != "approved"]
-        designers(per_tier(left))
+        if sid == "6" and st["roles"] == ["slide-builder"]:           # the fast flow: a fresh builder per slide of the list
+            for n in (n for n in left if n in now):
+                out.append(spawn(adapter, "slide-builder", now[n]["tier"], now[n]["why"], [n]))
+        else:
+            designers(per_tier(left))
         for r in ("brand-audit", "design-crit", "blind-crit") if sid == "6" else ():
             role(r, "for a re-check")
-        if out:
+        if out and st["roles"] != ["slide-builder"]:
             st["note"] = "; ".join(x for x in (st["note"],
                 "a round's list goes to one fresh designer per tier, each with its own slides; a slide whose fix "
                 f"failed goes up first: imprimatur models --deck-dir {shlex.quote(deck)} --up N --why \"…\"") if x)
@@ -462,7 +474,7 @@ def for_step(d, st, adapter, chunks=(), audits=()):
     else:
         for name in st["roles"]:
             if name in PIPELINE["roles"]:
-                started = name == "motion-director" and os.path.isfile(os.path.join(deck, "motion", "director.json"))
+                started = name == "motion-director" and bool(scene_files.directed(deck))
                 role(name, "a fix round" if started else "the role's tier", fix=started)
         if sid == "8" and "motion-crit" in st["roles"]:
             role("motion-director", "a fix round, if the critic asks for one", fix=True)
@@ -502,7 +514,7 @@ def offer(d, adapter):
         return None
     top, middle, light = (shown(adapter, t) for t in reversed(TIERS))
     cmd = f"imprimatur next --deck-dir {shlex.quote(d.path)} --set-models"
-    return (f"ask once, with the intake questions, which models build the deck (wording: phase-1-intake.md, question 11): "
+    return (f"ask once, with the intake questions, which models build the deck (wording: phase-1-intake.md, question 12): "
             f"(1) {top} everywhere, the default and the choice when there is no answer: {cmd} strongest; "
             f"(2) the recommended mix, {top} for story, drawings, motion and the blind and motion critics, {middle} for charts, "
             f"tables, dense slides and the design critic, {light} for simple slides, brand audit and exports ({measured(adapter)}): "

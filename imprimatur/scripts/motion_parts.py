@@ -54,8 +54,11 @@ Not judged here (named so nobody assumes otherwise): a `trace` (its reveal is an
 runtime builds, not a dash or an inset), a chart drawn at run time (ECharts canvas), order — which
 of two series should come first is the story scorer's and the critic's (story_score.py ORDER).
 """
-import json
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scene_files import scene_of  # noqa: E402
 
 GROUP_MIN = 4         # drawn parts in a drawing that should build
 GROUP_S = 0.1         # s: parts that land within this of each other arrived together
@@ -180,13 +183,8 @@ PARTS_JS = r"""
 
 
 def director_recipe(path):
-    """The director's recipe for this slide (motion/director.json beside it), or None."""
-    try:
-        d = json.load(open(os.path.join(os.path.dirname(os.path.abspath(path)), "motion", "director.json"), encoding="utf-8"))
-        sc = ((d or {}).get("slides") or {}).get(os.path.basename(path)) or {}
-        return (sc.get("recipe") or "").lower() or None
-    except (OSError, ValueError, AttributeError):
-        return None
+    """The recipe of the scene this slide plays (scene_files.py), or None."""
+    return str((scene_of(path)[0] or {}).get("recipe") or "").lower() or None
 
 
 def revealed_ids(series):

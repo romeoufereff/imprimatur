@@ -43,7 +43,12 @@ ICON = ('<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56p
         '<path id="link" d="M 150 300 C 400 200, 600 200, 800 300" fill="none" stroke="rgb(120,120,120)" stroke-width="4"/>'
         '<circle id="st1" cx="800" cy="300" r="30" fill="rgb(220,220,220)"/>'
         '<g id="icon" transform="translate(770 200) scale(2)"><rect width="30" height="30" rx="6" fill="rgb(200,80,60)"/></g></svg>')
-SLIDES = {"01-line.html": LINE, "02-icon.html": ICON}
+# three drawings placed at their own scale, one for each wipe (2026-12-24: they faded, whatever the scene said)
+WIPED = ('<h1 style="position:absolute;left:200px;top:80px;margin:0;font-size:56px">Three crates come off the truck</h1>'
+         '<svg id="yard" viewBox="0 0 1600 600" style="position:absolute;left:160px;top:300px;width:1600px;height:600px">'
+         + "".join(f'<g id="w{k}" transform="translate({100 + 500 * k} 150) scale(0.5)"><rect width="600" height="400" fill="rgb(200,80,60)"/>'
+                   '<circle cx="300" cy="200" r="80" fill="rgb(40,90,160)"/></g>' for k in range(3)) + '</svg>')
+SLIDES = {"01-line.html": LINE, "02-icon.html": ICON, "03-wiped.html": WIPED}
 SCENE = {"v": 1, "slides": {
     "01-line.html": {"keep": ["title"], "beats": [
         {"id": "gates", "effect": "fade", "sel": "#map circle", "at": 0.0, "dur": 0.3},
@@ -52,7 +57,9 @@ SCENE = {"v": 1, "slides": {
     "02-icon.html": {"keep": ["title"], "beats": [
         {"id": "net", "effect": "fade", "sel": ["#home", "#st1"], "at": 0.0, "dur": 0.3},
         {"id": "run", "effect": "travel", "sel": "#home", "along": "#link", "onVisit": ["#icon"], "visitEffect": "spring",
-         "dur": 0.6, "at": 0.5}]}}}
+         "dur": 0.6, "at": 0.5}]},
+    "03-wiped.html": {"keep": ["title"], "beats": [
+        {"id": e, "effect": e, "sel": f"#w{k}", "at": 0.2 + 0.2 * k, "dur": 0.4} for k, e in enumerate(("wipe-right", "wipe-up", "wipe-down"))]}}}
 
 
 # ── the token a plain travel makes, over stations already on stage (1.16.0) ──
@@ -164,7 +171,25 @@ def main():
             pg.wait_for_timeout(100)
             end_tf = pg.evaluate("document.getElementById('icon').getAttribute('transform')")
             end_box = pg.evaluate(centre, "#icon")
+
+            # ── wipes on scaled drawings ──
+            wiped, state = "file://" + os.path.join(deck, "03-wiped.html"), """() => [0, 1, 2].map(k => { const g = document.getElementById('w' + k),
+                c = getComputedStyle(g), r = g.getBoundingClientRect(); return [+c.opacity, c.clipPath, g.getAttribute('transform'), Math.round(r.left), Math.round(r.top), Math.round(r.width)]; })"""
+            pg.goto(wiped + "?static=1", wait_until="networkidle")
+            still = pg.evaluate(state)
+            pg.goto(wiped + "?t=0", wait_until="networkidle")
+            pg.wait_for_function("window.__imprimaturMotion && window.__imprimaturMotion.info", timeout=20000)
+            way = []
+            for k in range(3):
+                pg.evaluate(f"window.__imprimaturMotion.seek({0.2 + 0.2 * k + 0.08})")
+                way.append(pg.evaluate(state)[k])
+            pg.evaluate("window.__imprimaturMotion.toEnd()")
+            pg.wait_for_timeout(100)
+            after = pg.evaluate(state)
             br.close()
+        check("scaled drawings: each of the three wipes uncovers (a clip on the way, full opacity) and leaves size and place alone",
+              all(w[0] == 1 and w[1].startswith("inset(") and w[2:] == s[2:] for w, s in zip(way, still)), (still, way))
+        check("scaled drawings: at the end they stand as the static slide has them", after == still and not errs, (still, after, errs[:2]))
         check("spring icon: while it springs in, the icon keeps the size its own transform gives it (scale 2)",
               sizes and all(abs(w - rest[2]) <= 2 for _, w in sizes), (rest, sizes))
         check("spring icon: at the end its transform attribute is as authored, and it sits where the static slide has it",

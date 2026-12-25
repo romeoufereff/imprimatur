@@ -18,6 +18,7 @@ Building a pack for your own brand is `skills/design-system-forge/`, which ships
 | `python3` **3.10+** | Two scripts use `str \| None` annotations at runtime; 3.9 fails on import |
 | Claude Code | Hosts the plugin and its skills |
 | Playwright + Chromium and WebKit | Chromium runs the layout checks and PDF export; WebKit is the default for review renders because it catches SVG and gradient bugs Chromium tolerates |
+| Node.js + npm | `assemble_deck.py` compiles each deck's Tailwind so the folder plays with no network, and the HTML export does the same; the Tailwind CLI is installed once into `~/.cache/imprimatur` (needs the network that one time). Without Node, assembly stops with exit 2 and writes nothing; `--cdn` builds a deck that needs the network instead |
 | ~200 MB disk | Mostly the browser binaries |
 
 ```bash
@@ -50,7 +51,7 @@ roles run (`imprimatur next --deck-dir D --set-runner subagents` when the agent 
 fresh agent per role, `sequential` when it cannot), and from then on `imprimatur next` names
 every step, `imprimatur run` runs its mechanical commands, and the gates hold without hooks: the exporters refuse an unreviewed deck
 themselves. An adapter adds an agent's own role definitions and early checks, generated from
-`pipeline.json`: Claude Code, Codex, oh-my-pi and Pi have one, and Codex and oh-my-pi also
+`pipeline.json`: Claude Code, Codex, oh-my-pi, Pi and Hermes Agent have one, and Codex and oh-my-pi also
 start an MCP server with `doctor`, `next`, `check` and `run`. How to install each, and which checks run where:
 [`imprimatur/adapters/README.md`](imprimatur/adapters/README.md).
 
@@ -68,6 +69,11 @@ pip install -r imprimatur/requirements.txt
 python3 -m playwright install chromium webkit
 ```
 
+Playwright is pinned to one version: each version brings its own Chromium, and two computers
+should judge a deck by the same one. `imprimatur doctor` warns when another version is installed.
+OpenCV is optional (`pip install opencv-python-headless`): with it a motion check takes about a
+fifth less processor time, and the numbers are the same without it.
+
 The browser download is the slow part — a few minutes on a first run. A virtualenv is fine
 and recommended. The forge's own dependencies (`python-pptx`, `pdfplumber`) are in that same
 file; you need them only if you will build packs from brand artefacts.
@@ -80,7 +86,7 @@ First ask the install whether it is ready:
 imprimatur/bin/imprimatur doctor
 ```
 
-It checks Python and its packages, Playwright's browsers, Node and the Tailwind CLI, where the
+It checks Python and its packages, Playwright's version and browsers, Node and the Tailwind CLI, where the
 engine root is and how it was found, which pack is in force and where it came from (the deck,
 `DECK_DESIGN_SYSTEM`, or the default), and that the engine and the pack hold no symlinks. Every
 problem it prints comes with the command that fixes it; it exits 1 while one is open.
@@ -130,6 +136,12 @@ ACCEPTED.
 
 To try one of the other shipped packs instead, point `DECK_DESIGN_SYSTEM` at it (see §5) — e.g.
 `packs/game-studio` or `packs/minimalist`.
+
+**After an update.** Run `imprimatur doctor` again: a new release can pin another Playwright
+version, and then `pip install -r imprimatur/requirements.txt` and
+`python3 -m playwright install chromium webkit` have to run once more. In Claude Code the installed
+plugin is a copy: `claude plugin marketplace update imprimatur`, then
+`claude plugin update imprimatur@imprimatur`, and restart the session.
 
 ## 5 · Point it at your own brand
 

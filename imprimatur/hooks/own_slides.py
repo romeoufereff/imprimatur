@@ -7,7 +7,7 @@ Until 1.16.0 only Write/Edit calls and `new_slide.py` counted, so a designer tha
 a heredoc or a short Python script had no slides at all and stopped unchecked. A shell command
 cannot be read reliably for what it writes, so three things are put together:
 
-  given     the slides the prompt names: `Chunk: slides A-B`, a round's heading (`REVISION round 1 —
+  given     the slides the prompt names: `Chunk: slides A-B`, `Slide: N`, a round's heading (`REVISION round 1 —
             slides 6, 7, 9`), the `--slides` / `--files` of the check it is told to run. A given slide
             is its own when the file changed since the role started.
   written   a Write, an Edit or a new_slide.py call on the slide; or a writing shell command that
@@ -30,8 +30,8 @@ SLIDE_RE = re.compile(r"^\d{2}-[\w.-]*\.html$")
 NEW_SLIDE_RE = re.compile(r"new_slide\.py\b.*?--deck-dir\s+(\"[^\"]+\"|'[^']+'|\S+).*?--n\s+(\d+).*?--slug\s+(\S+)", re.S)
 
 NUMS = r"\d{1,2}\b(?:\s*(?:,\s*and\b|,|–|—|-|\band\b|&)\s*\d{1,2}\b)*"
-HEAD_RE = re.compile(r"^\W*(?:chunk|revision|revise|review|round|fix|build|rebuild)\b", re.I)
-SLIDES_RE = re.compile(r"\bslides?\s*\(?\s*(" + NUMS + ")", re.I)
+HEAD_RE = re.compile(r"^\W*(?:slide(?=:)|chunk|revision|revise|review|round|fix|build|rebuild)\b", re.I)
+SLIDES_RE = re.compile(r"\bslides?\s*:?\s*\(?\s*(" + NUMS + ")", re.I)
 ARG_SLIDES_RE = re.compile(r"\bcheck\s+chunk\b[^\n]*?--slides\s+([\d,–-]+)")
 ARG_FILES_RE = re.compile(r"--files((?:\s+[\"']?\S*?\d{2}-[\w.-]*\.html[\"']?)+)")
 NOT_ITS_OWN_RE = re.compile(r"do(?: not|n't) touch|\b(?:an)?other (?:designers?|agents?)\b|\bfrozen\b|\bother slides\b", re.I)

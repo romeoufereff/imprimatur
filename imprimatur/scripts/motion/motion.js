@@ -943,22 +943,26 @@
       var t = when(i), len = 0; try { len = el.getTotalLength ? el.getTotalLength() : 0; } catch (e) {}
       var cs = getComputedStyle(el), ink = (len && cs.stroke && cs.stroke !== "none") ? strokeInk(el, len) : null;
       if (!ink || !ink.length) { tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: dur, ease: ease, immediateRender: true }, t); return; }
-      var reach = ink[ink.length - 1][1], wasD = el.style.strokeDasharray, wasO = el.style.strokeDashoffset;
       // hidden until the pen sets off (a round cap would leave a dot at the first point)
       tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: Math.min(0.1, dur / 3), ease: "none", immediateRender: true }, t);
-      proxyTween(tl, t, dur, ease, function (v) {
-        if (v >= 1) { el.style.strokeDasharray = wasD; el.style.strokeDashoffset = wasO; return; }
-        var pen = Math.max(0, reach * v), arr = [], from = null, prev = 0;
-        for (var k = 0; k < ink.length && ink[k][0] < pen; k++) {
-          var a = ink[k][0], b = Math.min(ink[k][1], pen);
-          if (from === null) from = a; else arr.push(a - prev);
-          arr.push(b - a); prev = b;
-        }
-        if (from === null) { from = 0; arr.push(0); }
-        arr.push(len + 16);                               // then nothing, to the end of the path and round again
-        el.style.strokeDasharray = arr.map(function (x) { return Math.round(x * 1000) / 1000; }).join(" ");
-        el.style.strokeDashoffset = String(-Math.round(from * 1000) / 1000);
-      });
+      penAlong(tl, el, ink, len, t, dur, ease);
+    });
+  }
+  // The pen itself: at v the dash array is the static ink (`strokeInk`) up to the pen, at 1 the authored one.
+  function penAlong(tl, el, ink, len, t, dur, ease) {
+    var reach = ink[ink.length - 1][1], wasD = el.style.strokeDasharray, wasO = el.style.strokeDashoffset;
+    proxyTween(tl, t, dur, ease, function (v) {
+      if (v >= 1) { el.style.strokeDasharray = wasD; el.style.strokeDashoffset = wasO; return; }
+      var pen = Math.max(0, reach * v), arr = [], from = null, prev = 0;
+      for (var k = 0; k < ink.length && ink[k][0] < pen; k++) {
+        var a = ink[k][0], b = Math.min(ink[k][1], pen);
+        if (from === null) from = a; else arr.push(a - prev);
+        arr.push(b - a); prev = b;
+      }
+      if (from === null) { from = 0; arr.push(0); }
+      arr.push(len + 16);                               // then nothing, to the end of the path and round again
+      el.style.strokeDasharray = arr.map(function (x) { return Math.round(x * 1000) / 1000; }).join(" ");
+      el.style.strokeDashoffset = String(-Math.round(from * 1000) / 1000);
     });
   }
   // A trend line drawn along TIME, not along its length (2026-12, H2): `trace` with `by: "x"`
@@ -1318,7 +1322,9 @@
     if (!els.length) return 0;
     // (never on an emphasis: a locked icon inside the focal element would vanish and fade back at the point)
     if (beat.effect !== "draw" && beat.effect !== "travel" && beat.effect !== "count-up" && beat.effect !== "pulse" &&
-        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify|turn|morph-box|morph|copy-to|circumscribe|write)$/.test(beat.effect)) {
+        beat.role !== "emphasis" && !/^(lift|settle|pop|focus-pull|grow-bar|trace|sweep|solidify|turn|morph-box|morph|copy-to|circumscribe|write|wipe-right|wipe-up|wipe-down)$/.test(beat.effect)) {
+      // (a wipe uncovers by clip-path and touches no transform: without its 12 px of travel, see below, a scaled
+      //  drawing is wiped like any other — it faded instead, whatever its label said, 2026-12-24)
       var locked = els.filter(lockedTransform);
       if (locked.length) {
         var atL = Math.max(0, +beat.at || 0), durL = Math.max(0.1, +beat.dur || 0.4), stL = els.length > 1 ? Math.max(0, +beat.stagger || 0) : 0;
@@ -1362,10 +1368,12 @@
       case "wipe-right":
         els.forEach(function (el, i) { tl.fromTo(el, { clipPath: "inset(-25% 100% -25% 0%)" }, { clipPath: "inset(-25% -25% -25% -25%)", duration: dur, ease: ease, immediateRender: true }, when(i)); }); break;
       case "wipe-down":   // a column reveals from the top down (a wipe-up on a tall member read bottom-to-top)
-        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(0% -25% 100% -25%)", y: b0.y - dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
+        els.forEach(function (el, i) { if (lockedTransform(el)) { tl.fromTo(el, { clipPath: "inset(0% -25% 100% -25%)" }, { clipPath: "inset(-25% -25% -25% -25%)", duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
+          var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(0% -25% 100% -25%)", y: b0.y - dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
           if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
       case "wipe-up":
-        els.forEach(function (el, i) { var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(100% -25% 0% -25%)", y: b0.y + dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
+        els.forEach(function (el, i) { if (lockedTransform(el)) { tl.fromTo(el, { clipPath: "inset(100% -25% 0% -25%)" }, { clipPath: "inset(-25% -25% -25% -25%)", duration: dur, ease: ease, immediateRender: true }, when(i)); return; }
+          var b0 = base(gsap, el); tl.fromTo(el, { clipPath: "inset(100% -25% 0% -25%)", y: b0.y + dist * 0.5 }, { clipPath: "inset(-25% -25% -25% -25%)", y: b0.y, duration: dur, ease: ease, immediateRender: true }, when(i));
           if (beat.followThrough) followThrough(gsap, tl, el, when(i), dur, cfg, beat); }); break;
 
       // ── kinetic arrivals (structure, heroes) ──
@@ -1473,7 +1481,10 @@
           var cs = getComputedStyle(el);
           var dash = cs.strokeDasharray && cs.strokeDasharray !== "none" ? cs.strokeDasharray : null;
           tl.fromTo(el, { opacity: 0 }, { opacity: own(el), duration: Math.max(0.12, dur * 0.35), ease: "power1.out", immediateRender: true }, t);
-          if (dash) tl.fromTo(el, { strokeDasharray: "0 " + Math.ceil(len) }, { strokeDasharray: dash, duration: dur, ease: cfg.ease, immediateRender: true }, t);
+          // a dashed line keeps its dashes where the static slide has them and shows them up to the pen. Until
+          // 2026-12-24 the pattern itself was tweened from "0 L" to its own values: every dash grew at once and
+          // slid along the line, loose fragments from end to end. A pattern the pen cannot follow only fades in.
+          if (dash) { var inkD = strokeInk(el, len); if (inkD && inkD.length) penAlong(tl, el, inkD, len, t, dur, cfg.ease); }
           else tl.fromTo(el, { strokeDasharray: len, strokeDashoffset: len }, { strokeDashoffset: 0, duration: dur, ease: cfg.ease, immediateRender: true }, t);
           // An arrow marker renders at the path's end from the first frame, ahead of the stroke. Hold it
           // (own or inherited marker-end/-start) until the dash has landed; the attribute snapshot restores it.
@@ -2403,7 +2414,15 @@
     var needsPath = spec.beats.some(function (b) { return b.effect === "travel"; });
     building = domReady().then(stylesReady).then(loadGsap).then(function (gsap) {
       return needsPath ? loadMotionPath().then(function () { return gsap; }) : gsap;
-    }).then(function (gsap) { return construct(gsap, false); }).catch(function (err) {
+    }).then(function (gsap) {
+      // Every tween renders the moment it is reached, in the timeline's order. By default GSAP queues a
+      // tween's first render until its next tick, and outside a tick (a seek on a page that has just
+      // loaded: `?t=`, an export, a harness) the queue is flushed out of that order: the start values
+      // of a token's run were written after its place at t, and it stood at its start (2026-12-24; with
+      // GSAP in vendor/ the build beats the first tick nearly every time, over a network it rarely did).
+      gsap.defaults({ lazy: false });
+      return construct(gsap, false);
+    }).catch(function (err) {
       // No GSAP (offline) or a broken spec: the slide must still be readable.
       unveil(); restoreAll();
       api.info = { error: String(err && err.message || err), total_ms: 0, steps: 0, resolved: [], static: isStatic };
@@ -2764,7 +2783,9 @@
     c.removeAttribute("id"); c.removeAttribute("data-carry"); c.setAttribute("data-motion-standin", el.getAttribute("data-carry") || "");
     c.setAttribute("aria-hidden", "true");
     [].slice.call(c.querySelectorAll("[id]")).forEach(function (n) { n.removeAttribute("id"); });
-    INHERITED.forEach(function (p) { c.style.setProperty(p, cs.getPropertyValue(p)); });
+    // (-webkit-text-fill-color reads as the element's own colour even where nobody set it: written on the
+    //  stand-in it repainted every word inside in the box's colour while it travelled, 2026-12-24)
+    INHERITED.forEach(function (p) { var v = cs.getPropertyValue(p); if (p === "-webkit-text-fill-color" && v === cs.color) v = "currentcolor"; c.style.setProperty(p, v); });
     c.style.position = "absolute"; c.style.margin = "0"; c.style.boxSizing = "border-box"; c.style.zIndex = "40"; c.style.pointerEvents = "none";
     c.style.left = ((r.left - sr.left) / k) + "px"; c.style.top = ((r.top - sr.top) / k) + "px"; c.style.right = "auto"; c.style.bottom = "auto";
     c.style.width = (r.width / k) + "px"; c.style.height = (r.height / k) + "px"; c.style.maxWidth = "none"; c.style.minWidth = "0";

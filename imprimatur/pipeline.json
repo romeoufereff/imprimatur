@@ -3,7 +3,7 @@
   "plugin": {
     "name": "imprimatur",
     "displayName": "Imprimatur",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "description": "Let it be printed. A design-system-agnostic pipeline for branded presentation decks: brief intake, narrative, slide design, brand and design audits, a visual review gate, and PDF/PPTX export. Nothing ships until it passes the pack's rules. Swap the design-system pack to change brand.",
     "author": {
       "name": "Roman Iuferev"
@@ -90,6 +90,46 @@
       ],
       "continued_for": "nothing: a revision round (6, 9) is one fresh spawn carrying the whole list"
     },
+    "deck-contract": {
+      "brief": "roles/deck-contract.md",
+      "description": "Fast flow: the narrative lead and art director in one pass. From the approved story it writes contract.json: the deck's visual system, the elements neighbouring slides share, and one entry per slide (exact words, concept, order of the beats, the point). A script checks it, asks the owner what only the owner can answer, compiles it into the plan files every later step reads, and starts the builders; then it draws once the things several slides show. Started once per deck by the imprimatur orchestrator at step 3f.",
+      "abilities": [
+        "read",
+        "write",
+        "edit",
+        "shell"
+      ],
+      "step": "3f",
+      "writes": [
+        "contract.json",
+        "cast.md"
+      ]
+    },
+    "slide-builder": {
+      "brief": "roles/slide-builder.md",
+      "description": "Fast flow: builds one slide of a deck, drawing and motion labels together, in a folder of its own (work/NN/) from its packet, checks it in one run, and repairs it on its critic's word. One instance per slide, all started at once by the imprimatur orchestrator at step 4f; a clean slide is published into the deck by the check itself.",
+      "abilities": [
+        "read",
+        "write",
+        "edit",
+        "shell"
+      ],
+      "step": "4f",
+      "writes": [
+        "work/NN/ (its slide; `imprimatur fast check` publishes it)"
+      ]
+    },
+    "slide-crit": {
+      "brief": "roles/slide-crit.md",
+      "description": "Fast flow: judges one slide from its picture alone, the way an audience meets it: what a viewer of five seconds would say it claims, what the eye lands on first, an ambition score, at most two findings; then looks again at each repair. It sees no brief, contract, packet or HTML, and its lines go straight to the slide's builder. One instance per slide, started beside the builders at step 4f.",
+      "abilities": [
+        "read",
+        "shell"
+      ],
+      "step": "4f",
+      "read_only": true,
+      "isolation": "pictures only: no brief, contract, packet or HTML"
+    },
     "brand-audit": {
       "brief": "roles/brand-audit.md",
       "tier": "light",
@@ -126,7 +166,7 @@
     },
     "motion-director": {
       "brief": "roles/motion-director.md",
-      "description": "Writes story-driven motion scenes for every slide of a motion deck whose point is told by a visual or an order (a chart, a diagram, a map, a timeline, a KPI row, a table, a process) — motion that tells the slide's story in argument order (the benchmark falls before our line peels away; a token travels from the newcomer to every island it must visit; a risk row lands its owner last) instead of merely revealing elements, serving the deck's motion-thesis.md. Spawned once per motion deck by the imprimatur orchestrator at §7b; writes motion/director.json and reports one line per scene. Title-only slides stay with the choreographer's auto plan.",
+      "description": "Writes story-driven motion scenes for the slides of a motion deck whose point is something that moves, and for the slides that carry their point through a visual or an order (a chart, a diagram, a map, a timeline, a KPI row, a table, a process) and whose parts no designer labelled — motion that tells the slide's story in argument order (the benchmark falls before our line peels away; a token travels from the newcomer to every island it must visit; a risk row lands its owner last) instead of merely revealing elements, serving the deck's motion-thesis.md. Spawned once per motion deck by the imprimatur orchestrator at §7b, when `imprimatur next` names slides for it; hands each scene in with `imprimatur scene --submit` and reports one line per scene. Labelled slides play the scene a script makes from their labels, title-only slides the choreographer's auto plan.",
       "abilities": [
         "read",
         "write",
@@ -135,7 +175,7 @@
       ],
       "step": "7b",
       "writes": [
-        "motion/director.json"
+        "motion/director-NN.json (imprimatur scene --submit)"
       ]
     },
     "motion-crit": {
@@ -358,7 +398,7 @@
       ],
       "when": "motion",
       "roles_when": {
-        "motion-director": "a slide whose point is told by a visual or an order (chart, diagram, map, timeline, KPI row, table, process)"
+        "motion-director": "a slide the thesis names on `Moves:`, or one whose point is told by a visual or an order (chart, diagram, map, timeline, KPI row, table, process) and whose parts are not labelled"
       },
       "ref": "skills/imprimatur/references/motion.md",
       "inputs": [
@@ -375,7 +415,7 @@
         "choreograph --summary",
         {
           "wait": "motion-director",
-          "file": "motion/director.json"
+          "file": "motion/director*.json"
         },
         "check motion",
         "strip"
@@ -449,6 +489,105 @@
       "note": "the exporters run the same door at entry"
     }
   ],
+  "flows": {
+    "fast": {
+      "does": "one contract, then one builder and one critic per slide, all at once; steps 3 to 4b become 3f and 4f, the rest is the same",
+      "replaces": [
+        "3",
+        "4a",
+        "4art",
+        "4b"
+      ],
+      "needs": "subagents",
+      "steps": [
+        {
+          "id": "3f",
+          "key": "contract",
+          "title": "Contract: the story, the look and every slide's entry, in one pass",
+          "roles": [
+            "deck-contract"
+          ],
+          "ref": "skills/imprimatur/references/fast-flow.md § The contract",
+          "inputs": [
+            "deck-brief.md",
+            "approved-story.md (the skeleton as approved)",
+            "Input/source-notes.md (if any)",
+            "the pack"
+          ],
+          "outputs": [
+            "contract.json, released: narrative-outline.md, design-decisions.md, art-direction.md and motion-thesis.md compiled from it, one packet per slide in work/NN/"
+          ],
+          "check": "{imprimatur} run 3f --deck-dir {deck}",
+          "gate": "art",
+          "run": [
+            "check plan",
+            "check art"
+          ]
+        },
+        {
+          "id": "4f",
+          "key": "build",
+          "title": "Build: every slide at once, each with its own critic",
+          "roles": [
+            "slide-builder",
+            "slide-crit"
+          ],
+          "ref": "skills/imprimatur/references/fast-flow.md § The build",
+          "inputs": [
+            "each builder: its packet (imprimatur fast wait packet NN)",
+            "each critic: its slide's picture, nothing else"
+          ],
+          "outputs": [
+            "every slide in the deck folder, logged written, with its motion scene"
+          ],
+          "check": "{imprimatur} run 4f --deck-dir {deck}",
+          "gate": "deck",
+          "run": [
+            "fast status",
+            "fast plan",
+            "check deck"
+          ]
+        }
+      ]
+    },
+    "daily": {
+      "does": "one command from the approved story to a checked deck, by single model calls: no agents, motion from the labels, one critic for all pictures; steps 3 to 6 become 4d, the rest is the same without the motion critic",
+      "replaces": [
+        "3",
+        "4a",
+        "4art",
+        "4b",
+        "5",
+        "6"
+      ],
+      "needs": "one_call",
+      "steps": [
+        {
+          "id": "4d",
+          "key": "daily",
+          "title": "Daily deck: contract, slides, critic, motion and checks in one command",
+          "roles": [
+            "orchestrator"
+          ],
+          "ref": "skills/imprimatur/references/daily-flow.md",
+          "inputs": [
+            "deck-brief.md",
+            "approved-story.md (the skeleton as approved)",
+            "Input/source-notes.md (if any)",
+            "the pack"
+          ],
+          "outputs": [
+            "the deck, assembled and checked: index.html, contract.json and the plan files compiled from it, crit/ (what the critic said), quick-log.jsonl (every call and its price)"
+          ],
+          "check": "{imprimatur} run 4d --deck-dir {deck}",
+          "gate": "deck",
+          "run": [
+            "daily"
+          ]
+        }
+      ]
+    }
+  },
   "boundaries": [
     {
       "before": "5",

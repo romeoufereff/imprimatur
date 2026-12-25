@@ -74,7 +74,7 @@ def main():
         import tiers
         slides = []
         m = save_report.CHUNK_RE.search(prompt)
-        if role == "deck-designer":        # what its prompt gives it, else what it changed (hooks/own_slides.py)
+        if role in tiers.BUILDERS:        # what its prompt gives it, else what it changed (hooks/own_slides.py)
             slides = own_slides.named(prompt) or sorted(
                 {int(os.path.basename(f)[:2]) for f in own_slides.find(payload, path)["own"]})
         elif m:

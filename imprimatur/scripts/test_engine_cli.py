@@ -211,15 +211,14 @@ def test_owner_claims(tmp):
             "Nothing in the folder shows the owner approved it.")}
         check("owner claims: a stated acceptance is a claim", all(said.values()), said)
         check("owner claims: an open, asked-for or denied decision is not", not any(open_.values()), open_)
-        # a pack's own term is not a decision: the house pack names its accent role the decision colour
-        house = json.load(open(os.path.join(PLUGIN, "design-system", "design-system.json"), encoding="utf-8"))
-        terms = owner_claims.pack_terms(data=house) if hasattr(owner_claims, "pack_terms") else []
+        # a pack's own term is not a decision: a pack may name its accent role the decision colour
+        terms = owner_claims.pack_terms(data={"semantics": {"decisionRole": "accent"}}) if hasattr(owner_claims, "pack_terms") else []
         term_ok = "decision colour" in terms and not owner_claims.is_claim("owner purple matches the locked decision colour", terms)
         real = {t: owner_claims.is_claim(t, terms) if terms else False for t in (
             "The owner accepted the decision colour on slide 4.",
             "owner purple matches the locked decision colour; the owner approved it.",
             "Cover title runs to three lines; already accepted by the owner.")}
-        check("owner claims: a pack's own role/term name (the house pack's decision colour) is not read as an owner decision",
+        check("owner claims: a pack's own role/term name (a decision colour) is not read as an owner decision",
               term_ok, terms[:6])
         check("owner claims: a real owner claim beside a pack term is still a claim", all(real.values()), real)
         check("owner claims: with no pack term to blank, the decision-word sentence is still caught (blanking is the pack's, not a looser rule)",

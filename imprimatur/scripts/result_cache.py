@@ -27,9 +27,13 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from scene_files import scene_of  # noqa: E402
+
 CACHE_DIR = ".imprimatur-cache"
 VERSION = "1"            # bump when what a cached entry holds changes shape
 MAX_ENTRIES = 600        # per store: the oldest entries go first
@@ -137,20 +141,14 @@ def page_hash(html, base_dir):
 
 
 def slide_hash(path):
-    """A slide for the harness: its HTML, the files it names, and its entry in motion/director.json."""
+    """A slide for the harness: its HTML, the files it names, and the scene handed in for it (scene_files.py)."""
     path = os.path.abspath(path)
     base = os.path.dirname(path)
     try:
         html = open(path, encoding="utf-8", errors="replace").read()
     except OSError:
         return "missing"
-    director = None
-    try:
-        d = json.load(open(os.path.join(base, "motion", "director.json"), encoding="utf-8"))
-        director = ((d or {}).get("slides") or {}).get(os.path.basename(path))
-    except (OSError, ValueError, AttributeError):
-        director = None
-    return key(page_hash(html, base), director)
+    return key(page_hash(html, base), scene_of(path)[0])
 
 
 def deck_env(deck, with_index=False):
@@ -166,6 +164,18 @@ def deck_env(deck, with_index=False):
     return parts
 
 
+def lock(path):
+    """An exclusive lock beside `path`, held until the file is closed; None where nothing can be locked."""
+    try:
+        import fcntl
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        f = open(path + ".lock", "a")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return f
+    except (ImportError, OSError):
+        return None
+
+
 class Store:
     """One JSON file of {key: entry} under <deck>/.imprimatur-cache/. Disabled (never reads, never
     writes) when enabled is False or there is no deck."""
@@ -173,14 +183,16 @@ class Store:
     def __init__(self, deck, name, enabled=True):
         self.enabled = bool(enabled and deck)
         self.path = os.path.join(deck, CACHE_DIR, name + ".json") if deck else None
-        self.data, self.dirty = {}, False
-        if self.enabled:
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    d = json.load(f)
-                self.data = d if isinstance(d, dict) else {}
-            except (OSError, ValueError):
-                self.data = {}
+        self.data, self.dirty = self._read() if self.enabled else {}, False
+        self.new = {}                   # what this run measured: added to whatever the file holds by then
+
+    def _read(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
     def get(self, k):
         return self.data.get(k) if self.enabled else None
@@ -193,21 +205,32 @@ class Store:
         except (TypeError, ValueError):
             return                      # not storable as is: measured again next time
         self.data.pop(k, None)
-        self.data[k] = value            # newest last: the cap drops from the front
+        self.data[k] = self.new[k] = value            # newest last: the cap drops from the front
         self.dirty = True
 
     def save(self):
         if not (self.enabled and self.dirty):
             return
-        while len(self.data) > MAX_ENTRIES:
-            del self.data[next(iter(self.data))]
         d = os.path.dirname(self.path)
         try:
             os.makedirs(d, exist_ok=True)
+            held = lock(self.path)
+        except OSError:
+            return
+        try:
+            # several checks of one deck run at once (a builder per slide): read again under the lock and
+            # add this run's results, or the last one to finish would drop what the others measured
+            self.data = {k: v for k, v in self._read().items() if k not in self.new}
+            self.data.update(self.new)
+            while len(self.data) > MAX_ENTRIES:
+                del self.data[next(iter(self.data))]
             fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-", suffix=".json")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(self.data, f)
             os.replace(tmp, self.path)
-            self.dirty = False
+            self.dirty, self.new = False, {}
         except OSError:
             pass
+        finally:
+            if held:
+                held.close()

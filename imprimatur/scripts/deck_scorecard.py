@@ -80,6 +80,20 @@ def engine_stamp():
             "date": datetime.date.today().isoformat()}
 
 
+def named_pack(name):
+    """This checkout's pack of that name, or None: packs/<name>, else the default pack when the
+    name is `design-system` or the default's own id (a published copy ships one pack as the default)."""
+    cand, default = os.path.join(REPO, "packs", name), os.path.join(PLUGIN, "design-system")
+    if os.path.isfile(os.path.join(cand, "design-system.json")):
+        return cand
+    try:
+        with open(os.path.join(default, "design-system.json"), encoding="utf-8") as f:
+            own = json.load(f).get("id")
+    except (OSError, ValueError):
+        return None
+    return default if name in ("design-system", own) else None
+
+
 def resolve_pack(deck):
     """(pack path, note). The recorded path, else the same-named pack in this checkout."""
     try:
@@ -92,8 +106,8 @@ def resolve_pack(deck):
     if os.path.isfile(os.path.join(recorded, "design-system.json")):
         return recorded, ""
     name = os.path.basename(os.path.normpath(recorded))
-    cand = os.path.join(PLUGIN, "design-system") if name == "design-system" else os.path.join(REPO, "packs", name)
-    if os.path.isfile(os.path.join(cand, "design-system.json")):
+    cand = named_pack(name)
+    if cand:
         return cand, f"pack moved: {name} read from this checkout"
     raise ValueError(f"pack not found: {recorded} (and no {name} in this checkout)")
 

@@ -5,6 +5,8 @@ The part of references/motion.md that the motion director needs for this deck.
     motion_guide.py --deck-dir D            the sections this deck needs, then an index of the rest
     motion_guide.py --section "NAME" […]    those sections (or bold-led topics), whole
     motion_guide.py --index                 every section and topic, with its size
+    motion_guide.py --deck-dir D --card     the motion card (references/motion-card.md) with this deck's numbers:
+                                            how to label a slide, how to write a scene; --part labels | scene
 
 motion.md is over 100 KB. The director used to read all of it before its first scene: 40 K tokens,
 carried through each of its 60 turns, on decks that hold no library chart, no loop and no
@@ -29,6 +31,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUIDE = os.path.join(os.path.dirname(HERE), "skills", "imprimatur", "references", "motion.md")
+CARD = os.path.join(os.path.dirname(GUIDE), "motion-card.md")
 SCENES = "Director scenes"
 READS = "How a director reads a slide's story"      # the one topic of SCENES every director needs
 ALWAYS = ["Vocabulary and variety", "One axis per slide", "Story recipes", SCENES]
@@ -119,12 +122,58 @@ def index(secs, shown=()):
     return lines
 
 
+# What a personality asks of whoever labels a slide or writes a scene; the numbers beside it are the pack's own.
+CHARACTER = {
+    "corporate": "Clear and even. Marks grow and are drawn, words fade; nothing calls for attention but the order.",
+    "premium": "Slow and spare. Fewer parts, longer holds; one thing at a time, and never a flourish.",
+    "playful": "Light and quick. Shapes may pop into place and small rows run; the point still waits for its hold.",
+    "energetic": "Fast and hard. Short beats, tight rows, strong arrivals; at most one big gesture a slide.",
+}
+
+
+def card(deck, part=None):
+    """The card with the numbers the choreographer will use for this deck."""
+    sys.path.insert(0, HERE)
+    import choreograph
+    from ds_config import load
+    ds = load(None, deck_dir=deck)
+    if not ds.motion_enabled():
+        return None
+    m = ds.motion()
+    lang = choreograph.language_of(m)
+    text = _read(CARD)
+    head, body = text.split("## This deck", 1)
+    body = "## This deck" + body
+    for key, val in (("name", lang["name"]), ("character", CHARACTER[lang["name"]]), ("ease", lang["ease"]), ("move", lang["move"]),
+                     ("base", f"{lang['baseMs'] / 1000:g}"), ("stagger", f"{max(0.1, lang['staggerMs'] / 1000):g}"),
+                     ("hold", f"{min(0.5, max(0.3, lang['holdMs'] / 1000 + 0.05)):g}"),
+                     ("text", "Shapes may scale as they arrive; words only move and fade." if lang["textScale"] else "Nothing scales but bars that grow: words and shapes move a little and fade.")):
+        body = body.replace("{" + key + "}", val)
+    allowed = set(m.get("allowedEffects") or [])
+    from motion_labels import FX
+    gone = [e for e in FX if allowed and e not in allowed and e != "trace"]
+    if gone:
+        body = body.replace("\n\n## labels", f"\nThis pack does not play {', '.join(f'`{e}`' for e in gone)}: the script takes the nearest it has.\n\n## labels", 1)
+    parts = re.split(r"(?m)^(?=## )", body)
+    if part:
+        parts = [p for p in parts if p.startswith("## This deck") or p.startswith(f"## {part}")]
+    return "".join(parts).rstrip() + "\n"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     ap.add_argument("--deck-dir", default=os.environ.get("DECK"))
     ap.add_argument("--section", nargs="+", metavar="NAME")
     ap.add_argument("--index", action="store_true")
+    ap.add_argument("--card", action="store_true", help="the motion card with this deck's numbers")
+    ap.add_argument("--part", choices=("labels", "scene"), help="with --card: one half of it")
     a = ap.parse_args(argv)
+    if a.card:
+        if not a.deck_dir or not os.path.isdir(a.deck_dir):
+            ap.error("--card needs --deck-dir D (the deck folder)")
+        text = card(a.deck_dir, a.part)
+        print(text if text else "this deck's pack plays no motion: nothing to label", end="" if text else "\n")
+        return 0
     secs = sections(_read(GUIDE))
     if not secs:
         print(f"motion_guide.py: cannot read {GUIDE}", file=sys.stderr)

@@ -8,6 +8,9 @@ in its head drifts the same way a long session does. `next` reads the deck folde
 
     imprimatur next --deck-dir D [--json]
     imprimatur next --deck-dir D --set-runner subagents|sequential
+    imprimatur next --deck-dir D --set-flow fast|daily|standard  fast: one builder and one critic per slide, all at once,
+                                                  from one contract (references/fast-flow.md); daily: one command,
+                                                  no agents, the cheapest (references/daily-flow.md); default: standard
     imprimatur next --deck-dir D --set-models strongest|mix|custom [--model GROUP=MODEL]…
                                                    which models build the deck (tiers.py); default: strongest
     imprimatur next --deck-dir D --record skeleton-approved|accepted|pack-accepted
@@ -60,6 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _paths  # noqa: E402
 import gates  # noqa: E402
+import scene_files  # noqa: E402
 import tiers  # noqa: E402
 
 PLUGIN = _paths.plugin_root(__file__)
@@ -71,6 +75,7 @@ AUDIT_GROUP = 5               # slides one brand-audit instance takes: it boots 
                               # and the plan whatever it audits, so one slide each pays ten boots
 SOLO = ("bespoke", "chart", "pipeline")   # a slide with its own visual gets a designer of its own
 RUNNERS = ("subagents", "sequential")
+FLOWS = ("standard", "fast", "daily")
 RECORDS = {"skeleton-approved": ("skeleton", "approved"), "accepted": ("review", "accepted"),
            "pack-accepted": None}                     # the engine's record, not deck-state.json
 
@@ -108,6 +113,16 @@ class Deck:
     @property
     def runner(self):
         return self.state.get("runner")
+
+    @property
+    def fast(self):
+        """The fast flow: only where each role is an agent of its own, since builders and critics wait for each other."""
+        return self.state.get("flow") == "fast" and self.runner != "sequential"
+
+    @property
+    def daily(self):
+        """The daily flow: one command draws the deck by single model calls; it starts no agent, so any runner will do."""
+        return self.state.get("flow") == "daily"
 
     def handoff(self, step, role, suffix=""):
         return os.path.join("handoff", f"{step}-{role}{suffix}.md")
@@ -224,8 +239,52 @@ def _thesis_rows(d):
     return out
 
 
+MOVES_RE = re.compile(r"^\W*Moves\W*:\s*(.*)$", re.I | re.M)
+
+
+def moves_slides(d):
+    """The slides motion-thesis.md names on its `Moves:` line (`6 — the hot trailer jumps the queue;
+    8 — …`): their point is a thing that moves, which no label can say. None without the line."""
+    try:
+        with open(os.path.join(d.path, "motion-thesis.md"), encoding="utf-8") as f:
+            said = MOVES_RE.findall(f.read())
+    except OSError:
+        return None
+    if not said:
+        return None
+    return {int(m.group(1)) for line in said for part in line.split(";") for m in [re.match(r"\W*(?:slides?\s*)?0*(\d+)\b", part, re.I)] if m}
+
+
+def labelled_slides(d):
+    """The slides whose designer marked the parts of the drawing (`data-part`, `data-beat`): a script
+    makes their scene (motion_labels.py)."""
+    out = set()
+    for s in d.slides:
+        try:
+            with open(os.path.join(d.path, str(s.get("file") or "")), encoding="utf-8") as f:
+                html = f.read()
+        except OSError:
+            continue
+        if re.search(r"\bdata-part\s*=", html) and re.search(r"\bdata-beat\s*=", html):
+            out.add(s.get("n"))
+    return out
+
+
 def director_slides(d):
-    """The slides the motion director stages: those the keywords find (a brief's Structure: /
+    """The slides the motion director writes a scene for: those the thesis names on its `Moves:`
+    line, and of the slides that carry their point through a visual or an order (visual_slides)
+    those nobody labelled. A deck without labels and without the line: all of visual_slides."""
+    moves, labelled = moves_slides(d), labelled_slides(d)
+    if d.daily:            # a daily deck moves by its labels alone
+        return []
+    if d.fast:             # its builders hand in the scenes themselves; a dropped one plays from its labels
+        return sorted(n for n in visual_slides(d) if n not in labelled and
+                      not any(s.get("n") == n and s.get("file") in scene_files.directed(d.path) for s in d.slides))
+    return sorted((moves or set()) | {n for n in visual_slides(d) if n not in labelled})
+
+
+def visual_slides(d):
+    """The slides whose point is told by a visual or an order: those the keywords find (a brief's Structure: /
     Visual:, the template's name, a chart / bespoke / pipeline visual), title-only templates
     aside, united with every slide that has a row in motion-thesis.md (the thesis wins: a slide
     it gives an order to is directed whatever its template)."""
@@ -254,7 +313,7 @@ def load_pipeline():
 
 
 PIPELINE = load_pipeline()
-STEPS = {s["id"]: s for s in PIPELINE["steps"]}
+STEPS = {s["id"]: s for s in PIPELINE["steps"] + [x for f in (PIPELINE.get("flows") or {}).values() for x in f["steps"]]}
 BOUNDARIES = {b["before"]: b for b in PIPELINE.get("boundaries", [])}
 HANDOFF_MAX = 2500            # bytes: the hand-off is read on every turn of the next session
 
@@ -287,7 +346,7 @@ def adapter_here():
     for p in sorted(glob.glob(os.path.join(PLUGIN, "adapters", "*", "adapter.json"))):
         try:
             with open(p, encoding="utf-8") as f:
-                found.append(json.load(f))
+                found.append({**json.load(f), "_folder": os.path.basename(os.path.dirname(p))})
         except (OSError, ValueError):
             continue
     for a in found:
@@ -333,7 +392,36 @@ def steps(d):
         return base("1")
 
     def s2():
-        return base("2")
+        st = base("2")
+        if d.fast or d.daily:
+            st["outputs"].append("approved-story.md: per slide a line `N · <title as approved>`, under it its message, its words and figures")
+        return st
+
+    def busy():
+        """A loaded machine makes every check of a fast or daily deck several times slower: say so before the start."""
+        load, cpus = os.getloadavg()[0], os.cpu_count() or 1
+        return [f"this machine is busy (load {load:.0f} on {cpus} cores): the checks will be slower than usual"] if load > cpus else []
+
+    def s3f():
+        return base("3f", note="; ".join(["in the same message start step 4f's roles, one slide-builder and one slide-crit per slide of the "
+                                          "approved story (`Slide: N`): they wait for the release by themselves", "put every `ASK THE OWNER` line to the user at once; "
+                                          "the build goes on meanwhile"] + busy()))
+
+    def s4f():
+        import fast_deck
+        left = fast_deck.unsettled(d.path)
+        st = base("4f", note="; ".join(([f"one slide-builder and one slide-crit per slide, all at once, `Slide: N` in each prompt; still open: {_spec(left)}"] if left else
+                                         ["every slide is in: run the whole-deck check"])
+                                        + [fill("the deck so far, to watch: {imprimatur} fast watch --deck-dir {deck}")] + busy()))
+        st["failed"] = ambition_failed() if not left else None
+        st["spawn"] = {"chunks": [[n] for n in left]}
+        return st
+
+    def s4d():
+        return base("4d", note="; ".join(["start it in the background: 10 to 20 minutes for ten slides", "put every `ASK THE OWNER` and `SPOKEN, NOT SHOWN` "
+                                          "line it prints to the user", "its last lines say what it cost, which slides to look at yourself and what is left",
+                                          fill("a deck finding it left: fix it, then {imprimatur} check deck --deck-dir {deck}; running this step again asks the critic again")]
+                                         + busy()), failed=failed_note(d, "deck") or ambition_failed())
 
     def s3():
         st = base("3")
@@ -427,7 +515,7 @@ def steps(d):
 
     def audit_roles():
         """Step 5's roles: brand-audit drops out when it already ran on every slide."""
-        roles = list(STEPS["5"]["roles"])
+        roles = [r for r in STEPS["5"]["roles"] if not (d.fast and r == "design-crit")]     # each slide had its own critic
         have = audit_windows()
         if not seq and d.chunks() and all(have.get(n) == "done" for c in d.chunks() for n in c):
             roles.remove("brand-audit")
@@ -438,7 +526,10 @@ def steps(d):
         notes = (["blind pass without subagents: imprimatur blind --deck-dir D first"] if seq else []) + (
             ["brand-audit already ran on every slide (audits/brand-audit-*.md): merge those reports at 6; "
              "design-crit and blind-crit run once on the whole deck"] if "brand-audit" not in roles else [])
+        if d.fast:
+            notes.append("the fast flow's critics saw one slide each: this is the first look at the whole deck")
         st = base("5", roles=roles, note="; ".join(notes) or None)
+        st["outputs"] = [o for o in st["outputs"] if "design-crit" in roles or "design-crit" not in o]
         st["outputs"] = [o for o in st["outputs"] if "brand-audit" in roles or "brand-audit" not in o]
         st["outputs"] += handoffs("5", st["roles"])
         return st
@@ -451,7 +542,10 @@ def steps(d):
             [f"the blind verdict is {blind.get('verdict')} (round {blind.get('round')}): re-check after the "
              "revision, or escalate at the round cap" if blind else
              "no blind verdict on record: run imprimatur blind verdict on the critic's report"])
-        st = base("6", note="; ".join(notes) or None)
+        if d.fast:
+            notes.insert(0, fill("the merged list goes in by {imprimatur} fast revise --deck-dir {deck} --from <file> (`## Slide N` sections); then one fresh "
+                                 "slide-builder per slide it names, all in one message"))
+        st = base("6", note="; ".join(notes) or None, **({"roles": ["slide-builder"]} if d.fast else {}))
         st["failed"] = st["failed"] or ambition_failed()
         st["outputs"] += handoffs("6", ["deck-designer"])
         return st
@@ -461,23 +555,29 @@ def steps(d):
 
     def s7b():
         directed = director_slides(d)
-        st = base("7b", note=(f"slides that carry their point through a visual or an order, for the motion "
-                              f"director (with the deck's motion-thesis.md): {directed}" if directed else None))
+        st = base("7b", note=(f"slides for the motion director (with the deck's motion-thesis.md): {directed}"
+                              + (", each in place of the scene the script made from its labels" if labelled_slides(d) & set(directed) else
+                                 ", their point is told by a visual or an order") if directed else None))
         if directed:
             st["roles"].append("motion-director")
+            st["scenes_for"] = directed
             st["outputs"] += handoffs("7b", ["motion-director"])
         return st
 
     def s8():
         st = base("8")
-        if d.motion:
+        if d.motion and not d.daily:
             st["roles"].append("motion-crit")
             # (the determinism gate, H7, moved into `check motion` at 7b on 2026-12-19, beside the cut
             #  run: the export door needs all three recorded, so the preview does not run it again)
         return st
 
     def s9():
-        return base("9")
+        left = [str(s.get("n")) for s in d.slides if s.get("status") != "approved"] if d.daily else []
+        if not left:
+            return base("9")
+        return base("9", note=f"{STEPS['9']['note']}; show the user slide(s) {', '.join(left)} first: no critic has passed their last version. On the "
+                              "user's word: log_slide.py --status approved")
 
     def s10():
         return base("10")
@@ -498,7 +598,7 @@ def steps(d):
             return False
         return bool(meta.get("exports"))
 
-    return [
+    walk = [
         (s1, lambda: d.has("deck-brief.md") and d.has("design-decisions.md") and "motion" in d.state),
         (s2, lambda: bool((d.state.get("skeleton") or {}).get("approved"))),
         (s3, lambda: d.has("narrative-outline.md") and d.handed_off("3", "deck-narrative")),
@@ -516,6 +616,23 @@ def steps(d):
             and all_approved() and d.current("deck")),
         (s10, exports_recorded),
     ]
+    if not d.fast and not d.daily:
+        return walk
+    walk[1] = (s2, lambda: bool((d.state.get("skeleton") or {}).get("approved")) and d.has("approved-story.md"))
+    if d.daily:          # one command for the build; its one critic saw the whole deck, so the audits and their round go too
+        walk[2:8] = [(s4d, lambda: bool(d.slides) and all(s.get("status") in gates.DONE_STATUSES for s in d.slides)
+                      and d.passed("deck") and ambition_ok() and not gates.unchecked_slides(d.path))]
+        return walk
+    walk[2:6] = [
+        (s3f, lambda: bool((d.state.get("contract") or {}).get("released")) and d.passed("plan") and d.passed("art")),
+        (s4f, lambda: bool(d.slides) and all(s.get("status") in gates.DONE_STATUSES for s in d.slides)
+            and not _unsettled(d) and d.passed("deck") and ambition_ok())]
+    return walk
+
+
+def _unsettled(d):
+    import fast_deck
+    return fast_deck.unsettled(d.path)
 
 
 def header(d):
@@ -606,7 +723,7 @@ def fresh_session_words(adapter):
 def boundary(d, sid, adapter=None):
     """The boundary before step `sid`, when it has no hand-off yet; else None."""
     b = BOUNDARIES.get(sid)
-    if not b or d.has(handoff_rel(sid)):
+    if not b or d.has(handoff_rel(sid)) or ((d.fast or d.daily) and sid in ("5", "7")):   # their session stays small
         return None
     return {"before": sid, "phase": b["phase"], "handoff": handoff_rel(sid), "carry": b.get("carry"),
             "write": f"imprimatur next --deck-dir {shlex.quote(d.path)} --handoff [--note \"…\"]",
@@ -739,7 +856,7 @@ def print_resume(r):
     print(f"tracker: {tracker(d)}")
     print_human(r)
     if st:
-        sec = "4" if st["id"] in ("4a", "4art", "4b") else st["id"]
+        sec = {"4a": "4", "4art": "4", "4b": "4", "3f": "Fast flow", "4f": "Fast flow", "4d": "Daily flow"}.get(st["id"], st["id"])
         print(f"  open:    {SKILL}/SKILL.md § {sec}, then the detail above; no other phase's reference")
 
 
@@ -785,6 +902,27 @@ def set_runner(deck, runner):
         _save(deck, state)
 
 
+def answers_one_call():
+    """Can this agent ask a model one question without an agent around it (adapters/<id>/one_call.py)? A plain
+    shell counts as the agent whose runner is installed."""
+    here = adapter_here()
+    return bool(os.environ.get("IMPRIMATUR_ONE_CALL")) or bool(glob.glob(os.path.join(PLUGIN, "adapters", here["_folder"] if here else "*", "one_call.py")))
+
+
+def set_flow(deck, flow):
+    """Which flow builds the slides; what cannot be changed any more is a ValueError."""
+    with gates._lock(deck):
+        state = gates.load_state(deck) or {}
+        if flow == "fast" and state.get("runner") == "sequential":
+            raise ValueError("the fast flow needs an agent per role (--set-runner subagents): its builders and critics wait for each other")
+        if flow == "daily" and not answers_one_call():
+            raise ValueError("the daily flow asks the model single questions, and this agent's adapter has no one_call.py: take the standard or the fast flow")
+        if flow != (state.get("flow") or "standard") and state.get("slides"):
+            raise ValueError("the plan of this deck is already locked in the " + (state.get("flow") or "standard") + " flow")
+        state["flow"] = flow
+        _save(deck, state)
+
+
 def record_decision(deck, what):
     if what == "pack-accepted":
         gates.record_pack(deck)
@@ -809,6 +947,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="imprimatur next", description=__doc__.split("\n\n")[0].strip())
     ap.add_argument("--deck-dir", default=os.environ.get("DECK") or ".")
     ap.add_argument("--set-runner", choices=RUNNERS)
+    ap.add_argument("--set-flow", choices=FLOWS, help="fast: one contract, then every slide at once, each with its own critic; daily: one command, no agents, the cheapest")
     ap.add_argument("--set-models", choices=tiers.CHOICES,
                     help="strongest everywhere (default), the recommended mix, or custom: your own pick per kind of work")
     ap.add_argument("--model", action="append", default=[], metavar="GROUP=MODEL",
@@ -834,6 +973,12 @@ def main(argv=None):
         return 2
     if args.set_runner:
         set_runner(deck, args.set_runner)
+    if args.set_flow:
+        try:
+            set_flow(deck, args.set_flow)
+        except ValueError as e:
+            print(f"imprimatur next: {e}", file=sys.stderr)
+            return 2
     if args.set_models:
         try:
             said = tiers.choose(deck, args.set_models, adapter_here(), args.model)

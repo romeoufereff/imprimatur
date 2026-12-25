@@ -228,13 +228,19 @@ thesis; do not write one.
   the part, so slide 7's glyphs build the way slide 6's did; a multi-part drawing never arrives as
   one fade (the harness's GROUP FADE, SERIES AT ONCE and PART GRAMMAR rows). A deck whose slides
   draw no multi-part SVG writes `Parts: none — <why>`.
+- **Moves** — `Moves: NN — <the thing, from where to where>; NN — …`: the slides whose point IS
+  something that moves (a load that jumps the queue, a token that must visit every island, a needle
+  that swings over the limit), at most four in a deck. On every other slide a script makes the
+  motion from the parts the designer labels, in the order you give: things appear, grow, are drawn
+  and counted. Name a slide here only when that is not enough to say its point; the motion director
+  writes a scene for these. None fits: `Moves: none — <why>`.
 - **Per slide** — one row for every slide whose point is told by a visual or an order (chart,
   diagram, map, timeline, KPI row, table, process): the point, the story recipe for its shape
   (`{PLUGIN}/skills/imprimatur/references/motion.md` § Story recipes) and the beat order, the
   point last. A title-only slide gets no row.
 
 Report the thesis in one line: `Motion thesis: <motif> · cut <type:dir> · close <cut> · carry N
-(or none — reason; S stay) · joins N · echo <thing or none> · parts <N kinds or none> · rows N`.
+(or none — reason; S stay) · joins N · echo <thing or none> · parts <N kinds or none> · moves <slides or none> · rows N`.
 
 ## Write it the way a person would
 

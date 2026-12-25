@@ -10,6 +10,8 @@ and not as eleven separate entrances.
   hold before each slide's point and the per-slide order below.
 - **motion-crit, §8** — judges the deck against it (the deck-level row) and flags a deck
   that carries nothing without the reason written here.
+- **`imprimatur next`, §7b** — reads the `Moves:` line: the slides the motion director writes a scene
+  for. The others play the scene a script makes from the designer's labels.
 - **`story_score.py`** — reads the `Motif:`, `Cut:`, `Close cut:`, `Carry:`, `Echo:` and `Parts:` lines and
   the per-slide table, and names a pair or an echo the slides do not carry.
 
@@ -30,6 +32,7 @@ Carry:      <NN-a.html → NN-b.html: the thing (the same words at the same size
 Carry:      <a second pair (at least two, at most three in all), or none — <why no second fits>>
 Echo:       <the cover element the close repeats, the same words or shape at the same size> | none — <why>
 Parts:      <part> <how it builds>; <part> <how it builds> … (stripes wipe-right line by line, top to bottom; pills spring one by one, left to right; strokes draw from their left end) | none — <why>
+Moves:      <NN> — <the thing, from where to where>; <NN> — … (at most four: the slides whose point is something that moves) | none — <why>
 Hold:       0.3–0.5 s of stillness before each slide's point
 
 ## Per slide
@@ -68,8 +71,12 @@ Hold:       0.3–0.5 s of stillness before each slide's point
   `Parts: none — <why>` when no slide draws one. `motion_harness.py` names a drawing that fades
   in whole (GROUP FADE), like parts that land at once (SERIES AT ONCE) and a part brought in by
   different effects on two slides (PART GRAMMAR).
+- `Moves:` — the slides whose point is something that moves, each with the thing and its way ("6 — the
+  hot trailer leaves its place in the queue for the dock"). Everywhere else the parts appear, grow,
+  are drawn and counted in the order of the table below, made by a script from the designer's
+  `data-part` / `data-beat` labels. At most four; `Moves: none — <why>` is a full answer.
 - `Hold:` — the default stands unless the brief's voice asks for a faster room (never below 0.3 s).
 - **Per slide** — every slide whose point is told by a visual or an order (chart, diagram, map,
   timeline, KPI row, table, process). The recipe comes from `references/motion.md`
-  § Story recipes; the order is the beat order the director stages, the point last. Title-only
+  § Story recipes; the order is the beat order the designer labels (`data-beat` 1, 2, 3 …) or the director stages, the point last. Title-only
   slides (a divider, a one-line thesis) have no row: the auto plan is right for them.

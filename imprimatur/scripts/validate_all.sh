@@ -167,6 +167,10 @@ stage "unknown token classes, unsized text" "$PY" "$HERE/test_validate_classes.p
 stage "qa cache: a check re-runs exactly when its input changed" "$PY" "$HERE/test_qa_cache.py"
 # motion_harness.py's cache (result_cache.py, no browser): only the changed slides and the cuts touching them
 stage "harness cache: changed slides and the cuts touching them" "$PY" "$HERE/test_harness_cache.py"
+# One command and one browser per slide, a limit on the checks at work, caches that several runs write at once.
+stage "measure: one command per slide, a limit on checks at work, no pass over what was not checked" "$PY" "$HERE/test_measure.py"
+# The fast flow: one contract, a builder and a critic per slide, the steps next walks for it (one real check of one slide).
+stage "fast flow: contract, packets, one slide's way, the steps" "$PY" "$HERE/test_fast_deck.py"
 stage "audit eval: recall + precision" "$PY" "$HERE/run_evals.py" audit
 # log_slide.py --deviation (1.6.5): a revision round's --append calls keep one line per slide
 stage "bookkeeping eval: one Deviations line per slide" "$PY" "$HERE/run_evals.py" bookkeeping
@@ -241,6 +245,7 @@ stage "no symlinks tracked" bash -c '! git -C "$1" ls-files -s 2>/dev/null | gre
 stage "engine helper scripts smoke" "$PY" "$HERE/test_helpers.py"
 stage "telemetry: split messages once, cost by kind and phase" "$PY" "$HERE/telemetry/test_session_stats.py"
 stage "run cost: servers end at acceptance, the motion guide" "$PY" "$HERE/test_run_cost.py"
+stage "daily run: one call per answer, what an agent costs" "$PY" "$HERE/test_quick.py"
 stage "engine CLI: contracts the example decks broke" "$PY" "$HERE/test_engine_cli.py"
 # Forge layers: prose (named rules, brief budget), surface rhythm (plan_check), evidence tags,
 # DESIGN.md and site probes, fidelity diff. Local fixtures only; the site probe and the
@@ -315,6 +320,14 @@ if [[ $FAST -eq 0 ]]; then
   stage "motion joins: carry cap, ground, svg, subject joins" "$PY" "$HERE/test_motion_join.py"
 else
   stage "motion joins (no browser)" "$PY" "$HERE/test_motion_join.py" --no-browser
+fi
+# Motion from the designers' labels and the door scenes come in by (2026-12-24): the rules, a labelled deck
+# measured clean, unreadable and competing scene files named, a partial run that keeps carried elements.
+if [[ $FAST -eq 0 ]]; then
+  stage "motion faults: scene files, partial runs, the lock, cold seek, dashed lines" "$PY" "$HERE/test_motion_faults.py"
+  stage "motion labels: rules, the scene door, a labelled deck" "$PY" "$HERE/test_motion_labels.py"
+else
+  stage "motion labels (no browser)" "$PY" "$HERE/test_motion_labels.py" --no-browser
 fi
 # The motion vocabulary as data (scripts/motion/gestures.json) must match the runtime, the
 # choreographer and the personality tables, or the director and the critic read a fiction.

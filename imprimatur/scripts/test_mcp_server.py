@@ -95,7 +95,8 @@ def main():
         ])
         by = {r.get("id"): r for r in replies}
         with open(os.path.join(PLUGIN, "pipeline.json"), encoding="utf-8") as f:
-            steps = json.load(f)["steps"]
+            pipe = json.load(f)
+        steps = pipe["steps"] + [s for flow in pipe["flows"].values() for s in flow["steps"]]
         init = by.get(1, {}).get("result", {})
         with open(os.path.join(PLUGIN, "pipeline.json"), encoding="utf-8") as f:
             version = json.load(f)["plugin"]["version"]

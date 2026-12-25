@@ -82,7 +82,18 @@ def main():
 
         rm = dc.score_deck("M", moved)
         check("a moved pack is read from this checkout by name and the row says so",
-              fake_json_of.packs[-1] == os.path.join(dc.REPO, "packs", "acme") and "pack moved" in rm.get("note", ""), rm)
+              json.load(open(os.path.join(fake_json_of.packs[-1], "design-system.json"), encoding="utf-8"))["id"] == "acme"
+              and "pack moved" in rm.get("note", ""), rm)
+        repo, plugin = dc.REPO, dc.PLUGIN
+        dc.REPO, dc.PLUGIN = os.path.join(tmp, "pub"), os.path.join(tmp, "pub", "imprimatur")
+        default = os.path.join(dc.PLUGIN, "design-system")
+        os.makedirs(default)
+        with open(os.path.join(default, "design-system.json"), "w") as f:
+            json.dump({"id": "acme"}, f)
+        found = [dc.named_pack(n) for n in ("acme", "design-system", "no-such-pack")]
+        dc.REPO, dc.PLUGIN = repo, plugin
+        check("a published copy: the pack shipped as the default is found by its own name, another name is not",
+              found == [default, default, None], found)
         check("no tokens recorded → `-`, never a guess; no annotations → `-`",
               "| - | - |" in dc.row_md(rm) and rm["comments"] is None, dc.row_md(rm))
         check("no art-direction.md is named beside the bare count", "(no art direction)" in dc.row_md(rm))

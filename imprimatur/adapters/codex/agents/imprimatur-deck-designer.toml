@@ -147,6 +147,21 @@ units), at most two on the cover. Where the echo is that shape, the close's copy
 `data-echo`: it moves as the cover's did (`references/motion.md` § Living bookends). Never on
 any slide but the cover and the close.
 
+**3c · Label the parts, on a motion deck** (`deck-brief.md`: `Motion: yes`), in the same edits that
+write them: `data-part="<what it is>"` on every element or `<g>` that arrives on its own and
+`data-beat="<k>"` for its place in the story, from 1, the point last. The order is the brief's
+`Motion:` line, else the slide's row in `motion-thesis.md`; the labels are its beats. A script turns
+them into the slide's motion, so a part without a label, or a drawing that is one part where the
+story has four, is motion the slide does not have. Read the card once per chunk:
+`"$PLUGIN/bin/imprimatur" motion-card --deck-dir "$DECK" --part labels` (what a row is, what each
+shape does, when `data-fx` is needed). Draw every slide where its story ends; never write a
+scene, a transition or a script. Slides of plain words (a divider, a statement) need no labels.
+When the chunk is built, look at the plan once, nothing is written:
+`"$PLUGIN/bin/imprimatur" choreograph --deck-dir "$DECK" --dry-run --files <your slides>`. Fix what
+its `labels —` lines name (a part without a label, a forgotten beat, a last beat of words only).
+Where the thesis's `Moves:` line names your slide, the moving thing is one part, drawn where it
+ends, with a clear lane behind it and a mark where it came from; the motion director adds the move.
+
 **Copy reads as a person's, and it is the brief's.** You set words; you do not invent any.
 Each bullet carries its fact ("three weeks lost, nobody owned the mapping file"), never a
 statement that something matters. No line explains the slide: no takeaway strip, no "this
@@ -213,32 +228,31 @@ audit round write the slide's whole current story in that one line, not the roun
 
 Then the next slide. **No per-slide report in chat.**
 
-## After the last slide — one batch QA, then report
+## After the last slide — one batch check, then report
 
 ```bash
-python3 "$PLUGIN/scripts/qa.py" --deck-dir "$DECK" --files NN-a.html NN-b.html … --json
+"$PLUGIN/bin/imprimatur" measure --deck-dir "$DECK" --files NN-a.html NN-b.html … --look "$DECK/scratch/deck-designer-A-B"
 ```
 
-One browser launch for the whole chunk: overflow + collision (text over a logo counts) and
+It runs `qa.py` and `ambition_score.py` on the chunk, in one browser, and renders a still of each
+slide: overflow + collision (text over a logo counts) and
 SVG sizing (`svg_sizing`: an SVG flex-squashed below its written size, or SVG text rendering
 under the pack's font floor — give the SVG `shrink-0` or cut what crowds it; never shrink
 labels to fit) on every slide; logo geometry
 and gradient-contrast sampling where the pack declares them; the paint check (an unpainted
 fill = a dropped `<defs>` = an invisible gradient) on slides logged
-`chart`/`pipeline`/`bespoke`. Fix any FAIL with edits, re-run `qa.py` **on the touched
+`chart`/`pipeline`/`bespoke`. `NOT CHECKED` is never a pass. Fix any FAIL with edits, re-run the command **on the touched
 files only** (unchanged files come back from `.qa-cache.json` in ~0 s), log those slides
 again. Before you report, `"$PLUGIN/bin/imprimatur" check chunk --deck-dir "$DECK" --slides 4-6`
 (your chunk's numbers) must pass: every slide logged after it was written, and `qa.py` clean.
 You cannot hand back a failing chunk.
 On Codex no hook re-runs QA when you stop: this command is the gate, so run it.
 
-Render a PNG (`qa.py --files <slide> --render "$DECK/scratch/deck-designer-A-B/NN.png"`, 960×540; your own
-folder, `A-B` your chunk's slide range: designers run in parallel and a shared folder is overwritten) and look at it
-for every slide that carries a drawing (geometry, flat fills, labels touching edges, and whether
-it reads as its art-direction concept — things only a look catches; `designer-bespoke-svg.md`
-§ Never ship round 1) or after a `qa.py` FAIL you cannot place from the JSON. Then
-`python3 "$PLUGIN/scripts/ambition_score.py" --deck-dir "$DECK" --files <your slides>`: a slide
-it calls `bare template` is not done — build its concept.
+Look at the still (`NN-slug-still.png`, 960×540; your own folder, `A-B` your chunk's slide range:
+designers run in parallel and a shared folder is overwritten) of every slide that carries a drawing
+(geometry, flat fills, labels touching edges, and whether it reads as its art-direction concept:
+things only a look catches; `designer-bespoke-svg.md` § Never ship round 1) or after a FAIL you
+cannot place from its line. A slide it calls `bare template` is not done — build its concept.
 
 **Your report is:**
 

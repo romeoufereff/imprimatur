@@ -17,7 +17,8 @@ Skipped (reported as "verify manually", never FAIL):
   - text over background-image / gradient backgrounds (ratio is position-dependent;
     check_gradient.py pixel-samples them). The background is what PAINTS under the
     text — ancestors and any sibling layer beneath it (BG_STACK_JS) — so text over an
-    absolutely positioned gradient layer is deferred, not read as white-on-white
+    absolutely positioned gradient layer is deferred, not read as white-on-white.
+    A filled SVG shape under the words is such a ground too, sampled in every run
   - text with NO computed background anywhere up the chain whose white-assumption fails
     (the background is being painted by a pseudo-element or absolute sibling layer —
     e.g. the strategy-ladder gradient pills — which computed styles cannot see)
@@ -55,7 +56,11 @@ from ds_config import load  # noqa: E402
 # ancestor, so the ancestor walk skipped it, met the white page and read white text as
 # 1.00:1 — a FAIL designers silenced by giving the parent a solid colour (2026-10-23).
 # Falls back to the ancestor walk when the element is not hit at that point. Returns
-# {bg, layers, bgImage} with the meaning COLLECT_JS has always used.
+# {bg, layers, bgImage} with the meaning COLLECT_JS has always used, and svg: true when the
+# ground is a filled SVG shape. Until 2026-12-24 the walk went through a shape to the page
+# behind it: white words on a blue <rect> read as white on white (1.09:1, two of ten slides
+# in a timed run), and dark words on a dark <rect> passed. Such a ground is sampled
+# (check_gradient.py) and counts in every run.
 BG_STACK_JS = """
   const bgStackOf = (el, cs, slide, parse) => {
     const hasImage = (n, ncs) => {
@@ -64,10 +69,19 @@ BG_STACK_JS = """
       const pa = getComputedStyle(n, '::after').backgroundImage;
       return (pb && pb !== 'none') || (pa && pa !== 'none');
     };
+    const shapeUnder = (n, ncs) => {          // a filled SVG shape under the probe point (a stroke is no ground)
+      if (!at || !(n instanceof SVGGeometryElement) || !n.isPointInFill || ncs.fill === 'none') return false;
+      const c = parse(ncs.fill);
+      if ((c && c[3] === 0) || parseFloat(ncs.fillOpacity) <= 0.05) return false;
+      const m = n.getScreenCTM(); if (!m) return false;
+      return n.isPointInFill(new DOMPoint(at[0], at[1]).matrixTransform(m.inverse()));
+    };
+    let at = null;
     const read = (nodes) => {
       const layers = [];
       for (const n of nodes) {
         const ncs = n === el ? cs : getComputedStyle(n);
+        if (n !== el && shapeUnder(n, ncs)) return { bg: null, layers, bgImage: true, svg: true };
         if (hasImage(n, ncs)) return { bg: null, layers, bgImage: true };
         const b = parse(ncs.backgroundColor);
         if (b && b[3] >= 1) return { bg: b, layers, bgImage: false };
@@ -86,7 +100,8 @@ BG_STACK_JS = """
       rg.setStart(tn, w.index); rg.setEnd(tn, w.index + w[0].length);
       const rr = rg.getClientRects()[0];
       if (rr && rr.width && rr.height) {
-        const hits = document.elementsFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2);
+        at = [rr.left + rr.width / 2, rr.top + rr.height / 2];
+        const hits = document.elementsFromPoint(at[0], at[1]);
         const i = hits.indexOf(el), j = hits.indexOf(slide);
         if (i >= 0 && j >= i) {
           // painted below the text: ancestors, plus any other layer under that point —

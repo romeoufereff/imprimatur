@@ -4,6 +4,8 @@ review page's server through it) and the motion guide that prints only what a de
 (motion_guide.py).  No browser, no agent.   Usage:  python3 scripts/test_run_cost.py"""
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,9 @@ import deck_server  # noqa: E402
 import motion_guide  # noqa: E402
 
 PLUGIN = os.path.dirname(HERE)
+PACK = os.path.join(os.path.dirname(PLUGIN), "packs", "acme")
+if not os.path.isdir(PACK):          # a published copy ships ACME as the default pack
+    PACK = os.path.join(PLUGIN, "design-system")
 LONG = 60               # seconds a loaded machine may take for what needs a few
 results = []
 
@@ -95,6 +100,27 @@ def guide(tmp):
     one = run("--section", "Charts — ")
     check("guide: --section prints one section whole, as motion.md has it",
           one.returncode == 0 and one.stdout.strip() and one.stdout.strip().splitlines()[0] in text, one.stdout[:200] + one.stderr)
+    import choreograph
+    sizes = {}
+    for who in choreograph.PERSONALITIES:
+        ds = os.path.join(deck, f"pack-{who}")
+        shutil.copytree(PACK, ds, ignore=shutil.ignore_patterns("fonts", "assets", "seeds", "examples"))
+        path = os.path.join(ds, "design-system.json")
+        m = json.load(open(path, encoding="utf-8"))
+        m["motion"] = {**(m.get("motion") or {}), "personality": who}
+        json.dump(m, open(path, "w", encoding="utf-8"))
+        env = dict(os.environ, DECK_DESIGN_SYSTEM=ds)
+        r = subprocess.run([sys.executable, os.path.join(HERE, "motion_guide.py"), "--deck-dir", deck, "--card"], capture_output=True, text=True, env=env)
+        lang = choreograph.language_of(m["motion"])
+        sizes[who] = len(r.stdout)
+        check(f"card: {who} — its own words, ease and beat, nothing left to fill in",
+              r.returncode == 0 and f"This deck: {who}" in r.stdout and lang["ease"] in r.stdout and motion_guide.CHARACTER[who] in r.stdout
+              and f"a beat {lang['baseMs'] / 1000:g} s" in r.stdout and not re.search(r"\{[a-z]+\}", r.stdout), r.stdout[:400] + r.stderr)
+    check("card: short, a tenth of the director's reading", max(sizes.values()) < 5000, sizes)
+    import motion_labels
+    body = open(motion_guide.CARD, encoding="utf-8").read()
+    named = set(re.findall(r"`([a-z]+(?:-[a-z]+)*)`", body.split("`data-fx` only", 1)[1].split("\n- ", 1)[0]))
+    check("card: every data-fx it names is one the script reads, and it names them all", named == set(motion_labels.FX), named ^ set(motion_labels.FX))
     check("guide: an unknown section is an error", run("--section", "no such section").returncode != 0)
 
 

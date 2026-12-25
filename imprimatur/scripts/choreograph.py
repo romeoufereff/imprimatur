@@ -41,6 +41,7 @@ Usage:
     choreograph.py --dry-run --json --files T/*.html # plan only (templates, tests); writes nothing
 """
 import argparse
+import copy
 import glob
 import hashlib
 import json
@@ -54,6 +55,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charts_still import still_charts  # noqa: E402
 from ds_config import load  # noqa: E402
 from deck_offline import gsap_url as local_gsap_url  # noqa: E402
+import motion_labels  # noqa: E402
+import scene_files  # noqa: E402
 try:
     from narrative_brief import CUT_FIELDS, outgoing, split_outline  # noqa: E402
 except Exception:  # pragma: no cover — the brief is optional input
@@ -73,6 +76,11 @@ SLIDE_RE = re.compile(r"^\d{2}-[\w.-]*\.html$")
 MAX_BEATS = 12           # more than this and an entrance reads as noise; dense slides merge beats
 MERGEABLE = {"eyebrow", "subtitle", "text", "list-item", "row", "svg-text", "svg-card", "kpi", "bar", "arc", "connector", "image", "card", "chartBlock"}
 SEL_PATH_RE = re.compile(r":nth-child\((\d+)\)")
+
+
+# The co-brand lockup (cobrand.py) stands still in every pack. A pack's own `never` list names its footer, not
+# the cover's lockup: there the client's mark faded in beside the pack's, which was already standing.
+NEVER_MARKS = ["[data-cobrand]"]
 
 
 def _union_box(bxs):
@@ -2438,17 +2446,15 @@ def carry_check(order, only=None, canvas=(1920, 1080)):
             lines.append(f"{n}: carry `{i}` has no partner on a neighbouring slide yet (mark the same id on the slide before or after)")
     if not pairs:
         return True, lines + ["carry check: no marked pair to measure"]
-    from playwright.sync_api import sync_playwright
+    from check_browser import open_browser
     els = {}
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
+    with open_browser() as browser:
         page = browser.new_page(viewport={"width": canvas[0], "height": canvas[1]})
         still_charts(page)
         failed = watch_requests(page)
         for n in sorted({x for pr in pairs for x in pr}):
             open_ready(page, path_of[n], failed)
             els[n] = carry_grounds(page, page.evaluate(CARRY_JS))
-        browser.close()
     ok = True
     for a, b in pairs:
         here, _there, refused, notes = carry_moves(els[a], els[b])
@@ -2458,6 +2464,14 @@ def carry_check(order, only=None, canvas=(1920, 1080)):
             lines.append(f"{a} → {b}: carry `{r['id']}` REFUSED ({r['reason']}) — {CARRY_REASONS[r['reason']]}{': ' + r['detail'] if r['detail'] else ''}")
     lines.append(f"carry check: {len(pairs)} pair(s), {'all carried' if ok else 'a pair would be refused — fix the slide now'}")
     return ok, lines
+
+
+def _refused_here(before, here):
+    """The shared marks whose carry the rules refuse: such an element does not travel in, so it builds as its label says.
+    (A neighbour known by its marks alone, from a --files run, has no boxes to judge: nothing is refused here.)"""
+    if any("path" not in e for e in (before or []) + (here or [])):
+        return set()
+    return {r["id"] for r in carry_moves(before or [], here or [])[2]}
 
 
 def carry_marks_in(els):
@@ -2765,25 +2779,6 @@ def turn_refusal(b, texty):
     if b.get("origin") is not None and not isinstance(b.get("origin"), str):
         return "`origin` is a CSS transform-origin string (\"1412px 414px\", in the SVG's own units for an SVG element)"
     return None
-
-
-DIRECTOR_FILE = "director.json"
-
-
-def load_director(deck_dir):
-    """<deck>/motion/director*.json — scenes the motion director(s) authored per slide, merged
-    (several directors may work in parallel, each on its own file), or {}."""
-    if not deck_dir:
-        return {}
-    out = {}
-    for p in sorted(glob.glob(os.path.join(deck_dir, "motion", "director*.json"))):
-        try:
-            data = json.load(open(p, encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict) and isinstance(data.get("slides"), dict):
-            out.update(data["slides"])
-    return out
 
 
 EDGE_RE = re.compile(r"@(top|bottom|left|right|center)$")
@@ -5024,7 +5019,7 @@ def build_spec(classified, pack_motion, file, template, body_hash, emphasis_text
         "intensity": 0.85 if classified.get("dark") else 1,
         "blur": m.get("blur", "subtle"), "focusPull": m.get("focusPull", "on"),
         "peak_moving": peak, "moving": moving,
-        "never": list((m.get("roleSelectors") or {}).get("never") or []),
+        "never": list((m.get("roleSelectors") or {}).get("never") or []) + NEVER_MARKS,
         "emphasis": ({"sel": emph_sel, "from": emph_from, **({"via": emph_via} if emph_via and chosen.get("emphasis") in ("last", "with-parent", "hold") else {})}
                      if emph_sel else None),
         "lead": lead, "carry": carry, "axis": axis,
@@ -5064,17 +5059,32 @@ def read_spec(html):
         return None
 
 
+def write_slide(path, html):
+    """A slide file, whole in one move: a reader (or an editor) sees the old one or the new one."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(html)
+    shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
+BUSY = "changed while it was being planned"
+
+
 def inject(path, spec, gsap_url):
+    """The one place motion is written into a slide. A slide that is no longer the one the spec was
+    measured on is left as it is: its author's edit stands, and it is planned again from that."""
     src = open(path, encoding="utf-8").read()
     stripped = strip_block(src)
+    if spec.get("body_hash") and body_hash(stripped) != spec["body_hash"]:
+        return BUSY
     idx = stripped.lower().rfind("</head>")
     if idx < 0:
         return "SKIPPED (no </head>)"
     out = stripped[:idx] + block_for(spec, gsap_url) + stripped[idx:]
     if out == src:
         return "unchanged"
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(out)
+    write_slide(path, out)
     return "replaced" if BLOCK_RE.search(src) else "inserted"
 
 
@@ -5258,6 +5268,8 @@ def take_motion_lock(motion_dir, wait_s=None):
     import fcntl
     import time
     os.makedirs(motion_dir, exist_ok=True)
+    if any(h.name == os.path.join(motion_dir, MOTION_LOCK) for h in _held_locks):
+        return None                 # this process holds it already (measure.py takes it before its check slot)
     wait_s = float(os.environ.get("IMPRIMATUR_MOTION_LOCK_WAIT", 900) if wait_s is None else wait_s)
     fh = open(os.path.join(motion_dir, MOTION_LOCK), "a+")
     t0, said = time.time(), False
@@ -5343,6 +5355,15 @@ def resolve_slide_path(name, deck_dir):
     return os.path.abspath(name)
 
 
+def deck_order(deck_dir, state):
+    """The deck's slide files in order: deck-state's list (a slide not built yet keeps its place),
+    else the folder's."""
+    if not deck_dir:
+        return []
+    return [s["file"] for s in sorted(state.get("slides", []), key=lambda s: s.get("n", 0)) if s.get("file")] \
+        or sorted(os.path.basename(p) for p in glob.glob(os.path.join(deck_dir, "*.html")) if SLIDE_RE.match(os.path.basename(p)))
+
+
 def run():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--deck-dir", default=None)
@@ -5375,9 +5396,7 @@ def run():
     if args.files:
         files = [resolve_slide_path(f, deck_dir) for f in args.files]
     else:
-        files = [os.path.join(deck_dir, s["file"]) for s in sorted(state.get("slides", []), key=lambda s: s.get("n", 0)) if s.get("file")]
-        if not files:
-            files = sorted(p for p in glob.glob(os.path.join(deck_dir, "*.html")) if SLIDE_RE.match(os.path.basename(p)))
+        files = [os.path.join(deck_dir, n_) for n_ in deck_order(deck_dir, state)]
     missing = [f for f in files if not os.path.isfile(f)]
     if missing:
         sys.exit("error: no such file: " + ", ".join(missing))
@@ -5392,8 +5411,7 @@ def run():
     if args.carry_check:
         if not deck_dir:
             sys.exit("error: --carry-check needs --deck-dir")
-        order = [os.path.join(deck_dir, s["file"]) for s in sorted(state.get("slides", []), key=lambda s: s.get("n", 0)) if s.get("file")] \
-            or sorted(p for p in glob.glob(os.path.join(deck_dir, "*.html")) if SLIDE_RE.match(os.path.basename(p)))
+        order = [os.path.join(deck_dir, n_) for n_ in deck_order(deck_dir, state)]
         ok, lines = carry_check(order, files if args.files else None, load(args.design_system, deck_dir=deck_dir).canvas)
         for line in lines:
             print(line)
@@ -5407,7 +5425,7 @@ def run():
             src = open(f, encoding="utf-8").read()
             out = strip_block(src)
             if out != src:
-                open(f, "w", encoding="utf-8").write(out); n += 1
+                write_slide(f, out); n += 1
         if manifest_path and os.path.isfile(manifest_path):
             os.remove(manifest_path)
         print(f"stripped motion block from {n} slide(s)")
@@ -5462,19 +5480,18 @@ def run():
     params = {
         "canvas": list(ds.canvas),
         "roleSelectors": {k: v for k, v in (pack_m.get("roleSelectors") or {}).items() if not str(k).startswith("$") and k != "never"},
-        "neverSelectors": (pack_m.get("roleSelectors") or {}).get("never", []),
+        "neverSelectors": list((pack_m.get("roleSelectors") or {}).get("never") or []) + NEVER_MARKS,
         "chromeZonePx": int(pack_m.get("chromeZonePx", 100)),
         "driftSelectors": ((pack_m.get("idle") or {}).get("drift") or {}).get("selectors", []),
         "charts": pack_m.get("charts", True) is not False,     # false: a marked chart is read as before (one block, or left on stage)
     }
 
-    from playwright.sync_api import sync_playwright
+    from check_browser import open_browser
     import time
     t0 = time.time()
     specs, results = [], []
     scene_errors = []    # director scenes whose timing could not be resolved (H1): the run fails, by name
     prev_choices = {}
-    director = load_director(deck_dir)
     variety = dm.get("variety") if isinstance(dm.get("variety"), str) else None
     # deck-wide memory for the hero budget. A --files re-run starts from what the other slides
     # of the deck already spent (motion.json), so one edited slide cannot buy a second hero.
@@ -5486,12 +5503,15 @@ def run():
         deck["cut_dir"] = cd_
     elif cd_ is not None:
         print(f"motion.cut_dir {cd_!r} is not one of {' | '.join(CUT_DIRS)} — ignored (the cuts keep their own direction)", file=sys.stderr)
-    old_slides = []
+    old_slides, asked = [], set(deck["order"])
+    if args.files and deck_dir:
+        # the deck's own order, not the last plan's: before the whole deck was planned once, a pair of a
+        # carried element was refused as "alone" (2026-12-23)
+        doing, order_ = asked, deck_order(deck_dir, state)
+        deck["order"] = order_ + sorted(doing - set(order_)) if doing <= set(order_) else sorted(doing | set(order_))
     if args.files and manifest_path and os.path.isfile(manifest_path):
         try:
-            old_slides = json.load(open(manifest_path, encoding="utf-8")).get("slides", [])
-            doing = set(deck["order"])
-            deck["order"] = sorted(doing | {s_["file"] for s_ in old_slides})
+            old_slides = [s_ for s_ in json.load(open(manifest_path, encoding="utf-8")).get("slides", []) if s_["file"] in deck["order"]]
             deck["hero"] = {f_: e_ for f_, e_ in hero_slides(old_slides) if f_ not in doing}
             # … and from the direction the neighbouring slides already travel in
             deck["axis"] = {s_["file"]: (list(axis_of_slide(s_)) if axis_of_slide(s_) else None) for s_ in old_slides if s_["file"] not in doing}
@@ -5511,6 +5531,15 @@ def run():
             deck["hero"] = {f_: e_ for f_, e_ in deck["hero"].items() if f_ not in pulled}
             deck["axis"] = {f_: a_ for f_, a_ in deck["axis"].items() if f_ not in pulled}      # (a pulled neighbour is planned again: its direction too)
             fixed_steps = {f_: st_ for f_, st_ in fixed_steps.items() if f_ not in pulled}
+    # the scenes handed in for this deck (scene_files.py): which file counts, what lost, what cannot be read.
+    # A fault on a slide this run was asked for fails the run by name; the slide keeps the script's own version.
+    handed = scene_files.read(deck_dir, labels=False, names=set(deck["order"]))
+    director = handed.slides
+    say_ = lambda f_: f"motion/{f_[0]}: {f_[1] + ': ' if isinstance(f_[1], str) else ''}{f_[2]}"
+    mine_, others_ = handed.faults_for(asked)
+    scene_errors += [say_(f_) for f_ in mine_]
+    results += [f"scene — {x}" for x in handed.notes] + [f"scene not used — {say_(f_)}" for f_ in mine_ + others_]
+    labelled = {}      # {file: the scene made from its data-part labels}: motion/labels.json
     # hero slides (cover, dividers/breathers, closing) take the hero-title gestures (slam, snap…)
     hero_roles = {k: v for k, v in (ds.get("templateRoles") or {}).items()
                   if k in ("cover", "breather", "closing") and isinstance(v, list)}
@@ -5520,8 +5549,7 @@ def run():
     carry_els, regions_of, hash_of, off_files = {}, {}, {}, set()     # per file, for the carried pairs (planned after the loop)
     charts_read = {}   # per file: what ECHARTS_READ_JS found (charts read, charts left as one block and why)
     morph_ids = {}     # per file: the carry ids a director scene asks to morph into it (H8)
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
+    with open_browser() as browser:
         page = browser.new_page(viewport={"width": ds.canvas[0], "height": ds.canvas[1]})
         still_charts(page)          # a chart drawn at run time is drawn whole, at once (charts_still.py)
         failed = watch_requests(page)
@@ -5540,6 +5568,39 @@ def run():
                     carry_els[name_] = carry_grounds(page, page.evaluate(CARRY_JS))
             return out_
 
+        def with_scene(name_, spec_, scene_, from_):
+            """The spec with this scene played on the slide open in `page` → (spec, notes). Whatever a
+            scene holds that cannot be used is a SceneError: one bad beat never takes the run down."""
+            said, spec_ = [], copy.deepcopy(spec_)
+            try:
+                resolved = page.evaluate(RESOLVE_JS, scene_selectors(scene_))
+                texty = set(page.evaluate(HOLDS_TEXT_JS, turn_selectors(scene_))) if turn_selectors(scene_) else set()
+                before_ = set(page.evaluate(HIDDEN_AT_REST_JS, morph_sources(scene_))) if morph_sources(scene_) else set()
+                if morph_carries(scene_):
+                    morph_ids[name_] = set(morph_carries(scene_))
+                missing = [k for k, v in resolved.items() if not v]
+                if missing:
+                    said.append(f"{name_}: director scene — {len(missing)} selector(s) resolve to nothing: {', '.join(missing[:3])}")
+                geo = page.evaluate(CENTRES_JS, travel_selectors(scene_)) if travel_selectors(scene_) else None     # (H4) where a travel's stops rest
+                spec_ = apply_scene(spec_, scene_, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
+                                    carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name_) or [] if e.get("path")], texty=texty,
+                                    before=before_, geo=geo)
+            except SceneError:
+                morph_ids.pop(name_, None)
+                raise
+            except (TypeError, ValueError, KeyError, IndexError, AttributeError) as e_:
+                morph_ids.pop(name_, None)
+                raise SceneError(f"scene {scene_.get('name') or 'director'!r}: a beat cannot be read ({type(e_).__name__}: {str(e_)[:120]})") from e_
+            for eff_, why_ in spec_.pop("_idle_refused", None) or []:
+                said.append(f"{name_}: director scene — idle `{eff_}` refused: {why_}")
+            for id_, eff_, why_ in spec_.pop("_beat_refused", None) or []:
+                said.append(f"{name_}: director scene — beat {id_} `{eff_}` refused: {why_}")
+            if any(b_.get("effect") == "circumscribe" for b_ in spec_.get("beats") or []):
+                spec_["accent"] = ds.color("accent")        # the outline is drawn in the pack's accent, never a colour of its own
+            if from_ == scene_files.LABELS:
+                spec_["scene_from"] = "labels"
+            return spec_, said
+
         for f in files:
             name = os.path.basename(f)
             html = open(f, encoding="utf-8").read()
@@ -5557,7 +5618,7 @@ def run():
                 prev = None
             if override.get("enabled") is False:
                 if not args.dry_run and BLOCK_RE.search(html):
-                    open(f, "w", encoding="utf-8").write(strip_block(html))
+                    write_slide(f, strip_block(html))
                 results.append(f"{name}: motion off for this slide (deck-state override)")
                 off_files.add(name)
                 carry_els[name] = [{"id": i_} for i_ in sorted(CARRY_MARK_RE.findall(strip_block(html)))]     # (its marks, so a pair across it is refused by name)
@@ -5593,32 +5654,27 @@ def run():
                               hero=hero, link=links.get(n), deck=deck, prev=prev,
                               chart_notes=chart_notes(charts_read.get(name)), join_first=join_first)
             prev = {"file": name, "regions": classified.get("regions") or []}
-            scene = director.get(name)
-            if isinstance(scene, dict) and scene.get("beats"):
-                resolved = page.evaluate(RESOLVE_JS, scene_selectors(scene))
-                texty = set(page.evaluate(HOLDS_TEXT_JS, turn_selectors(scene))) if turn_selectors(scene) else set()
-                before_ = set(page.evaluate(HIDDEN_AT_REST_JS, morph_sources(scene))) if morph_sources(scene) else set()
-                if morph_carries(scene):
-                    morph_ids[name] = set(morph_carries(scene))
-                missing = [k for k, v in resolved.items() if not v]
-                if missing:
-                    results.append(f"{name}: director scene — {len(missing)} selector(s) resolve to nothing: {', '.join(missing[:3])}")
-                geo = page.evaluate(CENTRES_JS, travel_selectors(scene)) if travel_selectors(scene) else None     # (H4) where a travel's stops rest
+            tries = [(director[name], handed.source[name])] if name in director else []
+            if motion_labels.MARK_RE.search(html):
+                made, notes_ = motion_labels.compile_page(
+                    page, spec, pack_m, join=join_first or (), carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")],
+                    arriving=({e["id"] for e in carry_els.get(name) or []} & {e["id"] for e in carry_els.get(before) or []})
+                    - _refused_here(carry_els.get(before), carry_els.get(name)))
+                results += [f"{name}: labels — {x}" for x in notes_]
+                if made:
+                    labelled[name] = made
+                    tries.append((made, scene_files.LABELS))
+            for scene, from_ in tries:
                 try:
-                    spec = apply_scene(spec, scene, resolved, (pack_m.get("durationMs") or {}).get("base", 450) / 1000.0,
-                                       carried=[_carry_path_sel(e["path"]) for e in carry_els.get(name) or [] if e.get("path")], texty=texty,
-                                       before=before_, geo=geo)
+                    spec, said_ = with_scene(name, spec, scene, from_)
                 except SceneError as e_:
-                    # (H1) a timing that cannot be resolved: the slide keeps its auto plan, the run fails by name
-                    spec.pop("_beat_refused", None)
-                    scene_errors.append(f"{name}: director {e_}")
+                    # (H1) a timing that cannot be resolved, a beat that cannot be read: the slide keeps the script's version, the run fails by name
                     results.append(f"{name}: director scene refused — {e_}")
-                for eff_, why_ in spec.pop("_idle_refused", None) or []:
-                    results.append(f"{name}: director scene — idle `{eff_}` refused: {why_}")
-                for id_, eff_, why_ in spec.pop("_beat_refused", None) or []:
-                    results.append(f"{name}: director scene — beat {id_} `{eff_}` refused: {why_}")
-                if any(b_.get("effect") == "circumscribe" for b_ in spec.get("beats") or []):
-                    spec["accent"] = ds.color("accent")        # the outline is drawn in the pack's accent, never a colour of its own
+                    if name in asked:
+                        scene_errors.append(f"{name}: director {e_} (motion/{from_})")
+                    continue
+                results += said_
+                break
             if "data-mark-ink" in html:
                 spec = plan_marks(spec, page.evaluate(MARKS_JS))      # a drawn mark: traced once its line has landed (H12)
             depth, depth_note = depth_idle(pack_m, any(stem in v or base in v for k, v in hero_roles.items() if k in DEPTH_ROLES), html)
@@ -5650,7 +5706,6 @@ def run():
                     np_ = os.path.join(os.path.dirname(files[0]), nb)
                     if nb not in hash_of and os.path.isfile(np_) and CARRY_MARK_RE.search(open(np_, encoding="utf-8").read()) and carry_els.get(name):
                         classify(np_)
-        browser.close()
 
     # carried pairs: planned over the deck's neighbours once every slide of this run is measured,
     # and before the step budget (a carried element's beat is not a step)
@@ -5670,6 +5725,7 @@ def run():
 
     # the deck's step budget is a decision over all its slides: only now is a spec final
     stepping = select_steps(specs, deck["order"], fixed_steps)
+    busy = set()        # slides somebody edited while this run was planning them: not written
     for k, r in enumerate(results):
         if isinstance(r, str):
             continue
@@ -5677,6 +5733,12 @@ def run():
         name, st = os.path.basename(f), (f", {len(spec['steps'])} steps ({spec.get('step_kind')})" if spec.get("steps") else "")
         if not args.dry_run:
             what = inject(f, spec, pack_m.get("gsapUrl"))
+            if what == BUSY:
+                busy.add(name)
+                results[k] = f"{name}: not written — it {BUSY}; plan it again: choreograph.py --deck-dir D --files {name}"
+                if name in asked:
+                    scene_errors.append(results[k])
+                continue
             results[k] = (f"{name}: {what} — {len(spec['beats'])} beats, {spec['total_ms']} ms{st}"
                           f"{', emphasis via ' + spec['emphasis']['from'] + EMPHASIS_SAID.get((spec.get('effects') or {}).get('emphasis'), '') if spec.get('emphasis') else ''}")
         else:
@@ -5685,6 +5747,7 @@ def run():
     if not args.dry_run and deck_dir:
         os.makedirs(motion_dir, exist_ok=True)
         shutil.copyfile(RUNTIME_SRC, os.path.join(motion_dir, "motion.js"))
+        specs = [s_ for s_ in specs if s_["file"] not in busy]          # (the plan never claims a slide it did not write)
         manifest = {"v": 1, "engine": ENGINE_VERSION, "deck": state.get("deck"), "language": language_of(pack_m),
                     "transition": {**(pack_m.get("transition") or {}), **({"type": dm["transition"]} if isinstance(dm.get("transition"), str) else {})},
                     "steps": bool(dm.get("steps")), "slides": specs, **({"cut_dir": deck["cut_dir"]} if deck.get("cut_dir") else {})}
@@ -5693,7 +5756,7 @@ def run():
             try:
                 old = json.load(open(manifest_path, encoding="utf-8"))
                 done = {s["file"] for s in specs}
-                manifest["slides"] = sorted([s for s in old.get("slides", []) if s["file"] not in done] + specs,
+                manifest["slides"] = sorted([s for s in old.get("slides", []) if s["file"] not in done and os.path.isfile(os.path.join(deck_dir, s["file"]))] + specs,
                                             key=lambda s: s["file"])
             except (OSError, ValueError):
                 pass
@@ -5708,6 +5771,7 @@ def run():
         manifest["stepping"] = dict(step_stats(manifest), budget=PRESS_BUDGET, share=STEP_SHARE)
         manifest["axes"] = dict(axis_stats(manifest), limit=AXIS_STREAK)
         write_json_atomic(manifest_path, manifest, indent=1, ensure_ascii=False)
+        scene_files.write_labels(deck_dir, labelled, planned={os.path.basename(f) for f in files} - busy)
         write_index_transitions(deck_dir, manifest["transitions"])
 
     if args.json:
